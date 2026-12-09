@@ -33,6 +33,12 @@ jobs:
 
       - name: Set up pinned Lean toolchain
         uses: leanprover/lean-action@v1
+        with:
+          lake-package-directory: poc/rust-lean
+          auto-config: false
+          build: false
+          test: false
+          use-mathlib-cache: false
 
       - name: Verify toolchain versions
         run: |
