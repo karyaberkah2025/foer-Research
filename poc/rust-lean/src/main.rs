@@ -131,17 +131,36 @@ fn verify() -> VerificationReport {
         .join("\n");
 
     for message in &parsed_messages {
-        if let Some(severity) = message.get("severity").and_then(Value::as_str) {
-            if severity.eq_ignore_ascii_case("error") {
-                diagnostics.push(format!("Lean error diagnostic: {}", collect_strings(message)));
-            } else if severity.eq_ignore_ascii_case("warning") {
-                diagnostics.push(format!("Lean warning diagnostic: {}", collect_strings(message)));
-            }
+        let Some(severity) = message.get("severity").and_then(Value::as_str) else {
+            return report(
+                ProofStatus::Unknown("Lean JSON message has no recognized severity field".into()),
+                version,
+                diagnostics,
+            );
+        };
+
+        if severity.eq_ignore_ascii_case("error") {
+            diagnostics.push(format!("Lean error diagnostic: {}", collect_strings(message)));
+        } else if severity.eq_ignore_ascii_case("warning") {
+            diagnostics.push(format!("Lean warning diagnostic: {}", collect_strings(message)));
+        } else if !severity.eq_ignore_ascii_case("information")
+            && !severity.eq_ignore_ascii_case("info")
+        {
+            return report(
+                ProofStatus::Unknown(format!("Unrecognized Lean diagnostic severity: {severity}")),
+                version,
+                diagnostics,
+            );
         }
     }
 
     if !stderr.trim().is_empty() {
         diagnostics.push(format!("Lean stderr: {}", stderr.trim()));
+        return report(
+            ProofStatus::Unknown("Lean wrote unclassified output to stderr; failing closed".into()),
+            version,
+            diagnostics,
+        );
     }
 
     if !output.status.success() {
@@ -216,6 +235,9 @@ fn parse_json_lines(stdout: &str) -> Result<Vec<Value>, String> {
 
         let value: Value = serde_json::from_str(line)
             .map_err(|error| format!("line {}: {error}", index + 1))?;
+        if !value.is_object() {
+            return Err(format!("line {}: expected a JSON object", index + 1));
+        }
         messages.push(value);
     }
 
@@ -275,6 +297,11 @@ mod tests {
     #[test]
     fn rejects_malformed_json() {
         assert!(parse_json_lines("not-json").is_err());
+    }
+
+    #[test]
+    fn rejects_non_object_json() {
+        assert!(parse_json_lines(r#"["not","an","object"]"#).is_err());
     }
 
     #[test]
