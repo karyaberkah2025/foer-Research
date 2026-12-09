@@ -1,0 +1,10 @@
+[package]
+name = "foer-lean-poc"
+version = "0.1.0"
+edition = "2021"
+description = "Rust orchestration PoC for Lean 4 formal proof checking"
+license = "MIT"
+
+[dependencies]
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
