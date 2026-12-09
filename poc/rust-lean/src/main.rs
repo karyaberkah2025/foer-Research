@@ -143,14 +143,6 @@ fn verify() -> VerificationReport {
         );
     }
 
-    if !stderr.trim().is_empty() {
-        return report(
-            ProofStatus::Unknown("Lean emitted stderr during the axiom audit; failing closed".into()),
-            lean_version,
-            vec![stderr, stdout],
-        );
-    }
-
     let dependencies = match parse_axiom_dependencies(&stdout, THEOREM_NAME) {
         Ok(dependencies) => dependencies,
         Err(error) => {
@@ -176,6 +168,14 @@ fn verify() -> VerificationReport {
             )),
             lean_version,
             dependencies,
+        );
+    }
+
+    if !stderr.trim().is_empty() {
+        return report(
+            ProofStatus::Unknown("Lean emitted unclassified stderr after the axiom audit; failing closed".into()),
+            lean_version,
+            vec![stderr, stdout],
         );
     }
 
