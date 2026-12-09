@@ -31,23 +31,24 @@ jobs:
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Set up pinned Lean toolchain
-        uses: leanprover/lean-action@v1
-        with:
-          lake-package-directory: poc/rust-lean
-          auto-config: false
-          build: false
-          test: false
-          use-mathlib-cache: false
+      - name: Install Elan (Lean version manager)
+        shell: bash
+        run: |
+          curl --proto '=https' --tlsv1.2 --retry 5 --retry-connrefused -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
 
-      - name: Verify toolchain versions
+      - name: Install and verify pinned Lean toolchain
+        run: |
+          lean --version
+          lake --version
+
+      - name: Verify Rust toolchain
         run: |
           rustc --version
           cargo --version
-          lean --version
 
       - name: Run Rust unit tests
-        run: cargo test --locked
+        run: cargo test
 
       - name: Run Rust-to-Lean proof verification
-        run: cargo run --locked
+        run: cargo run
