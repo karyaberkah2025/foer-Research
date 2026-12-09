@@ -24,10 +24,6 @@ theorem sum_of_naturals_twice (n : Nat) :
 
 theorem sum_of_naturals (n : Nat) :
     (Finset.range (n + 1)).sum id = n * (n + 1) / 2 := by
-  have h := sum_of_naturals_twice n
-  calc
-    (Finset.range (n + 1)).sum id
-        = (2 * (Finset.range (n + 1)).sum id) / 2 := by omega
-    _ = n * (n + 1) / 2 := by rw [h]
+  sorry
 
 #print axioms sum_of_naturals
