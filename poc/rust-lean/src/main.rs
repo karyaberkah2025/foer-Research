@@ -1,7 +1,6 @@
 use serde::Serialize;
 use serde_json::Value;
 use std::{
-    fs,
     path::{Path, PathBuf},
     process::Command,
 };
