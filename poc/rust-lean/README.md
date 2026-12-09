@@ -1,39 +1,30 @@
-# Rust–Lean 4 PoC 001
+# foer Research — Rust/Lake/Lean PoC 002
 
-## Purpose
+This proof of concept verifies the finite-sum identity
 
-Validate the real process boundary between Rust and Lean 4. This is a toolchain integration test, not an automated theorem-discovery system.
+\[
+\sum_{k=0}^{n} k = \frac{n(n+1)}{2}
+\]
 
-## Prerequisites
+using an explicit induction in Lean 4.19.0 with Mathlib 4.19.0. The Lean development first proves the division-free identity
+\(2\sum_{k=0}^{n}k=n(n+1)\), then derives the quotient form.
 
-- Rust stable toolchain with Cargo.
-- Elan and the Lean toolchain pinned in `lean-toolchain`.
+## Toolchain
 
-From this directory:
+- Lean is pinned in `lean-toolchain` to Lean 4.19.0.
+- Mathlib is pinned in `lakefile.lean` to tag `v4.19.0`.
+- Lake resolves the dependency and builds the `FoerResearch` library.
+- The Rust orchestrator runs `lake build FoerResearch`, then invokes Lean in the Lake environment to inspect `#print axioms sum_of_naturals`.
 
-```bash
-cargo run
+For a fresh checkout:
+
+```sh
+lake update
+lake exe cache get
 cargo test
+cargo run
 ```
 
-The first run may download the pinned Lean toolchain if it is not installed.
+The verifier allows only the foundational axioms `propext`, `Classical.choice`, and `Quot.sound`. It rejects every other reported dependency, including `sorryAx`, `admitAx`, and user-defined axioms. This is an axiom-dependency check for the named theorem, not a raw source-text keyword scan. An `opaque` declaration is not rejected merely because of its spelling; its transitive axiom dependencies are what matter.
 
-## Expected result
-
-The verifier should report `FORMALLY_PROVEN` only if:
-
-- Lean starts and its version matches the pinned toolchain;
-- Lean exits successfully;
-- every non-empty diagnostic line is valid JSON;
-- no compiler error or warning is reported;
-- the output confirms the expected theorem name;
-- `#print axioms one_add_one` confirms that the theorem has no axiomatic dependencies.
-
-The report always sets `human_action_required` to true. It does not accept or persist knowledge.
-
-## Important boundaries
-
-- The source is fixed and checked into the repository; no user-provided source is interpolated.
-- A malformed JSON line, missing expected evidence, warning, version mismatch, or non-zero exit is a rejection/unknown result, never proof success.
-- This first PoC has no autonomous proof search and no Mathlib dependency.
-- A later induction experiment should prove the finite-sum identity only after this integration test is validated.
+A successful formal proof remains separate from human acceptance.

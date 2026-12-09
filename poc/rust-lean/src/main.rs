@@ -1,13 +1,12 @@
 use serde::Serialize;
-use std::fs;
-use serde_json::Value;
 use std::{
-    path::{Path, PathBuf},
-    process::Command,
+    path::PathBuf,
+    process::{Command, Output},
 };
 
-const THEOREM_NAME: &str = "one_add_one";
-const EXPECTED_AXIOM_REPORT: &str = "does not depend on any axioms";
+const PROJECT_NAME: &str = "foer Research";
+const THEOREM_NAME: &str = "sum_of_naturals";
+const ALLOWED_AXIOMS: &[&str] = &["propext", "Classical.choice", "Quot.sound"];
 
 #[derive(Debug, Serialize)]
 #[serde(tag = "status", content = "detail", rename_all = "SCREAMING_SNAKE_CASE")]
@@ -37,16 +36,20 @@ fn main() {
 }
 
 fn verify() -> VerificationReport {
-    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let toolchain_path = manifest_dir.join("lean-toolchain");
-    let proof_path = manifest_dir.join("proofs").join("one_add_one.lean");
-
-    let expected_toolchain = match read_trimmed(&toolchain_path) {
-        Ok(value) => value,
-        Err(error) => return report(ProofStatus::Unknown(error), "unavailable".into(), vec![]),
+    let project_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let toolchain_path = project_dir.join("lean-toolchain");
+    let expected_toolchain = match std::fs::read_to_string(&toolchain_path) {
+        Ok(value) => value.trim().to_owned(),
+        Err(error) => {
+            return report(
+                ProofStatus::Unknown(format!("Cannot read pinned Lean toolchain: {error}")),
+                "unavailable".into(),
+                vec![],
+            );
+        }
     };
 
-    let version_output = match Command::new("lean").arg("--version").output() {
+    let version_output = match run("lean", &["--version"], &project_dir) {
         Ok(output) if output.status.success() => output,
         Ok(output) => {
             return report(
@@ -60,212 +63,175 @@ fn verify() -> VerificationReport {
         }
         Err(error) => {
             return report(
-                ProofStatus::Unknown(format!("Lean 4 is not executable from PATH: {error}")),
+                ProofStatus::Unknown(format!("Lean is unavailable: {error}")),
                 "unavailable".into(),
                 vec![],
             );
         }
     };
 
-    let version = String::from_utf8_lossy(&version_output.stdout).trim().to_owned();
+    let lean_version = String::from_utf8_lossy(&version_output.stdout)
+        .trim()
+        .to_owned();
     let expected_version = expected_toolchain
         .rsplit(':')
         .next()
         .unwrap_or(expected_toolchain.as_str())
         .trim_start_matches('v');
 
-    if !version.contains(expected_version) {
+    if !lean_version.contains(expected_version) {
         return report(
             ProofStatus::Unknown(format!(
-                "Toolchain drift: expected {expected_version}, detected {version}"
+                "Lean toolchain drift: expected {expected_version}, detected {lean_version}"
             )),
-            version,
+            lean_version,
             vec![],
         );
     }
 
-    if !proof_path.is_file() {
-        return report(
-            ProofStatus::Unknown(format!("Proof source does not exist: {}", proof_path.display())),
-            version,
-            vec![],
-        );
-    }
-
-    // The proof file is repository-controlled and fixed. No untrusted text is passed as Lean code.
-    let output = match Command::new("lean")
-        .arg("--json")
-        .arg(&proof_path)
-        .current_dir(&manifest_dir)
-        .output()
-    {
+    // Lake resolves the pinned Mathlib dependency and builds the Lean library.
+    let build_output = match run("lake", &["build", "FoerResearch"], &project_dir) {
         Ok(output) => output,
         Err(error) => {
             return report(
-                ProofStatus::Unknown(format!("Could not start Lean: {error}")),
-                version,
+                ProofStatus::Unknown(format!("Could not start lake build: {error}")),
+                lean_version,
                 vec![],
             );
         }
     };
 
-    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
-    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
-    let mut diagnostics = Vec::new();
+    if !build_output.status.success() {
+        return report(
+            ProofStatus::ProofFailed(format!(
+                "lake build failed (exit {:?}): {}",
+                build_output.status.code(),
+                String::from_utf8_lossy(&build_output.stderr)
+            )),
+            lean_version,
+            vec![String::from_utf8_lossy(&build_output.stdout).into_owned()],
+        );
+    }
 
-    let parsed_messages = match parse_json_lines(&stdout) {
-        Ok(messages) => messages,
+    // Re-run the module through Lake's environment so #print axioms is observable.
+    let proof_output = match run(
+        "lake",
+        &["env", "lean", "FoerResearch/Main.lean"],
+        &project_dir,
+    ) {
+        Ok(output) => output,
         Err(error) => {
             return report(
-                ProofStatus::Unknown(format!("Could not parse Lean --json output: {error}")),
-                version,
-                vec![error],
+                ProofStatus::Unknown(format!("Could not run Lean axiom audit: {error}")),
+                lean_version,
+                vec![],
             );
         }
     };
 
-    let flattened = parsed_messages
-        .iter()
-        .map(collect_strings)
-        .collect::<Vec<_>>()
-        .join("\n");
+    let stdout = String::from_utf8_lossy(&proof_output.stdout).into_owned();
+    let stderr = String::from_utf8_lossy(&proof_output.stderr).into_owned();
 
-    for message in &parsed_messages {
-        let Some(severity) = message.get("severity").and_then(Value::as_str) else {
-            return report(
-                ProofStatus::Unknown("Lean JSON message has no recognized severity field".into()),
-                version,
-                diagnostics,
-            );
-        };
-
-        if severity.eq_ignore_ascii_case("error") {
-            diagnostics.push(format!("Lean error diagnostic: {}", collect_strings(message)));
-        } else if severity.eq_ignore_ascii_case("warning") {
-            diagnostics.push(format!("Lean warning diagnostic: {}", collect_strings(message)));
-        } else if !severity.eq_ignore_ascii_case("information")
-            && !severity.eq_ignore_ascii_case("info")
-        {
-            return report(
-                ProofStatus::Unknown(format!("Unrecognized Lean diagnostic severity: {severity}")),
-                version,
-                diagnostics,
-            );
-        }
+    if !proof_output.status.success() {
+        return report(
+            ProofStatus::ProofFailed(format!(
+                "Lean axiom-audit invocation failed (exit {:?}): {stderr}",
+                proof_output.status.code()
+            )),
+            lean_version,
+            vec![stdout],
+        );
     }
 
     if !stderr.trim().is_empty() {
-        diagnostics.push(format!("Lean stderr: {}", stderr.trim()));
         return report(
-            ProofStatus::Unknown("Lean wrote unclassified output to stderr; failing closed".into()),
-            version,
-            diagnostics,
+            ProofStatus::Unknown("Lean emitted stderr during the axiom audit; failing closed".into()),
+            lean_version,
+            vec![stderr, stdout],
         );
     }
 
-    if !output.status.success() {
+    let dependencies = match parse_axiom_dependencies(&stdout, THEOREM_NAME) {
+        Ok(dependencies) => dependencies,
+        Err(error) => {
+            return report(
+                ProofStatus::Unknown(error),
+                lean_version,
+                vec![stdout],
+            );
+        }
+    };
+
+    let forbidden = dependencies
+        .iter()
+        .filter(|axiom| !ALLOWED_AXIOMS.contains(&axiom.as_str()))
+        .cloned()
+        .collect::<Vec<_>>();
+
+    if !forbidden.is_empty() {
         return report(
             ProofStatus::ProofFailed(format!(
-                "Lean exited with status {:?}",
-                output.status.code()
+                "The theorem depends on non-allowlisted axioms: {}",
+                forbidden.join(", ")
             )),
-            version,
-            diagnostics,
+            lean_version,
+            dependencies,
         );
     }
 
-    if diagnostics.iter().any(|line| line.contains("Lean error diagnostic")) {
-        return report(
-            ProofStatus::ProofFailed("Lean reported an error diagnostic".into()),
-            version,
-            diagnostics,
-        );
-    }
-
-    // Conservative policy: warnings are not accepted as proof success.
-    if diagnostics.iter().any(|line| line.contains("Lean warning diagnostic")) {
-        return report(
-            ProofStatus::ProofFailed("Lean reported a warning; proof acceptance is blocked".into()),
-            version,
-            diagnostics,
-        );
-    }
-
-    // Check transitive proof dependencies, not merely source spelling.
-    if flattened.contains("sorryAx") || flattened.contains("admitAx") {
-        return report(
-            ProofStatus::ProofFailed("The theorem depends on a forbidden placeholder axiom".into()),
-            version,
-            diagnostics,
-        );
-    }
-
-    if !flattened.contains(THEOREM_NAME) {
-        return report(
-            ProofStatus::ProofFailed("Lean output did not identify the expected theorem".into()),
-            version,
-            diagnostics,
-        );
-    }
-
-    if !flattened.contains(EXPECTED_AXIOM_REPORT) {
-        return report(
-            ProofStatus::Unknown(
-                "Could not confirm the clean axiom report for the expected theorem".into(),
+    report(
+        ProofStatus::FormallyProven,
+        lean_version,
+        vec![
+            "Lake built the FoerResearch library successfully.".into(),
+            format!(
+                "Lean kernel reported only allowlisted foundational axioms: {}",
+                if dependencies.is_empty() {
+                    "(none)".into()
+                } else {
+                    dependencies.join(", ")
+                }
             ),
-            version,
-            diagnostics,
-        );
-    }
-
-    diagnostics.push(
-        "Lean accepted the fixed theorem and reported no axiomatic dependencies.".into(),
-    );
-
-    report(ProofStatus::FormallyProven, version, diagnostics)
+            "Human acceptance remains a separate decision.".into(),
+        ],
+    )
 }
 
-fn parse_json_lines(stdout: &str) -> Result<Vec<Value>, String> {
-    let mut messages = Vec::new();
-
-    for (index, line) in stdout.lines().enumerate() {
-        if line.trim().is_empty() {
-            continue;
-        }
-
-        let value: Value = serde_json::from_str(line)
-            .map_err(|error| format!("line {}: {error}", index + 1))?;
-        if !value.is_object() {
-            return Err(format!("line {}: expected a JSON object", index + 1));
-        }
-        messages.push(value);
-    }
-
-    if messages.is_empty() {
-        return Err("Lean returned no structured diagnostic messages".into());
-    }
-
-    Ok(messages)
+fn run(program: &str, args: &[&str], cwd: &PathBuf) -> std::io::Result<Output> {
+    Command::new(program).args(args).current_dir(cwd).output()
 }
 
-fn collect_strings(value: &Value) -> String {
-    match value {
-        Value::String(text) => text.clone(),
-        Value::Array(items) => items.iter().map(collect_strings).collect::<Vec<_>>().join(" "),
-        Value::Object(map) => map
-            .values()
-            .map(collect_strings)
-            .filter(|text| !text.is_empty())
-            .collect::<Vec<_>>()
-            .join(" "),
-        _ => String::new(),
-    }
-}
+fn parse_axiom_dependencies(output: &str, theorem: &str) -> Result<Vec<String>, String> {
+    let marker = format!("'{theorem}' depends on axioms:");
+    let line = output
+        .lines()
+        .find(|line| line.contains(&marker))
+        .ok_or_else(|| format!("Lean output did not contain the axiom report for {theorem}"))?;
 
-fn read_trimmed(path: &Path) -> Result<String, String> {
-    fs::read_to_string(path)
-        .map(|value| value.trim().to_owned())
-        .map_err(|error| format!("Could not read {}: {error}", path.display()))
+    let (_, report) = line
+        .split_once("depends on axioms:")
+        .ok_or_else(|| "Malformed Lean axiom report".to_string())?;
+    let report = report.trim();
+
+    if report == "does not depend on any axioms" {
+        return Ok(Vec::new());
+    }
+
+    let body = report
+        .strip_prefix('[')
+        .and_then(|value| value.strip_suffix(']'))
+        .ok_or_else(|| format!("Unrecognized Lean axiom-list format: {report}"))?;
+
+    if body.trim().is_empty() {
+        return Ok(Vec::new());
+    }
+
+    Ok(body
+        .split(',')
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map(str::to_owned)
+        .collect())
 }
 
 fn report(
@@ -274,7 +240,7 @@ fn report(
     diagnostics: Vec<String>,
 ) -> VerificationReport {
     VerificationReport {
-        project: "foer Research",
+        project: PROJECT_NAME,
         theorem_name: THEOREM_NAME,
         status,
         lean_version,
@@ -288,26 +254,41 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parses_json_lines() {
-        let parsed = parse_json_lines(r#"{"severity":"information","data":"hello"}"#).unwrap();
-        assert_eq!(parsed.len(), 1);
-        assert_eq!(parsed[0]["severity"], "information");
+    fn parses_allowlisted_mathlib_axioms() {
+        let output = "'sum_of_naturals' depends on axioms: [propext, Classical.choice, Quot.sound]";
+        let parsed = parse_axiom_dependencies(output, THEOREM_NAME).unwrap();
+        assert_eq!(parsed, vec!["propext", "Classical.choice", "Quot.sound"]);
+        assert!(parsed.iter().all(|axiom| ALLOWED_AXIOMS.contains(&axiom.as_str())));
     }
 
     #[test]
-    fn rejects_malformed_json() {
-        assert!(parse_json_lines("not-json").is_err());
+    fn accepts_a_theorem_with_no_axioms() {
+        let output = "'sum_of_naturals' does not depend on any axioms";
+        assert_eq!(parse_axiom_dependencies(output, THEOREM_NAME).unwrap(), Vec::<String>::new());
     }
 
     #[test]
-    fn rejects_non_object_json() {
-        assert!(parse_json_lines(r#"["not","an","object"]"#).is_err());
+    fn detects_sorry_axiom_transitively() {
+        let output = "'sum_of_naturals' depends on axioms: [propext, sorryAx]";
+        let parsed = parse_axiom_dependencies(output, THEOREM_NAME).unwrap();
+        assert!(parsed.iter().any(|axiom| axiom == "sorryAx"));
+        assert!(parsed.iter().any(|axiom| !ALLOWED_AXIOMS.contains(&axiom.as_str())));
     }
 
     #[test]
-    fn detects_transitive_placeholder_axiom_text() {
-        let output = r#"{"severity":"information","data":"'one_add_one' depends on axioms: [sorryAx]"}"#;
-        let parsed = parse_json_lines(output).unwrap();
-        assert!(collect_strings(&parsed[0]).contains("sorryAx"));
+    fn rejects_user_defined_axioms() {
+        let output = "'sum_of_naturals' depends on axioms: [myUnverifiedAssumption]";
+        let parsed = parse_axiom_dependencies(output, THEOREM_NAME).unwrap();
+        assert!(parsed.iter().any(|axiom| !ALLOWED_AXIOMS.contains(&axiom.as_str())));
+    }
+
+    #[test]
+    fn rejects_missing_or_unrecognized_reports() {
+        assert!(parse_axiom_dependencies("no report", THEOREM_NAME).is_err());
+        assert!(parse_axiom_dependencies(
+            "'sum_of_naturals' depends on axioms: unknown-format",
+            THEOREM_NAME
+        )
+        .is_err());
     }
 }

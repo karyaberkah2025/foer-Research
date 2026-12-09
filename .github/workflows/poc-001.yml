@@ -1,4 +1,4 @@
-name: foer Research PoC 001
+name: foer Research PoC 002
 
 on:
   push:
@@ -12,12 +12,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: foer-research-poc-001-main
+  group: foer-research-poc-002-main
   cancel-in-progress: true
 
 jobs:
   rust-lean-poc:
-    name: Rust orchestration and Lean kernel check
+    name: Rust orchestration, Lake build, and Lean kernel audit
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -42,6 +42,12 @@ jobs:
           lean --version
           lake --version
 
+      - name: Resolve pinned Mathlib dependency
+        run: lake update
+
+      - name: Download Mathlib build cache
+        run: lake exe cache get
+
       - name: Verify Rust toolchain
         run: |
           rustc --version
@@ -50,5 +56,5 @@ jobs:
       - name: Run Rust unit tests
         run: cargo test
 
-      - name: Run Rust-to-Lean proof verification
+      - name: Run Rust-to-Lake-to-Lean proof verification
         run: cargo run
