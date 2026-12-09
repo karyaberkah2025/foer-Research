@@ -1,0 +1,47 @@
+name: foer Research PoC 001
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "poc/rust-lean/**"
+      - ".github/workflows/poc-001.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: foer-research-poc-001-main
+  cancel-in-progress: true
+
+jobs:
+  rust-lean-poc:
+    name: Rust orchestration and Lean kernel check
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: poc/rust-lean
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Set up pinned Lean toolchain
+        uses: leanprover/lean-action@v1
+
+      - name: Verify toolchain versions
+        run: |
+          rustc --version
+          cargo --version
+          lean --version
+
+      - name: Run Rust unit tests
+        run: cargo test --locked
+
+      - name: Run Rust-to-Lean proof verification
+        run: cargo run --locked
