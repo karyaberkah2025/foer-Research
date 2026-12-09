@@ -202,6 +202,11 @@ fn run(program: &str, args: &[&str], cwd: &PathBuf) -> std::io::Result<Output> {
 }
 
 fn parse_axiom_dependencies(output: &str, theorem: &str) -> Result<Vec<String>, String> {
+    let no_axiom_report = format!("'{theorem}' does not depend on any axioms");
+    if output.lines().any(|line| line.trim() == no_axiom_report) {
+        return Ok(Vec::new());
+    }
+
     let marker = format!("'{theorem}' depends on axioms:");
     let line = output
         .lines()
@@ -212,10 +217,6 @@ fn parse_axiom_dependencies(output: &str, theorem: &str) -> Result<Vec<String>, 
         .split_once("depends on axioms:")
         .ok_or_else(|| "Malformed Lean axiom report".to_string())?;
     let report = report.trim();
-
-    if report == "does not depend on any axioms" {
-        return Ok(Vec::new());
-    }
 
     let body = report
         .strip_prefix('[')
