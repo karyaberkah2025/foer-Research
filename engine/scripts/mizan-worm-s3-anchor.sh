@@ -17,7 +17,7 @@ BUCKET="${MIZAN_WORM_BUCKET:-}"
 PREFIX="${MIZAN_WORM_PREFIX:-mizan/ledger-checkpoints}"
 PUBLIC_KEY="${MIZAN_WORM_PUBLIC_KEY:-}"
 PRIVATE_KEY="${MIZAN_WORM_PRIVATE_KEY:-}"
-RETENTION_DAYS="${MIZAN_WORM_RETENTION_DAYS:-36500}"
+RETENTION_DAYS="${MIZAN_WORM_RETENTION_DAYS:-}"
 AWS_BIN="${MIZAN_AWS_BIN:-aws}"
 OPENSSL_BIN="${MIZAN_OPENSSL_BIN:-openssl}"
 
@@ -25,7 +25,7 @@ OPENSSL_BIN="${MIZAN_OPENSSL_BIN:-openssl}"
 if [[ "$ACTION" == "publish" ]]; then
   [[ -n "$PRIVATE_KEY" && -r "$PRIVATE_KEY" ]] || usage
   [[ "$RETENTION_DAYS" =~ ^[0-9]+$ ]] && (( RETENTION_DAYS >= 365 )) || {
-    echo "Retention must be an integer of at least 365 days." >&2; exit 2;
+    echo "Set MIZAN_WORM_RETENTION_DAYS explicitly (integer, minimum 365); COMPLIANCE retention cannot be shortened." >&2; exit 2;
   }
 fi
 command -v "$AWS_BIN" >/dev/null 2>&1 || { echo "AWS CLI not found: $AWS_BIN" >&2; exit 2; }
