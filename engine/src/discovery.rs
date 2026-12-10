@@ -199,6 +199,16 @@ mod tests {
     }
 
     #[test]
+    fn discovers_signed_integer_newton_coefficients() {
+        let conjecture = discover_sequence(&[3, 1, 0, 0, 1, 3]).unwrap();
+        assert_eq!(conjecture.polynomial_degree, 2);
+        assert_eq!(conjecture.newton_coefficients, vec![3, -2, 1]);
+        assert_eq!(conjecture.holdout_prediction, 3);
+        assert!(conjecture.holdout_match);
+        assert_eq!(conjecture.next_prediction, 6);
+    }
+
+    #[test]
     fn rejects_candidate_that_fails_held_out_observation() {
         let error = discover_sequence(&[0, 1, 4, 9, 17]).unwrap_err();
         assert!(error.contains("one-step holdout"));
