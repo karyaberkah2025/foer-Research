@@ -112,7 +112,7 @@ theorem = "{}"
 expected_statement = "{}"
 allowed_axioms = ["propext", "Classical.choice", "Quot.sound"]
 [storage]
-database = ".mizan/ledger.sqlite3"
+database = ".mizan/knowledge.sqlite3"
 "#, EXPECTED_LIBRARY, EXPECTED_MODULE, EXPECTED_THEOREM, EXPECTED_STATEMENT)).unwrap()
     }
 
