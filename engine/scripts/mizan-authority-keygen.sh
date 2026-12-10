@@ -2,9 +2,9 @@
 set -euo pipefail
 umask 077
 
-OPENSSL=/usr/bin/openssl
-if [[ ! -x "$OPENSSL" ]]; then
-  echo "OpenSSL is required at $OPENSSL" >&2
+OPENSSL="${MIZAN_OPENSSL_BIN:-$(command -v openssl || true)}"
+if [[ -z "$OPENSSL" || ! -x "$OPENSSL" ]]; then
+  echo "OpenSSL is required; install it or set MIZAN_OPENSSL_BIN." >&2
   exit 1
 fi
 
@@ -48,4 +48,4 @@ unset PASSPHRASE
 echo "MIZAN Ed25519 authority keypair created."
 echo "PRIVATE KEY (encrypted; keep offline; never upload/share): $PRIVATE"
 echo "PUBLIC KEY (safe to provide to MIZAN owner for pinning): $PUBLIC"
-"$OPENSSL" pkey -pubin -in "$PUBLIC" -outform DER | sha256sum
+"$OPENSSL" pkey -pubin -in "$PUBLIC" -outform DER | "$OPENSSL" dgst -sha256
