@@ -1,4 +1,4 @@
-use crate::model::{HumanDecision, VerificationReport};
+use crate::{discovery::SequenceConjecture, model::{HumanDecision, VerificationReport}};
 use rusqlite::{params, Connection, OptionalExtension};
 use std::path::Path;
 
@@ -30,6 +30,15 @@ impl Ledger {
                  );
                  CREATE INDEX IF NOT EXISTS idx_verification_runs_created
                     ON verification_runs(created_at_unix_ms DESC);
+                 CREATE TABLE IF NOT EXISTS sequence_conjectures (
+                    conjecture_id TEXT PRIMARY KEY,
+                    created_at_unix_ms INTEGER NOT NULL,
+                    status TEXT NOT NULL,
+                    method TEXT NOT NULL,
+                    conjecture_json TEXT NOT NULL
+                 );
+                 CREATE INDEX IF NOT EXISTS idx_sequence_conjectures_created
+                    ON sequence_conjectures(created_at_unix_ms DESC);
                  CREATE TABLE IF NOT EXISTS human_decisions (
                     decision_id INTEGER PRIMARY KEY AUTOINCREMENT,
                     run_id TEXT NOT NULL REFERENCES verification_runs(run_id),
@@ -78,6 +87,45 @@ impl Ledger {
         let rows = statement
             .query_map([limit as i64], |row| row.get::<_, String>(0))
             .map_err(|error| format!("cannot read verification history: {error}"))?;
+
+        rows.map(|row| {
+            let json = row.map_err(|error| error.to_string())?;
+            serde_json::from_str(&json).map_err(|error| error.to_string())
+        })
+        .collect()
+    }
+
+    pub fn record_conjecture(&mut self, conjecture: &SequenceConjecture) -> Result<(), String> {
+        let json = serde_json::to_string(conjecture)
+            .map_err(|error| format!("cannot serialize sequence conjecture: {error}"))?;
+        self.connection
+            .execute(
+                "INSERT INTO sequence_conjectures
+                 (conjecture_id, created_at_unix_ms, status, method, conjecture_json)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![
+                    conjecture.conjecture_id,
+                    conjecture.created_at_unix_ms as i64,
+                    conjecture.status,
+                    conjecture.method,
+                    json
+                ],
+            )
+            .map_err(|error| format!("cannot persist sequence conjecture: {error}"))?;
+        Ok(())
+    }
+
+    pub fn conjectures(&self, limit: usize) -> Result<Vec<SequenceConjecture>, String> {
+        let mut statement = self
+            .connection
+            .prepare(
+                "SELECT conjecture_json FROM sequence_conjectures
+                 ORDER BY created_at_unix_ms DESC LIMIT ?1",
+            )
+            .map_err(|error| format!("cannot query conjecture history: {error}"))?;
+        let rows = statement
+            .query_map([limit as i64], |row| row.get::<_, String>(0))
+            .map_err(|error| format!("cannot read conjecture history: {error}"))?;
 
         rows.map(|row| {
             let json = row.map_err(|error| error.to_string())?;
