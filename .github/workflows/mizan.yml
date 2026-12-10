@@ -46,6 +46,14 @@ jobs:
       - name: Resolve pinned Mathlib dependency
         run: lake update
 
+      - name: Export exact Lake manifest for repository lock
+        shell: bash
+        run: |
+          echo "MIZAN_LAKE_MANIFEST_BEGIN"
+          base64 -w0 lake-manifest.json
+          echo
+          echo "MIZAN_LAKE_MANIFEST_END"
+
       - name: Download Mathlib build cache
         run: lake exe cache get
 

@@ -89,7 +89,7 @@ fn verify() -> VerificationReport {
         );
     }
 
-    let build_output = match run("lake", &["build", "FoerResearch"], &project_dir) {
+    let build_output = match run("lake", &["build", "Mizan"], &project_dir) {
         Ok(output) => output,
         Err(error) => {
             return report(
@@ -116,7 +116,7 @@ fn verify() -> VerificationReport {
     // axiom report. Warnings on stderr are diagnostics, not proof verdicts.
     let audit_output = match run(
         "lake",
-        &["env", "lean", "FoerResearch/AxiomCheck.lean"],
+        &["env", "lean", "Mizan/AxiomCheck.lean"],
         &project_dir,
     ) {
         Ok(output) => output,
@@ -164,7 +164,7 @@ fn verify() -> VerificationReport {
     }
 
     let mut diagnostics = vec![
-        "Lake built the FoerResearch library successfully.".into(),
+        "Lake built the Mizan library successfully.".into(),
         format!(
             "Lean kernel reported only allowlisted foundational axioms: {}",
             if dependencies.is_empty() {
