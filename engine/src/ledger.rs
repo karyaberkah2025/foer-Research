@@ -1,4 +1,4 @@
-use crate::{authority, discovery::SequenceConjecture, model::{HumanDecision, VerificationReport}};
+use crate::{authority, discovery::SequenceConjecture, formalization::SequenceProofReport, model::{HumanDecision, VerificationReport}};
 use rusqlite::{params, Connection, OptionalExtension};
 use std::path::Path;
 
@@ -24,6 +24,11 @@ impl Ledger {
                 status TEXT NOT NULL, method TEXT NOT NULL, conjecture_json TEXT NOT NULL
              );
              CREATE INDEX IF NOT EXISTS idx_sequence_conjectures_created ON sequence_conjectures(created_at_unix_ms DESC);
+             CREATE TABLE IF NOT EXISTS sequence_proof_reports (
+                proof_id TEXT PRIMARY KEY, conjecture_id TEXT NOT NULL REFERENCES sequence_conjectures(conjecture_id),
+                created_at_unix_ms INTEGER NOT NULL, status TEXT NOT NULL, report_json TEXT NOT NULL
+             );
+             CREATE INDEX IF NOT EXISTS idx_sequence_proof_reports_created ON sequence_proof_reports(created_at_unix_ms DESC);
              CREATE TABLE IF NOT EXISTS human_decisions (
                 decision_id INTEGER PRIMARY KEY AUTOINCREMENT,
                 run_id TEXT NOT NULL REFERENCES verification_runs(run_id),
@@ -36,6 +41,10 @@ impl Ledger {
              BEFORE UPDATE ON verification_runs BEGIN SELECT RAISE(ABORT, 'verification runs are append-only'); END;
              CREATE TRIGGER IF NOT EXISTS immutable_verification_runs_delete
              BEFORE DELETE ON verification_runs BEGIN SELECT RAISE(ABORT, 'verification runs are append-only'); END;
+             CREATE TRIGGER IF NOT EXISTS immutable_sequence_proof_reports_update
+             BEFORE UPDATE ON sequence_proof_reports BEGIN SELECT RAISE(ABORT, 'sequence proof reports are append-only'); END;
+             CREATE TRIGGER IF NOT EXISTS immutable_sequence_proof_reports_delete
+             BEFORE DELETE ON sequence_proof_reports BEGIN SELECT RAISE(ABORT, 'sequence proof reports are append-only'); END;
              CREATE TRIGGER IF NOT EXISTS immutable_human_decisions_update
              BEFORE UPDATE ON human_decisions BEGIN SELECT RAISE(ABORT, 'human decisions are append-only'); END;
              CREATE TRIGGER IF NOT EXISTS immutable_human_decisions_delete
@@ -72,6 +81,43 @@ impl Ledger {
             .map_err(|e| format!("cannot query verification history: {e}"))?;
         let rows = statement.query_map([limit as i64], |row| row.get::<_, String>(0))
             .map_err(|e| format!("cannot read verification history: {e}"))?;
+        rows.map(|row| serde_json::from_str(&row.map_err(|e| e.to_string())?).map_err(|e| e.to_string())).collect()
+    }
+
+    pub fn record_discovery_with_proof(
+        &mut self,
+        conjecture: &SequenceConjecture,
+        proof: &SequenceProofReport,
+    ) -> Result<(), String> {
+        if proof.conjecture_id != conjecture.conjecture_id {
+            return Err("proof report does not reference the supplied conjecture".into());
+        }
+        let conjecture_json = serde_json::to_string(conjecture)
+            .map_err(|e| format!("cannot serialize sequence conjecture: {e}"))?;
+        let proof_json = serde_json::to_string(proof)
+            .map_err(|e| format!("cannot serialize sequence proof report: {e}"))?;
+        let tx = self.connection.transaction()
+            .map_err(|e| format!("cannot begin discovery/proof ledger transaction: {e}"))?;
+        tx.execute(
+            "INSERT INTO sequence_conjectures (conjecture_id, created_at_unix_ms, status, method, conjecture_json)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![conjecture.conjecture_id, conjecture.created_at_unix_ms as i64, conjecture.status, conjecture.method, conjecture_json]
+        ).map_err(|e| format!("cannot persist discovered conjecture: {e}"))?;
+        tx.execute(
+            "INSERT INTO sequence_proof_reports (proof_id, conjecture_id, created_at_unix_ms, status, report_json)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![proof.proof_id, proof.conjecture_id, proof.created_at_unix_ms as i64, proof.status, proof_json]
+        ).map_err(|e| format!("cannot persist formal proof report: {e}"))?;
+        tx.commit().map_err(|e| format!("cannot commit discovery/proof ledger transaction: {e}"))?;
+        Ok(())
+    }
+
+    pub fn sequence_proofs(&self, limit: usize) -> Result<Vec<SequenceProofReport>, String> {
+        let mut statement = self.connection.prepare(
+            "SELECT report_json FROM sequence_proof_reports ORDER BY created_at_unix_ms DESC LIMIT ?1"
+        ).map_err(|e| format!("cannot query sequence proof history: {e}"))?;
+        let rows = statement.query_map([limit as i64], |row| row.get::<_, String>(0))
+            .map_err(|e| format!("cannot read sequence proof history: {e}"))?;
         rows.map(|row| serde_json::from_str(&row.map_err(|e| e.to_string())?).map_err(|e| e.to_string())).collect()
     }
 
@@ -195,6 +241,36 @@ mod tests {
         ledger.connection.execute("INSERT INTO human_decisions (run_id, decision, actor, rationale, created_at_unix_ms) VALUES ('run-test', 'REJECTED', 'legacy', 'legacy row', 3)", []).unwrap();
         assert!(ledger.connection.execute("UPDATE human_decisions SET rationale='forged' WHERE run_id='run-test'", []).is_err());
         drop(ledger); let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn discovery_and_formal_proof_are_persisted_atomically_and_append_only() {
+        use crate::{discovery::discover_sequence, formalization::SequenceProofReport};
+        let path = db();
+        let mut ledger = Ledger::open(&path).unwrap();
+        let candidate = discover_sequence(&[0, 1, 3, 6, 10, 15]).unwrap();
+        let proof = SequenceProofReport {
+            proof_id: "proof-test".into(), conjecture_id: candidate.conjecture_id.clone(),
+            created_at_unix_ms: 2, status: "FORMALLY_PROVEN".into(),
+            formalization: "test".into(), theorem_name: "test_bundle".into(),
+            statement: "statement".into(), candidate_model: "model".into(),
+            generated_lean_path: ".mizan/test.lean".into(), generated_lean_sha256: "generated".into(),
+            artifact_sha256: "artifact".into(), lean_version: "Lean 4.19.0".into(),
+            axiom_dependencies: vec![], checked_observations: 6, diagnostics: vec![],
+            scope_limit: "model only".into(),
+        };
+        ledger.record_discovery_with_proof(&candidate, &proof).unwrap();
+        let reports = ledger.sequence_proofs(5).unwrap();
+        assert_eq!(reports.len(), 1);
+        assert_eq!(reports[0].proof_id, "proof-test");
+        assert!(ledger.connection.execute(
+            "UPDATE sequence_proof_reports SET status='TAMPERED' WHERE proof_id='proof-test'", []
+        ).is_err());
+        assert!(ledger.connection.execute(
+            "DELETE FROM sequence_proof_reports WHERE proof_id='proof-test'", []
+        ).is_err());
+        drop(ledger);
+        let _ = std::fs::remove_file(path);
     }
 
     #[test]

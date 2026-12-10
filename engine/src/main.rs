@@ -1,12 +1,13 @@
 mod authority;
 mod config;
 mod discovery;
+mod formalization;
 mod ledger;
 mod model;
 mod verifier;
 
 use crate::{authority::{AUTHORITY_KEY_ID, hex_encode, now_unix_ms, payload_bytes, report_sha256},
-    config::MizanConfig, discovery::discover_sequence, ledger::Ledger, model::HumanDecision, verifier::{artifact_digest, verify}};
+    config::MizanConfig, discovery::discover_sequence, formalization::{prove_sequence_candidate, SequenceProofReport}, ledger::Ledger, model::HumanDecision, verifier::{artifact_digest, verify}};
 use serde::Serialize;
 use std::{env, path::PathBuf, process};
 
@@ -14,6 +15,8 @@ use std::{env, path::PathBuf, process};
 struct HistoryOutput { count: usize, runs: Vec<model::VerificationReport> }
 #[derive(Serialize)]
 struct CandidateOutput { count: usize, candidates: Vec<discovery::SequenceConjecture> }
+#[derive(Serialize)]
+struct SequenceProofOutput { count: usize, proofs: Vec<SequenceProofReport> }
 #[derive(Serialize)]
 struct DecisionChallengeOutput { created_at_unix_ms: u64, payload: String, payload_hex: String }
 
@@ -44,6 +47,27 @@ fn run_cli() -> i32 {
             println!("{}", serde_json::to_string_pretty(&report).expect("serialize report"));
             if report.status.is_proven() { 0 } else { 1 }
         }
+        "discover-prove-sequence" => {
+            if args.len() != 2 { eprintln!("discover-prove-sequence syntax: discover-prove-sequence <comma-separated-integer-terms>"); return 2; }
+            let values = match args[1].split(',').map(|v| v.trim().parse::<i128>()).collect::<Result<Vec<_>, _>>() {
+                Ok(v) => v, Err(e) => { eprintln!("invalid integer sequence: {e}"); return 2; }
+            };
+            match discover_sequence(&values) {
+                Ok(candidate) => {
+                    let proof = prove_sequence_candidate(&config, &candidate, &engine_dir);
+                    if let Err(e) = ledger.record_discovery_with_proof(&candidate, &proof) {
+                        eprintln!("discovery/proof ledger transaction failed: {e}");
+                        return 2;
+                    }
+                    println!("{}", serde_json::to_string_pretty(&serde_json::json!({
+                        "conjecture": candidate,
+                        "proof": proof
+                    })).expect("serialize discovery proof output"));
+                    if proof.is_proven() { 0 } else { 1 }
+                }
+                Err(e) => { eprintln!("MIZAN did not emit a conjecture: {e}"); 1 }
+            }
+        }
         "discover-sequence" => {
             if args.len() != 2 { eprintln!("discover-sequence syntax: discover-sequence <comma-separated-integer-terms>"); return 2; }
             let values = match args[1].split(',').map(|v| v.trim().parse::<i128>()).collect::<Result<Vec<_>, _>>() {
@@ -55,7 +79,7 @@ fn run_cli() -> i32 {
                 Err(e) => { eprintln!("MIZAN did not emit a conjecture: {e}"); 1 }
             }
         }
-        "candidates" | "history" => {
+        "candidates" | "history" | "proofs" => {
             let limit = match args.get(1).map(|v| v.parse::<usize>()) {
                 None => 20, Some(Ok(n)) if (1..=100).contains(&n) => n,
                 _ => { eprintln!("limit must be an integer from 1 to 100"); return 2; }
@@ -63,9 +87,12 @@ fn run_cli() -> i32 {
             if command == "history" {
                 match ledger.history(limit) { Ok(runs) => { println!("{}", serde_json::to_string_pretty(&HistoryOutput { count: runs.len(), runs }).unwrap()); 0 },
                     Err(e) => { eprintln!("history query failed: {e}"); 2 } }
-            } else {
+            } else if command == "candidates" {
                 match ledger.conjectures(limit) { Ok(candidates) => { println!("{}", serde_json::to_string_pretty(&CandidateOutput { count: candidates.len(), candidates }).unwrap()); 0 },
                     Err(e) => { eprintln!("candidate query failed: {e}"); 2 } }
+            } else {
+                match ledger.sequence_proofs(limit) { Ok(proofs) => { println!("{}", serde_json::to_string_pretty(&SequenceProofOutput { count: proofs.len(), proofs }).unwrap()); 0 },
+                    Err(e) => { eprintln!("sequence proof query failed: {e}"); 2 } }
             }
         }
         "decision-payload" => {
@@ -161,7 +188,9 @@ fn print_usage() {
         mizan verify\n\
         mizan history [1..100]\n\
         mizan discover-sequence CSV\n\
+        mizan discover-prove-sequence CSV\n\
         mizan candidates [1..100]\n\
+        mizan proofs [1..100]\n\
         mizan decision-payload RUN_ID accept|reject RATIONALE...\n\
         mizan accept RUN_ID TIMESTAMP_MS SIGNATURE_HEX RATIONALE...\n\
         mizan reject RUN_ID TIMESTAMP_MS SIGNATURE_HEX RATIONALE...\n\

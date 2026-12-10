@@ -159,7 +159,7 @@ fn collect_artifact_files(current: &Path, root: &Path, files: &mut Vec<PathBuf>)
 
 fn sha256(bytes: &[u8]) -> String { format!("{:x}", Sha256::digest(bytes)) }
 
-fn run(program: &str, args: &[&str], cwd: &Path) -> std::io::Result<Output> {
+pub(crate) fn run(program: &str, args: &[&str], cwd: &Path) -> std::io::Result<Output> {
     run_with_timeout(program, args, cwd, Duration::from_secs(180))
 }
 
@@ -180,7 +180,7 @@ fn run_with_timeout(program: &str, args: &[&str], cwd: &Path, timeout: Duration)
     Ok(output)
 }
 
-fn parse_axiom_dependencies(output: &str, theorem: &str) -> Result<Vec<String>, String> {
+pub(crate) fn parse_axiom_dependencies(output: &str, theorem: &str) -> Result<Vec<String>, String> {
     let no_axiom = format!("'{theorem}' does not depend on any axioms");
     let marker = format!("'{theorem}' depends on axioms:");
     let reports = output.lines().map(str::trim).filter(|line| line.contains(&no_axiom) || line.contains(&marker)).collect::<Vec<_>>();
