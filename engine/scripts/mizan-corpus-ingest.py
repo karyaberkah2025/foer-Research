@@ -43,23 +43,37 @@ def load_source(source_id: str) -> dict:
     return source
 
 
-def parse_pages(text: str) -> list[tuple[str, str]]:
+def clean_transcription(body: str) -> str:
+    lines = []
+    for line in body.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("@") or stripped.startswith("%"):
+            continue
+        if ARABIC.search(stripped):
+            lines.append(stripped)
+    return "\n".join(lines).strip()
+
+
+def parse_pages(text: str) -> tuple[list[tuple[str, str]], list[str], int]:
     matches = list(PAGE_MARKER.finditer(text))
     if not matches:
         raise ValueError("page-level provenance required: input must contain @@PAGE <folio-or-page> markers")
     pages = []
+    omitted = []
     for i, match in enumerate(matches):
         label = match.group(1).strip()
         end = matches[i + 1].start() if i + 1 < len(matches) else len(text)
-        body = text[match.end():end].strip()
+        body = clean_transcription(text[match.end():end])
         if not body:
-            raise ValueError(f"page {label} contains no text")
-        pages.append((label, body))
-    labels = [label for label, _ in pages]
+            omitted.append(label)
+        else:
+            pages.append((label, body))
+    labels = [label for label, _ in pages] + omitted
     if len(labels) != len(set(labels)):
         raise ValueError("duplicate page/folio markers are not allowed")
-    return pages
-
+    if not pages:
+        raise ValueError("no Arabic transcription text was found after removing page metadata and editorial notes")
+    return pages, omitted, len(matches)
 
 def split_chunks(text: str) -> list[str]:
     text = re.sub(r"[ \t]+", " ", text)
@@ -101,15 +115,25 @@ def main() -> int:
         if not page_files:
             raise ValueError("input directory contains no .txt or .md page files")
         pieces = []
+        raw_parts = []
         for page_file in page_files:
-            pieces.append(f"@@PAGE {page_file.stem}\n".encode("utf-8") + page_file.read_bytes())
-        raw = b"\n".join(pieces)
+            page_raw = page_file.read_bytes()
+            raw_parts.extend([page_file.name.encode("utf-8"), b"\0", page_raw, b"\0"])
+            page_source = page_raw.decode("utf-8")
+            kind_match = re.search(r"^@kind\s+(\S+)", page_source, re.MULTILINE)
+            if kind_match and kind_match.group(1).lower() in {"cover", "blank", "editorial", "provenance"}:
+                continue
+            body = clean_transcription(page_source)
+            if body:
+                pieces.append(f"@@PAGE {page_file.stem}\n{body}".encode("utf-8"))
+        raw = b"".join(raw_parts)
+        text = b"\n".join(pieces).decode("utf-8")
     else:
         raw = args.input.read_bytes()
-    text = raw.decode("utf-8")
+        text = raw.decode("utf-8")
     if source.get("language") == "Arabic" and not ARABIC.search(text):
-        raise ValueError("Arabic source input contains no Arabic-script characters")
-    pages = parse_pages(text)
+        raise ValueError("Arabic source input contains no Arabic-script transcription text")
+    pages, omitted_pages, source_page_count = parse_pages(text)
     source_digest = sha256(raw)
     evidence_type = "OCR_UNVERIFIED" if ("IMAGE_ONLY" in source.get("content_status", "") or "OCR_NOT_VALIDATED" in source.get("content_status", "")) else "TRANSCRIPTION_UNVERIFIED"
     ingested_at = datetime.now(timezone.utc).isoformat()
@@ -159,6 +183,9 @@ def main() -> int:
         "license": source["license"],
         "source_sha256": source_digest,
         "page_count": len(pages),
+        "source_page_count": source_page_count,
+        "omitted_page_count": len(omitted_pages),
+        "omitted_page_labels": omitted_pages,
         "chunk_count": len(records),
         "evidence_type": evidence_type,
         "epistemic_status": "INGESTED_UNVERIFIED",
