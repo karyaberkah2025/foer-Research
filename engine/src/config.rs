@@ -139,6 +139,12 @@ database = ".mizan/ledger.sqlite3"
     }
 
     #[test]
+    fn rejects_on_disk_config_tampering_fixture() {
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/config_tamper.toml");
+        assert!(MizanConfig::load(&path).is_err());
+    }
+
+    #[test]
     fn rejects_parent_directory_escape_and_malformed_identifiers() {
         assert!(validate_relative_path(Path::new("../outside"), "lean.project_dir").is_err());
         assert!(validate_lean_name("Mizan.Main; #eval", "lean.module").is_err());

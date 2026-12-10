@@ -1,0 +1,13 @@
+[project]
+name = "MIZAN"
+
+[lean]
+project_dir = "lean"
+library = "Mizan"
+module = "Mizan.Main"
+theorem = "sum_of_naturals"
+expected_statement = "True"
+allowed_axioms = ["propext", "Classical.choice", "Quot.sound"]
+
+[storage]
+database = ".mizan/knowledge.sqlite3"
