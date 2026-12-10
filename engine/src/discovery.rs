@@ -8,25 +8,33 @@ pub struct SequenceConjecture {
     pub status: String,
     pub method: String,
     pub observations: Vec<i128>,
+    pub training_observations: Vec<i128>,
     pub observed_count: usize,
     pub polynomial_degree: usize,
     pub newton_coefficients: Vec<i128>,
     pub finite_difference_table: Vec<Vec<i128>>,
     pub formula: String,
+    pub holdout_index: usize,
+    pub holdout_prediction: i128,
+    pub holdout_observation: i128,
+    pub holdout_match: bool,
     pub next_index: usize,
     pub next_prediction: i128,
     pub limitation: String,
 }
 
 pub fn discover_sequence(values: &[i128]) -> Result<SequenceConjecture, String> {
-    if values.len() < 3 {
-        return Err("at least three observed terms are required".into());
+    if values.len() < 4 {
+        return Err("at least four terms are required: three for fitting and one held-out term".into());
     }
     if values.len() > 128 {
         return Err("sequence input is capped at 128 terms to bound exact arithmetic".into());
     }
 
-    let mut table = vec![values.to_vec()];
+    // Reserve the final observation as a genuine one-step holdout. The
+    // polynomial is fitted only to the preceding prefix.
+    let training = &values[..values.len() - 1];
+    let mut table = vec![training.to_vec()];
     while table.last().expect("initial row exists").len() > 1 {
         let previous = table.last().expect("previous row exists");
         let mut next = Vec::with_capacity(previous.len() - 1);
@@ -46,7 +54,7 @@ pub fn discover_sequence(values: &[i128]) -> Result<SequenceConjecture, String> 
         .find(|(_, row)| row.len() >= 2 && row.iter().all(|value| value == &row[0]))
         .map(|(degree, _)| degree)
         .ok_or_else(|| {
-            "no stable finite-difference row found; no polynomial conjecture emitted".to_string()
+            "no stable finite-difference row found in training prefix; no polynomial conjecture emitted".to_string()
         })?;
 
     let coefficients = table
@@ -55,18 +63,17 @@ pub fn discover_sequence(values: &[i128]) -> Result<SequenceConjecture, String> 
         .map(|row| row[0])
         .collect::<Vec<_>>();
 
-    let next_index = values.len();
-    let mut prediction = 0i128;
-    for (order, coefficient) in coefficients.iter().enumerate() {
-        let basis = binomial(next_index, order)?;
-        let term = coefficient
-            .checked_mul(basis)
-            .ok_or_else(|| "Newton polynomial prediction overflowed i128".to_string())?;
-        prediction = prediction
-            .checked_add(term)
-            .ok_or_else(|| "Newton polynomial sum overflowed i128".to_string())?;
+    let holdout_index = training.len();
+    let holdout_prediction = evaluate_newton(&coefficients, holdout_index)?;
+    let holdout_observation = values[holdout_index];
+    if holdout_prediction != holdout_observation {
+        return Err(format!(
+            "candidate rejected by one-step holdout: predicted {holdout_prediction}, observed {holdout_observation}"
+        ));
     }
 
+    let next_index = values.len();
+    let next_prediction = evaluate_newton(&coefficients, next_index)?;
     let formula_terms = coefficients
         .iter()
         .enumerate()
@@ -86,17 +93,36 @@ pub fn discover_sequence(values: &[i128]) -> Result<SequenceConjecture, String> 
         conjecture_id,
         created_at_unix_ms,
         status: "UNPROVEN_CONJECTURE".into(),
-        method: "NEWTON_FORWARD_FINITE_DIFFERENCES".into(),
+        method: "NEWTON_FORWARD_FINITE_DIFFERENCES_WITH_HOLDOUT".into(),
         observations: values.to_vec(),
+        training_observations: training.to_vec(),
         observed_count: values.len(),
         polynomial_degree: degree,
         newton_coefficients: coefficients,
         finite_difference_table: table.into_iter().take(degree + 1).collect(),
         formula,
+        holdout_index,
+        holdout_prediction,
+        holdout_observation,
+        holdout_match: true,
         next_index,
-        next_prediction: prediction,
-        limitation: "A finite prefix does not prove a universal sequence law. This is a polynomial-model conjecture requiring independent proof or counterexample search.".into(),
+        next_prediction,
+        limitation: "The candidate passed one held-out observation, but finite data still do not prove a universal sequence law. Independent formal proof or broader counterexample search is required.".into(),
     })
+}
+
+fn evaluate_newton(coefficients: &[i128], n: usize) -> Result<i128, String> {
+    let mut result = 0i128;
+    for (order, coefficient) in coefficients.iter().enumerate() {
+        let basis = binomial(n, order)?;
+        let term = coefficient
+            .checked_mul(basis)
+            .ok_or_else(|| "Newton polynomial evaluation overflowed i128".to_string())?;
+        result = result
+            .checked_add(term)
+            .ok_or_else(|| "Newton polynomial sum overflowed i128".to_string())?;
+    }
+    Ok(result)
 }
 
 fn binomial(n: usize, k: usize) -> Result<i128, String> {
@@ -148,22 +174,35 @@ mod tests {
     use super::*;
 
     #[test]
-    fn discovers_triangular_number_polynomial_from_finite_differences() {
+    fn discovers_triangular_number_polynomial_and_passes_holdout() {
         let conjecture = discover_sequence(&[0, 1, 3, 6, 10, 15]).unwrap();
         assert_eq!(conjecture.polynomial_degree, 2);
         assert_eq!(conjecture.newton_coefficients, vec![0, 1, 1]);
+        assert_eq!(conjecture.training_observations, vec![0, 1, 3, 6, 10]);
+        assert_eq!(conjecture.holdout_index, 5);
+        assert_eq!(conjecture.holdout_prediction, 15);
+        assert_eq!(conjecture.holdout_observation, 15);
+        assert!(conjecture.holdout_match);
         assert_eq!(conjecture.next_index, 6);
         assert_eq!(conjecture.next_prediction, 21);
         assert_eq!(conjecture.status, "UNPROVEN_CONJECTURE");
-        assert!(conjecture.limitation.contains("does not prove"));
+        assert!(conjecture.limitation.contains("do not prove"));
     }
 
     #[test]
-    fn discovers_constant_sequence() {
+    fn discovers_constant_sequence_and_passes_holdout() {
         let conjecture = discover_sequence(&[7, 7, 7, 7]).unwrap();
         assert_eq!(conjecture.polynomial_degree, 0);
         assert_eq!(conjecture.newton_coefficients, vec![7]);
+        assert_eq!(conjecture.holdout_prediction, 7);
         assert_eq!(conjecture.next_prediction, 7);
+    }
+
+    #[test]
+    fn rejects_candidate_that_fails_held_out_observation() {
+        let error = discover_sequence(&[0, 1, 4, 9, 17]).unwrap_err();
+        assert!(error.contains("one-step holdout"));
+        assert!(error.contains("predicted 16, observed 17"));
     }
 
     #[test]
@@ -173,7 +212,7 @@ mod tests {
 
     #[test]
     fn rejects_insufficient_or_overflowing_input() {
-        assert!(discover_sequence(&[1, 2]).is_err());
-        assert!(discover_sequence(&[i128::MIN, i128::MAX, i128::MIN]).is_err());
+        assert!(discover_sequence(&[1, 2, 3]).is_err());
+        assert!(discover_sequence(&[i128::MIN, i128::MAX, i128::MIN, 0]).is_err());
     }
 }
