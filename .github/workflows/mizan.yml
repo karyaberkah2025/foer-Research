@@ -93,6 +93,16 @@ jobs:
           print("four-scholar source registry and provenance pins validated; no source text copied into repository")
           PY
 
+      - name: Validate external S3 Object Lock WORM anchor client
+        shell: bash
+        run: |
+          bash -n scripts/mizan-worm-s3-anchor.sh
+          set +e
+          env -u MIZAN_WORM_BUCKET -u MIZAN_WORM_PUBLIC_KEY bash scripts/mizan-worm-s3-anchor.sh verify
+          status=$?
+          set -e
+          test "$status" -eq 2
+
       - name: Run unit and live Lean adversarial tests
         run: cargo test --locked
 
