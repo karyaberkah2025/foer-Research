@@ -53,6 +53,18 @@ jobs:
           rustc --version
           cargo --version
 
+      - name: Verify owner Ed25519 key provisioning in an isolated CI workspace
+        shell: bash
+        run: |
+          temp_dir="$(mktemp -d)"
+          trap 'rm -rf "$temp_dir"' EXIT
+          printf 'mizan-ci-passphrase\nmizan-ci-passphrase\nmizan-ci-passphrase\n' | MIZAN_KEY_DIR="$temp_dir/authority" bash scripts/mizan-authority-keygen.sh
+          test "$(stat -c '%a' "$temp_dir/authority")" = "700"
+          test "$(stat -c '%a' "$temp_dir/authority/human-authority-ed25519-private.pem")" = "600"
+          openssl pkey -in "$temp_dir/authority/human-authority-ed25519-private.pem" -passin pass:mizan-ci-passphrase -pubout -out "$temp_dir/derived-public.pem"
+          cmp "$temp_dir/derived-public.pem" "$temp_dir/authority/human-authority-ed25519-public.pem"
+          echo "encrypted Ed25519 keypair provisioning verified; ephemeral private key removed at job exit"
+
       - name: Run unit and live Lean adversarial tests
         run: cargo test --locked
 
