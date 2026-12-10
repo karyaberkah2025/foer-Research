@@ -153,8 +153,6 @@ jobs:
           assert all(c["methodology_module"]=="TARTEEB" for c in chunks)
           assert {c["page_or_folio"] for c in chunks}=={"1r","1v"}
           PY
-          manifest="$(find "$tmp/out" -name manifest.json -print -quit)"
-          cargo run --locked -- corpus-import "$manifest" "${manifest%/manifest.json}/chunks.jsonl"
           python3 scripts/mizan-corpus-ingest.py --source-id ibn-sina-qdl-or6537-qanun --input "$tmp/sample.txt" --output-root "$tmp/ocr-out" --accept-unverified-ocr
           python3 - "$tmp/ocr-out" <<'PY'
           import json,pathlib,sys
@@ -166,18 +164,37 @@ jobs:
           assert chunk["methodology_module"]=="ISTIDLAL"
           assert chunk["eligible_as_formal_proof"] is False
           PY
-          ocr_manifest="$(find "$tmp/ocr-out" -name manifest.json -print -quit)"
-          cargo run --locked -- corpus-import "$ocr_manifest" "${ocr_manifest%/manifest.json}/chunks.jsonl"
-          cargo run --locked -- corpus-search "تجريبي" > "$tmp/search.json"
-          cargo run --locked -- corpus-stats > "$tmp/stats.json"
-          python3 - "$tmp/search.json" "$tmp/stats.json" <<'PY'
-          import json,pathlib,sys
-          search=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
-          stats=json.loads(pathlib.Path(sys.argv[2]).read_text(encoding="utf-8"))
-          assert search["count"]==2
+
+      - name: Checkout pinned CC0 al-Khwarizmi transcription
+        uses: actions/checkout@v4
+        with:
+          repository: KokunoYumeto/al-khwarizmi-public
+          ref: 535647c14eac6791a1bb0fc743e9db3eb06a417d
+          path: engine/.mizan/cc0-khwarizmi-source
+          persist-credentials: false
+
+      - name: Ingest and persist the CC0 al-Khwarizmi primary-text corpus
+        shell: bash
+        run: |
+          python3 scripts/mizan-corpus-ingest.py --source-id khwarizmi-algebra-cc0-2026 --input .mizan/cc0-khwarizmi-source/algebra/pages --output-root .mizan/corpus
+          manifest="$(find .mizan/corpus/khwarizmi-algebra-cc0-2026 -name manifest.json -print -quit)"
+          test -n "$manifest"
+          cargo run --locked -- corpus-import "$manifest" "${manifest%/manifest.json}/chunks.jsonl"
+          cargo run --locked -- corpus-search "المال" > .mizan/corpus-search.json
+          cargo run --locked -- corpus-stats > .mizan/corpus-stats.json
+          python3 - <<'PY'
+          import json,pathlib
+          manifest=next(pathlib.Path(".mizan/corpus/khwarizmi-algebra-cc0-2026").rglob("manifest.json"))
+          meta=json.loads(manifest.read_text(encoding="utf-8"))
+          search=json.loads(pathlib.Path(".mizan/corpus-search.json").read_text(encoding="utf-8"))
+          stats=json.loads(pathlib.Path(".mizan/corpus-stats.json").read_text(encoding="utf-8"))
+          assert meta["source_page_count"]==130
+          assert meta["page_count"]>0 and meta["chunk_count"]>0
+          assert meta["omitted_page_count"]>0
+          assert stats["knowledge_sources"]==1 and stats["knowledge_chunks"]==meta["chunk_count"]
+          assert search["count"]>0
           assert all(row["epistemic_status"]=="INGESTED_UNVERIFIED" for row in search["results"])
-          assert {row["methodology_module"] for row in search["results"]}=={"TARTEEB","ISTIDLAL"}
-          assert stats=={"knowledge_sources":2,"knowledge_chunks":2}
+          assert all(row["methodology_module"]=="TARTEEB" for row in search["results"])
           PY
 
       - name: Run unit and live Lean adversarial tests
@@ -210,3 +227,26 @@ jobs:
           cargo run --locked -- checkpoint-payload > .mizan/ci-checkpoint.json
           python3 -c 'import json,pathlib; p=pathlib.Path(".mizan/ci-checkpoint.json").read_bytes(); d=json.loads(p); assert json.dumps(d,separators=(",",":")).encode()==p; assert d["domain"]=="MIZAN-LEDGER-CHECKPOINT-v3" and d["schema_version"]==3; assert d["schema_objects"] > 0; assert d["database_sha256"] and len(d["database_sha256"])==64; print("canonical ledger checkpoint payload validated")'
           cargo run --locked -- checkpoint-prefix-verify .mizan/ci-checkpoint.json
+
+      - name: Snapshot persistent MIZAN ledger for artifact
+        shell: bash
+        run: |
+          mkdir -p .mizan/artifact
+          python3 - <<'PY'
+          import sqlite3
+          source=sqlite3.connect("file:.mizan/knowledge.sqlite3?mode=ro",uri=True)
+          target=sqlite3.connect(".mizan/artifact/knowledge.sqlite3")
+          source.backup(target)
+          target.close()
+          source.close()
+          PY
+
+      - name: Upload MIZAN knowledge corpus and ledger artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mizan-corpus-ledger-${{ github.sha }}
+          path: |
+            engine/.mizan/artifact/knowledge.sqlite3
+            engine/.mizan/corpus/khwarizmi-algebra-cc0-2026/
+          if-no-files-found: error
+          retention-days: 30
