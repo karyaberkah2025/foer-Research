@@ -1,24 +1,25 @@
-name: foer Research PoC 002
+name: MIZAN — formal reasoning integrity
 
 on:
   push:
     branches: [main]
     paths:
       - "poc/rust-lean/**"
-      - ".github/workflows/poc-001.yml"
+      - ".github/workflows/mizan.yml"
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: foer-research-poc-002-main
+  group: mizan-main-verification
   cancel-in-progress: true
 
 jobs:
-  rust-lean-poc:
-    name: Rust orchestration, Lake build, and Lean kernel audit
+  formal-verification:
+    name: Rust orchestration, Lake build, and Lean axiom audit
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: poc/rust-lean
@@ -31,7 +32,7 @@ jobs:
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Install Elan (Lean version manager)
+      - name: Install Elan
         shell: bash
         run: |
           curl --proto '=https' --tlsv1.2 --retry 5 --retry-connrefused -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
@@ -53,8 +54,8 @@ jobs:
           rustc --version
           cargo --version
 
-      - name: Run Rust unit tests
+      - name: Run unit and live Lean adversarial tests
         run: cargo test
 
-      - name: Run Rust-to-Lake-to-Lean proof verification
+      - name: Run MIZAN proof-integrity verifier
         run: cargo run

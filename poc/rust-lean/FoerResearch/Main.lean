@@ -1,12 +1,11 @@
 import Mathlib
 
 /-!
-# foer Research — PoC 002
-## Inductive proof of the sum of the first n natural numbers.
+# MIZAN — formal mathematics core
 
-The proof first establishes the division-free identity
-  2 * sum_{k=0}^n k = n * (n + 1),
-then derives the quotient form. The induction step is explicit.
+The inductive proof establishes the division-free identity first:
+  2 * sum_{k=0}^n k = n * (n + 1).
+The quotient form is then derived over natural-number division.
 -/
 
 theorem sum_of_naturals_twice (n : Nat) :
@@ -29,5 +28,3 @@ theorem sum_of_naturals (n : Nat) :
     (Finset.range (n + 1)).sum id
         = (2 * (Finset.range (n + 1)).sum id) / 2 := by omega
     _ = n * (n + 1) / 2 := by rw [h]
-
-#print axioms sum_of_naturals

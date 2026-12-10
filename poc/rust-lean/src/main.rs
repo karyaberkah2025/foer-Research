@@ -1,10 +1,10 @@
 use serde::Serialize;
 use std::{
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::{Command, Output},
 };
 
-const PROJECT_NAME: &str = "foer Research";
+const PROJECT_NAME: &str = "MIZAN";
 const THEOREM_NAME: &str = "sum_of_naturals";
 const ALLOWED_AXIOMS: &[&str] = &["propext", "Classical.choice", "Quot.sound"];
 
@@ -89,7 +89,6 @@ fn verify() -> VerificationReport {
         );
     }
 
-    // Lake resolves the pinned Mathlib dependency and builds the Lean library.
     let build_output = match run("lake", &["build", "FoerResearch"], &project_dir) {
         Ok(output) => output,
         Err(error) => {
@@ -113,10 +112,11 @@ fn verify() -> VerificationReport {
         );
     }
 
-    // Re-run the module through Lake's environment so #print axioms is observable.
-    let proof_output = match run(
+    // The audit module imports the built theorem module and emits one kernel
+    // axiom report. Warnings on stderr are diagnostics, not proof verdicts.
+    let audit_output = match run(
         "lake",
-        &["env", "lean", "FoerResearch/Main.lean"],
+        &["env", "lean", "FoerResearch/AxiomCheck.lean"],
         &project_dir,
     ) {
         Ok(output) => output,
@@ -129,14 +129,15 @@ fn verify() -> VerificationReport {
         }
     };
 
-    let stdout = String::from_utf8_lossy(&proof_output.stdout).into_owned();
-    let stderr = String::from_utf8_lossy(&proof_output.stderr).into_owned();
+    let stdout = String::from_utf8_lossy(&audit_output.stdout).into_owned();
+    let stderr = String::from_utf8_lossy(&audit_output.stderr).into_owned();
 
-    if !proof_output.status.success() {
+    if !audit_output.status.success() {
         return report(
             ProofStatus::ProofFailed(format!(
-                "Lean axiom-audit invocation failed (exit {:?}): {stderr}",
-                proof_output.status.code()
+                "Lean axiom-audit invocation failed (exit {:?}): {}",
+                audit_output.status.code(),
+                stderr
             )),
             lean_version,
             vec![stdout],
@@ -146,20 +147,11 @@ fn verify() -> VerificationReport {
     let dependencies = match parse_axiom_dependencies(&stdout, THEOREM_NAME) {
         Ok(dependencies) => dependencies,
         Err(error) => {
-            return report(
-                ProofStatus::Unknown(error),
-                lean_version,
-                vec![stdout],
-            );
+            return report(ProofStatus::Unknown(error), lean_version, vec![stdout, stderr]);
         }
     };
 
-    let forbidden = dependencies
-        .iter()
-        .filter(|axiom| !ALLOWED_AXIOMS.contains(&axiom.as_str()))
-        .cloned()
-        .collect::<Vec<_>>();
-
+    let forbidden = forbidden_axioms(&dependencies);
     if !forbidden.is_empty() {
         return report(
             ProofStatus::ProofFailed(format!(
@@ -167,72 +159,95 @@ fn verify() -> VerificationReport {
                 forbidden.join(", ")
             )),
             lean_version,
-            dependencies,
+            vec![stdout, stderr],
         );
     }
 
+    let mut diagnostics = vec![
+        "Lake built the FoerResearch library successfully.".into(),
+        format!(
+            "Lean kernel reported only allowlisted foundational axioms: {}",
+            if dependencies.is_empty() {
+                "(none)".into()
+            } else {
+                dependencies.join(", ")
+            }
+        ),
+        "Human acceptance remains a separate decision.".into(),
+    ];
+    if !String::from_utf8_lossy(&build_output.stderr).trim().is_empty() {
+        diagnostics.push(format!(
+            "Non-fatal Lake stderr (exit 0): {}",
+            String::from_utf8_lossy(&build_output.stderr).trim()
+        ));
+    }
     if !stderr.trim().is_empty() {
-        return report(
-            ProofStatus::Unknown("Lean emitted unclassified stderr after the axiom audit; failing closed".into()),
-            lean_version,
-            vec![stderr, stdout],
-        );
+        diagnostics.push(format!("Non-fatal Lean stderr (exit 0): {}", stderr.trim()));
     }
 
-    report(
-        ProofStatus::FormallyProven,
-        lean_version,
-        vec![
-            "Lake built the FoerResearch library successfully.".into(),
-            format!(
-                "Lean kernel reported only allowlisted foundational axioms: {}",
-                if dependencies.is_empty() {
-                    "(none)".into()
-                } else {
-                    dependencies.join(", ")
-                }
-            ),
-            "Human acceptance remains a separate decision.".into(),
-        ],
-    )
+    report(ProofStatus::FormallyProven, lean_version, diagnostics)
 }
 
-fn run(program: &str, args: &[&str], cwd: &PathBuf) -> std::io::Result<Output> {
+fn run(program: &str, args: &[&str], cwd: &Path) -> std::io::Result<Output> {
     Command::new(program).args(args).current_dir(cwd).output()
 }
 
 fn parse_axiom_dependencies(output: &str, theorem: &str) -> Result<Vec<String>, String> {
     let no_axiom_report = format!("'{theorem}' does not depend on any axioms");
-    if output.lines().any(|line| line.trim() == no_axiom_report) {
-        return Ok(Vec::new());
+    let marker = format!("'{theorem}' depends on axioms:");
+
+    let reports = output
+        .lines()
+        .map(str::trim)
+        .filter(|line| line.contains(&no_axiom_report) || line.contains(&marker))
+        .collect::<Vec<_>>();
+
+    if reports.len() != 1 {
+        return Err(format!(
+            "Expected exactly one Lean axiom report for {theorem}; found {}",
+            reports.len()
+        ));
     }
 
-    let marker = format!("'{theorem}' depends on axioms:");
-    let line = output
-        .lines()
-        .find(|line| line.contains(&marker))
-        .ok_or_else(|| format!("Lean output did not contain the axiom report for {theorem}"))?;
+    let line = reports[0];
+    if line == no_axiom_report {
+        return Ok(Vec::new());
+    }
 
     let (_, report) = line
-        .split_once("depends on axioms:")
+        .split_once(&marker)
         .ok_or_else(|| "Malformed Lean axiom report".to_string())?;
-    let report = report.trim();
-
     let body = report
+        .trim()
         .strip_prefix('[')
         .and_then(|value| value.strip_suffix(']'))
-        .ok_or_else(|| format!("Unrecognized Lean axiom-list format: {report}"))?;
+        .ok_or_else(|| format!("Unrecognized Lean axiom-list format: {}", report.trim()))?;
 
     if body.trim().is_empty() {
-        return Ok(Vec::new());
+        return Err("Lean emitted an empty bracketed axiom list; failing closed".into());
     }
 
-    Ok(body
-        .split(',')
-        .map(str::trim)
-        .filter(|name| !name.is_empty())
-        .map(str::to_owned)
-        .collect())
+    let mut dependencies = Vec::new();
+    for item in body.split(',') {
+        let name = item.trim();
+        if name.is_empty() || name.chars().any(char::is_whitespace) {
+            return Err(format!("Malformed axiom name in Lean report: {body}"));
+        }
+        if dependencies.iter().any(|existing| existing == name) {
+            return Err(format!("Duplicate axiom name in Lean report: {name}"));
+        }
+        dependencies.push(name.to_owned());
+    }
+
+    Ok(dependencies)
+}
+
+fn forbidden_axioms(dependencies: &[String]) -> Vec<String> {
+    dependencies
+        .iter()
+        .filter(|axiom| !ALLOWED_AXIOMS.contains(&axiom.as_str()))
+        .cloned()
+        .collect()
 }
 
 fn report(
@@ -254,12 +269,18 @@ fn report(
 mod tests {
     use super::*;
 
+    fn run_lean_fixture(path: &str) -> Output {
+        let project_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        run("lake", &["env", "lean", path], &project_dir)
+            .unwrap_or_else(|error| panic!("could not execute Lean fixture {path}: {error}"))
+    }
+
     #[test]
     fn parses_allowlisted_mathlib_axioms() {
         let output = "'sum_of_naturals' depends on axioms: [propext, Classical.choice, Quot.sound]";
         let parsed = parse_axiom_dependencies(output, THEOREM_NAME).unwrap();
         assert_eq!(parsed, vec!["propext", "Classical.choice", "Quot.sound"]);
-        assert!(parsed.iter().all(|axiom| ALLOWED_AXIOMS.contains(&axiom.as_str())));
+        assert!(forbidden_axioms(&parsed).is_empty());
     }
 
     #[test]
@@ -269,27 +290,58 @@ mod tests {
     }
 
     #[test]
-    fn detects_sorry_axiom_transitively() {
-        let output = "'sum_of_naturals' depends on axioms: [propext, sorryAx]";
-        let parsed = parse_axiom_dependencies(output, THEOREM_NAME).unwrap();
-        assert!(parsed.iter().any(|axiom| axiom == "sorryAx"));
-        assert!(parsed.iter().any(|axiom| !ALLOWED_AXIOMS.contains(&axiom.as_str())));
-    }
-
-    #[test]
-    fn rejects_user_defined_axioms() {
-        let output = "'sum_of_naturals' depends on axioms: [myUnverifiedAssumption]";
-        let parsed = parse_axiom_dependencies(output, THEOREM_NAME).unwrap();
-        assert!(parsed.iter().any(|axiom| !ALLOWED_AXIOMS.contains(&axiom.as_str())));
-    }
-
-    #[test]
-    fn rejects_missing_or_unrecognized_reports() {
+    fn rejects_malformed_or_ambiguous_reports() {
         assert!(parse_axiom_dependencies("no report", THEOREM_NAME).is_err());
         assert!(parse_axiom_dependencies(
             "'sum_of_naturals' depends on axioms: unknown-format",
             THEOREM_NAME
         )
         .is_err());
+        assert!(parse_axiom_dependencies(
+            "'sum_of_naturals' depends on axioms: [propext,,sorryAx]",
+            THEOREM_NAME
+        )
+        .is_err());
+        assert!(parse_axiom_dependencies(
+            "'sum_of_naturals' does not depend on any axioms\n'sum_of_naturals' depends on axioms: [sorryAx]",
+            THEOREM_NAME
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn rejects_every_non_allowlisted_axiom() {
+        let output = "'sum_of_naturals' depends on axioms: [propext, sorryAx, injected_assumption]";
+        let parsed = parse_axiom_dependencies(output, THEOREM_NAME).unwrap();
+        assert_eq!(forbidden_axioms(&parsed), vec!["sorryAx", "injected_assumption"]);
+    }
+
+    #[test]
+    fn live_lean_report_detects_sorry_dependency() {
+        let output = run_lean_fixture("tests/fixtures/sorry.lean");
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let dependencies = parse_axiom_dependencies(&stdout, "adversarial_sorry").unwrap();
+        assert!(dependencies.iter().any(|name| name == "sorryAx"));
+        assert!(!forbidden_axioms(&dependencies).is_empty());
+    }
+
+    #[test]
+    fn live_lean_report_detects_user_defined_axiom_transitively() {
+        let output = run_lean_fixture("tests/fixtures/user_axiom.lean");
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let dependencies = parse_axiom_dependencies(&stdout, "adversarial_user_axiom").unwrap();
+        assert!(dependencies.iter().any(|name| name == "injected_assumption"));
+        assert!(!forbidden_axioms(&dependencies).is_empty());
+    }
+
+    #[test]
+    fn opaque_definition_is_not_mistaken_for_an_axiom() {
+        let output = run_lean_fixture("tests/fixtures/opaque_definition.lean");
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let dependencies = parse_axiom_dependencies(&stdout, "opaque_target").unwrap();
+        assert!(dependencies.is_empty(), "unexpected dependencies: {dependencies:?}");
     }
 }

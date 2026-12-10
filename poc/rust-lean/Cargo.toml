@@ -1,8 +1,8 @@
 [package]
-name = "foer-lean-poc"
-version = "0.1.0"
+name = "mizan-engine"
+version = "0.2.0"
 edition = "2021"
-description = "Rust orchestration PoC for Lean 4 formal proof checking"
+description = "MIZAN formal reasoning and proof-integrity engine"
 license = "MIT"
 
 [dependencies]
