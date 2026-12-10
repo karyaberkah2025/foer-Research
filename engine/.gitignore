@@ -1,2 +1,4 @@
 /target
+/.mizan
 /lean/.lake
+/lean/.mizan
