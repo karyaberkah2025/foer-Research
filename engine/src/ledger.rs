@@ -49,6 +49,10 @@ impl Ledger {
                 status TEXT NOT NULL, method TEXT NOT NULL, conjecture_json TEXT NOT NULL
              );
              CREATE INDEX IF NOT EXISTS idx_sequence_conjectures_created ON sequence_conjectures(created_at_unix_ms DESC);
+             CREATE TRIGGER IF NOT EXISTS immutable_sequence_conjectures_update
+             BEFORE UPDATE ON sequence_conjectures BEGIN SELECT RAISE(ABORT, 'sequence conjectures are append-only'); END;
+             CREATE TRIGGER IF NOT EXISTS immutable_sequence_conjectures_delete
+             BEFORE DELETE ON sequence_conjectures BEGIN SELECT RAISE(ABORT, 'sequence conjectures are append-only'); END;
              CREATE TABLE IF NOT EXISTS sequence_proof_reports (
                 proof_id TEXT PRIMARY KEY, conjecture_id TEXT NOT NULL REFERENCES sequence_conjectures(conjecture_id),
                 created_at_unix_ms INTEGER NOT NULL, status TEXT NOT NULL, report_json TEXT NOT NULL
@@ -458,6 +462,12 @@ mod tests {
             scope_limit: "model only".into(),
         };
         ledger.record_discovery_with_proof(&candidate, &proof).unwrap();
+        assert!(ledger.connection.execute(
+            "UPDATE sequence_conjectures SET status='TAMPERED' WHERE conjecture_id=?1", [&candidate.conjecture_id]
+        ).is_err());
+        assert!(ledger.connection.execute(
+            "DELETE FROM sequence_conjectures WHERE conjecture_id=?1", [&candidate.conjecture_id]
+        ).is_err());
         let reports = ledger.sequence_proofs(5).unwrap();
         assert_eq!(reports.len(), 1);
         assert_eq!(reports[0].proof_id, "proof-test");
