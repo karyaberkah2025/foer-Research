@@ -1,176 +1,128 @@
+mod authority;
 mod config;
 mod discovery;
 mod ledger;
 mod model;
 mod verifier;
 
-use crate::{config::MizanConfig, discovery::discover_sequence, ledger::Ledger, verifier::verify};
+use crate::{authority::{AUTHORITY_KEY_ID, hex_encode, now_unix_ms, payload_bytes, verify_signature},
+    config::MizanConfig, discovery::discover_sequence, ledger::Ledger, model::HumanDecision, verifier::{artifact_digest, verify}};
 use serde::Serialize;
 use std::{env, path::PathBuf, process};
 
 #[derive(Serialize)]
-struct HistoryOutput {
-    count: usize,
-    runs: Vec<model::VerificationReport>,
-}
-
+struct HistoryOutput { count: usize, runs: Vec<model::VerificationReport> }
 #[derive(Serialize)]
-struct CandidateOutput {
-    count: usize,
-    candidates: Vec<discovery::SequenceConjecture>,
-}
+struct CandidateOutput { count: usize, candidates: Vec<discovery::SequenceConjecture> }
+#[derive(Serialize)]
+struct DecisionChallengeOutput { created_at_unix_ms: u64, payload: String, payload_hex: String }
 
-fn main() {
-    process::exit(run_cli());
-}
+fn main() { process::exit(run_cli()); }
 
 fn run_cli() -> i32 {
     let args = env::args().skip(1).collect::<Vec<_>>();
     let command = args.first().map(String::as_str).unwrap_or("verify");
-    if command == "help" || command == "--help" || command == "-h" {
-        print_usage();
-        return 0;
-    }
+    if ["help", "--help", "-h"].contains(&command) { print_usage(); return 0; }
 
     let engine_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let config = match MizanConfig::load(&engine_dir.join("mizan.toml")) {
-        Ok(config) => config,
-        Err(error) => {
-            eprintln!("MIZAN configuration error: {error}");
-            return 2;
-        }
+        Ok(c) => c, Err(e) => { eprintln!("MIZAN configuration error: {e}"); return 2; }
     };
     let database = engine_dir.join(&config.storage.database);
     let mut ledger = match Ledger::open(&database) {
-        Ok(ledger) => ledger,
-        Err(error) => {
-            eprintln!("MIZAN ledger error: {error}");
-            return 2;
-        }
+        Ok(l) => l, Err(e) => { eprintln!("MIZAN ledger error: {e}"); return 2; }
     };
 
     match command {
         "verify" => {
-            if args.len() > 1 {
-                eprintln!("verify does not accept positional arguments; edit mizan.toml for the target");
-                return 2;
-            }
+            if args.len() > 1 { eprintln!("verify accepts no positional arguments"); return 2; }
             let report = verify(&config, &engine_dir);
-            if let Err(error) = ledger.record_report(&report) {
-                eprintln!("MIZAN could not persist verification: {error}");
-                return 2;
-            }
+            if let Err(e) = ledger.record_report(&report) { eprintln!("MIZAN persistence error: {e}"); return 2; }
             println!("{}", serde_json::to_string_pretty(&report).expect("serialize report"));
             if report.status.is_proven() { 0 } else { 1 }
         }
         "discover-sequence" => {
-            if args.len() != 2 {
-                eprintln!("discover-sequence syntax: discover-sequence <comma-separated-integer-terms>");
-                return 2;
-            }
-            let values = match args[1]
-                .split(',')
-                .map(|value| value.trim().parse::<i128>())
-                .collect::<Result<Vec<_>, _>>()
-            {
-                Ok(values) => values,
-                Err(error) => {
-                    eprintln!("invalid integer sequence: {error}");
-                    return 2;
-                }
+            if args.len() != 2 { eprintln!("discover-sequence syntax: discover-sequence <comma-separated-integer-terms>"); return 2; }
+            let values = match args[1].split(',').map(|v| v.trim().parse::<i128>()).collect::<Result<Vec<_>, _>>() {
+                Ok(v) => v, Err(e) => { eprintln!("invalid integer sequence: {e}"); return 2; }
             };
             match discover_sequence(&values) {
-                Ok(conjecture) => {
-                    if let Err(error) = ledger.record_conjecture(&conjecture) {
-                        eprintln!("MIZAN could not persist conjecture: {error}");
-                        return 2;
-                    }
-                    println!("{}", serde_json::to_string_pretty(&conjecture).expect("serialize conjecture"));
-                    0
-                }
-                Err(error) => {
-                    eprintln!("MIZAN did not emit a conjecture: {error}");
-                    1
-                }
+                Ok(c) => { if let Err(e) = ledger.record_conjecture(&c) { eprintln!("ledger error: {e}"); return 2; }
+                    println!("{}", serde_json::to_string_pretty(&c).expect("serialize conjecture")); 0 }
+                Err(e) => { eprintln!("MIZAN did not emit a conjecture: {e}"); 1 }
             }
         }
-        "candidates" => {
-            let limit = match args.get(1).map(|value| value.parse::<usize>()) {
-                None => 20,
-                Some(Ok(value)) if (1..=100).contains(&value) => value,
-                _ => {
-                    eprintln!("candidate limit must be an integer from 1 to 100");
-                    return 2;
-                }
+        "candidates" | "history" => {
+            let limit = match args.get(1).map(|v| v.parse::<usize>()) {
+                None => 20, Some(Ok(n)) if (1..=100).contains(&n) => n,
+                _ => { eprintln!("limit must be an integer from 1 to 100"); return 2; }
             };
-            match ledger.conjectures(limit) {
-                Ok(candidates) => {
-                    let output = CandidateOutput { count: candidates.len(), candidates };
-                    println!("{}", serde_json::to_string_pretty(&output).expect("serialize candidates"));
-                    0
-                }
-                Err(error) => {
-                    eprintln!("MIZAN candidate query failed: {error}");
-                    2
-                }
+            if command == "history" {
+                match ledger.history(limit) { Ok(runs) => { println!("{}", serde_json::to_string_pretty(&HistoryOutput { count: runs.len(), runs }).unwrap()); 0 },
+                    Err(e) => { eprintln!("history query failed: {e}"); 2 } }
+            } else {
+                match ledger.conjectures(limit) { Ok(candidates) => { println!("{}", serde_json::to_string_pretty(&CandidateOutput { count: candidates.len(), candidates }).unwrap()); 0 },
+                    Err(e) => { eprintln!("candidate query failed: {e}"); 2 } }
             }
         }
-        "history" => {
-            let limit = match args.get(1).map(|value| value.parse::<usize>()) {
-                None => 20,
-                Some(Ok(value)) if (1..=100).contains(&value) => value,
-                _ => {
-                    eprintln!("history limit must be an integer from 1 to 100");
-                    return 2;
-                }
-            };
-            match ledger.history(limit) {
-                Ok(runs) => {
-                    let output = HistoryOutput { count: runs.len(), runs };
-                    println!("{}", serde_json::to_string_pretty(&output).expect("serialize history"));
-                    0
-                }
-                Err(error) => {
-                    eprintln!("MIZAN history query failed: {error}");
-                    2
-                }
+        "decision-payload" => {
+            if args.len() < 4 { eprintln!("decision-payload syntax: decision-payload <run-id> <accept|reject> <rationale...>"); return 2; }
+            let decision = normalize_decision(&args[2]);
+            let rationale = args[3..].join(" ");
+            match make_challenge(&ledger, &engine_dir, &args[1], decision, &rationale) {
+                Ok(output) => { println!("{}", serde_json::to_string_pretty(&output).unwrap()); 0 }
+                Err(e) => { eprintln!("decision challenge rejected: {e}"); 1 }
             }
         }
         "accept" | "reject" => {
-            if args.len() < 4 {
-                eprintln!("{command} syntax: {command} <run-id> <actor> <rationale...>");
-                return 2;
-            }
+            if args.len() < 5 { eprintln!("{command} syntax: {command} <run-id> <timestamp-ms> <signature-hex> <rationale...>"); return 2; }
             let decision = if command == "accept" { "ACCEPTED" } else { "REJECTED" };
-            let rationale = args[3..].join(" ");
-            match ledger.decide(&args[1], decision, &args[2], &rationale) {
-                Ok(result) => {
-                    println!("{}", serde_json::to_string_pretty(&result).expect("serialize decision"));
-                    0
-                }
-                Err(error) => {
-                    eprintln!("MIZAN human decision rejected: {error}");
-                    1
-                }
+            let timestamp = match args[2].parse::<u64>() { Ok(v) => v, Err(e) => { eprintln!("invalid timestamp: {e}"); return 2; } };
+            let rationale = args[4..].join(" ");
+            let report = match ledger.report(&args[1]) { Ok(r) => r, Err(e) => { eprintln!("{e}"); return 1; } };
+            let current = match artifact_digest(&engine_dir) { Ok(v) => v, Err(e) => { eprintln!("{e}"); return 1; } };
+            if current != report.source_sha256 { eprintln!("current artifact differs from verified run; decision rejected"); return 1; }
+            let payload = match payload_bytes(&args[1], decision, &rationale, timestamp, &report.source_sha256, &report.config_sha256, &report.statement_sha256) {
+                Ok(v) => v, Err(e) => { eprintln!("{e}"); return 1; }
+            };
+            if let Err(e) = verify_signature(&payload, &args[3]) { eprintln!("authorization rejected: {e}"); return 1; }
+            let human_decision = HumanDecision { run_id: args[1].clone(), decision: decision.into(),
+                actor: AUTHORITY_KEY_ID.into(), rationale, created_at_unix_ms: timestamp,
+                source_sha256: report.source_sha256, statement_sha256: report.statement_sha256, signature_hex: args[3].clone() };
+            match ledger.decide_signed(&human_decision, &current) {
+                Ok(()) => { println!("{}", serde_json::to_string_pretty(&human_decision).unwrap()); 0 }
+                Err(e) => { eprintln!("signed decision rejected: {e}"); 1 }
             }
         }
-        _ => {
-            print_usage();
-            2
-        }
+        _ => { print_usage(); 2 }
     }
 }
 
+fn normalize_decision(value: &str) -> &'static str {
+    match value.to_ascii_lowercase().as_str() { "accept" | "accepted" => "ACCEPTED", _ => "REJECTED" }
+}
+
+fn make_challenge(ledger: &Ledger, engine_dir: &std::path::Path, run_id: &str, decision: &str, rationale: &str)
+    -> Result<DecisionChallengeOutput, String> {
+    if rationale.trim().is_empty() { return Err("rationale is mandatory".into()); }
+    let report = ledger.report(run_id)?;
+    if decision == "ACCEPTED" && !report.status.is_proven() { return Err("only FORMALLY_PROVEN runs can be accepted".into()); }
+    let current = artifact_digest(engine_dir)?;
+    if current != report.source_sha256 { return Err("current artifact differs from verified run".into()); }
+    let created_at_unix_ms = now_unix_ms();
+    let bytes = payload_bytes(run_id, decision, rationale, created_at_unix_ms, &report.source_sha256, &report.config_sha256, &report.statement_sha256)?;
+    Ok(DecisionChallengeOutput { created_at_unix_ms, payload: String::from_utf8(bytes.clone()).unwrap(), payload_hex: hex_encode(&bytes) })
+}
+
 fn print_usage() {
-    println!(
-        "MIZAN — offline-first formal reasoning engine\n\
-         Commands:\n\
-           mizan verify                 Verify the configured Lean theorem and persist the report\n\
-           mizan history [1..100]       Read recent verification records\n\
-           mizan discover-sequence CSV Generate and persist a bounded polynomial conjecture\n\
-           mizan candidates [1..100]    Read unproven sequence conjectures\n\
-           mizan accept ID ACTOR REASON Record explicit human acceptance of a proven run\n\
-           mizan reject ID ACTOR REASON Record an explicit human rejection\n\
-           mizan help                   Show this help"
-    );
+    println!("MIZAN — offline-first formal reasoning engine\n\
+      Commands:\n\
+        mizan verify\n\
+        mizan history [1..100]\n\
+        mizan discover-sequence CSV\n\
+        mizan candidates [1..100]\n\
+        mizan decision-payload RUN_ID accept|reject RATIONALE...\n\
+        mizan accept RUN_ID TIMESTAMP_MS SIGNATURE_HEX RATIONALE...\n\
+        mizan reject RUN_ID TIMESTAMP_MS SIGNATURE_HEX RATIONALE...\n\
+        mizan help");
 }

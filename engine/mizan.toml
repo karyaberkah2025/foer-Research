@@ -6,6 +6,7 @@ project_dir = "lean"
 library = "Mizan"
 module = "Mizan.Main"
 theorem = "sum_of_naturals"
+expected_statement = "∀ n : Nat, (Finset.range (n + 1)).sum id = n * (n + 1) / 2"
 allowed_axioms = ["propext", "Classical.choice", "Quot.sound"]
 
 [storage]

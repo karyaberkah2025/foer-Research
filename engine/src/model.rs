@@ -16,10 +16,7 @@ impl ProofStatus {
             Self::Unknown(_) => "UNKNOWN",
         }
     }
-
-    pub fn is_proven(&self) -> bool {
-        matches!(self, Self::FormallyProven)
-    }
+    pub fn is_proven(&self) -> bool { matches!(self, Self::FormallyProven) }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -30,9 +27,13 @@ pub struct VerificationReport {
     pub project: String,
     pub module_name: String,
     pub theorem_name: String,
+    pub expected_statement: String,
     pub status: ProofStatus,
     pub lean_version: String,
+    // Digest of Rust source, Lean source, configuration and locked build inputs.
     pub source_sha256: String,
+    pub config_sha256: String,
+    pub statement_sha256: String,
     pub axiom_dependencies: Vec<String>,
     pub diagnostics: Vec<String>,
     pub human_action_required: bool,
@@ -45,4 +46,7 @@ pub struct HumanDecision {
     pub actor: String,
     pub rationale: String,
     pub created_at_unix_ms: u64,
+    pub source_sha256: String,
+    pub statement_sha256: String,
+    pub signature_hex: String,
 }

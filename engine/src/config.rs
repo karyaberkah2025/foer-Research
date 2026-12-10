@@ -1,6 +1,13 @@
 use serde::Deserialize;
 use std::path::{Component, Path, PathBuf};
 
+pub const EXPECTED_MODULE: &str = "Mizan.Main";
+pub const EXPECTED_THEOREM: &str = "sum_of_naturals";
+pub const EXPECTED_LIBRARY: &str = "Mizan";
+pub const EXPECTED_STATEMENT: &str =
+    "∀ n : Nat, (Finset.range (n + 1)).sum id = n * (n + 1) / 2";
+pub const EXPECTED_ALLOWED_AXIOMS: &[&str] = &["propext", "Classical.choice", "Quot.sound"];
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct MizanConfig {
     pub project: ProjectConfig,
@@ -9,9 +16,7 @@ pub struct MizanConfig {
 }
 
 #[derive(Debug, Clone, Deserialize)]
-pub struct ProjectConfig {
-    pub name: String,
-}
+pub struct ProjectConfig { pub name: String }
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct LeanConfig {
@@ -19,13 +24,12 @@ pub struct LeanConfig {
     pub library: String,
     pub module: String,
     pub theorem: String,
+    pub expected_statement: String,
     pub allowed_axioms: Vec<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
-pub struct StorageConfig {
-    pub database: PathBuf,
-}
+pub struct StorageConfig { pub database: PathBuf }
 
 impl MizanConfig {
     pub fn load(path: &Path) -> Result<Self, String> {
@@ -47,6 +51,16 @@ impl MizanConfig {
         validate_lean_name(&self.lean.module, "lean.module")?;
         validate_lean_name(&self.lean.theorem, "lean.theorem")?;
 
+        if self.lean.library != EXPECTED_LIBRARY
+            || self.lean.module != EXPECTED_MODULE
+            || self.lean.theorem != EXPECTED_THEOREM
+            || self.lean.expected_statement != EXPECTED_STATEMENT
+            || self.lean.allowed_axioms.iter().map(String::as_str).collect::<Vec<_>>()
+                != EXPECTED_ALLOWED_AXIOMS
+        {
+            return Err("trusted Lean target/statement/axiom policy differs from the compiled MIZAN trust root".into());
+        }
+
         let mut seen = std::collections::HashSet::new();
         for axiom in &self.lean.allowed_axioms {
             validate_lean_name(axiom, "lean.allowed_axioms[]")?;
@@ -62,62 +76,61 @@ fn validate_relative_path(path: &Path, field: &str) -> Result<(), String> {
     if path.as_os_str().is_empty() || path.is_absolute() {
         return Err(format!("{field} must be a non-empty relative path"));
     }
-    if path.components().any(|part| {
-        matches!(part, Component::ParentDir | Component::RootDir | Component::Prefix(_))
-    }) {
+    if path.components().any(|part| matches!(part, Component::ParentDir | Component::RootDir | Component::Prefix(_))) {
         return Err(format!("{field} must not escape the engine directory"));
     }
     Ok(())
 }
 
 pub fn validate_lean_name(name: &str, field: &str) -> Result<(), String> {
-    let valid = !name.is_empty()
-        && name.split('.').all(|segment| {
-            let mut chars = segment.chars();
-            let Some(first) = chars.next() else {
-                return false;
-            };
-            (first == '_' || first.is_ascii_alphabetic())
-                && chars.all(|ch| ch == '_' || ch == '\'' || ch.is_ascii_alphanumeric())
-        });
-    if valid {
-        Ok(())
-    } else {
-        Err(format!("{field} is not a supported Lean identifier: {name}"))
-    }
+    let valid = !name.is_empty() && name.split('.').all(|segment| {
+        let mut chars = segment.chars();
+        let Some(first) = chars.next() else { return false; };
+        (first == '_' || first.is_ascii_alphabetic())
+            && chars.all(|ch| ch == '_' || ch == '\'' || ch.is_ascii_alphanumeric())
+    });
+    if valid { Ok(()) } else { Err(format!("{field} is not a supported Lean identifier: {name}")) }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn accepts_valid_project_configuration() {
-        let source = r#"
+    fn valid_config() -> MizanConfig {
+        toml::from_str(&format!(r#"
 [project]
 name = "MIZAN"
-
 [lean]
 project_dir = "lean"
-library = "Mizan"
-module = "Mizan.Main"
-theorem = "sum_of_naturals"
+library = "{}"
+module = "{}"
+theorem = "{}"
+expected_statement = "{}"
 allowed_axioms = ["propext", "Classical.choice", "Quot.sound"]
-
 [storage]
 database = ".mizan/ledger.sqlite3"
-"#;
-        let parsed: MizanConfig = toml::from_str(source).unwrap();
-        parsed.validate().unwrap();
+"#, EXPECTED_LIBRARY, EXPECTED_MODULE, EXPECTED_THEOREM, EXPECTED_STATEMENT)).unwrap()
     }
 
     #[test]
-    fn rejects_parent_directory_escape() {
+    fn accepts_compiled_trust_root_configuration() { valid_config().validate().unwrap(); }
+
+    #[test]
+    fn rejects_statement_and_target_tampering() {
+        let mut config = valid_config();
+        config.lean.expected_statement = "True".into();
+        assert!(config.validate().is_err());
+        let mut config = valid_config();
+        config.lean.theorem = "trivial_theorem".into();
+        assert!(config.validate().is_err());
+        let mut config = valid_config();
+        config.lean.allowed_axioms.push("sorryAx".into());
+        assert!(config.validate().is_err());
+    }
+
+    #[test]
+    fn rejects_parent_directory_escape_and_malformed_identifiers() {
         assert!(validate_relative_path(Path::new("../outside"), "lean.project_dir").is_err());
-    }
-
-    #[test]
-    fn rejects_malformed_lean_identifiers() {
         assert!(validate_lean_name("Mizan.Main; #eval", "lean.module").is_err());
         assert!(validate_lean_name("Mizan..Main", "lean.module").is_err());
     }
