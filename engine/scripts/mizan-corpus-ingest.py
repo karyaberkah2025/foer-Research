@@ -116,6 +116,8 @@ def main() -> int:
             raise ValueError("input directory contains no .txt or .md page files")
         pieces = []
         raw_parts = []
+        omitted_pages = []
+        source_page_count = len(page_files)
         for page_file in page_files:
             page_raw = page_file.read_bytes()
             raw_parts.extend([page_file.name.encode("utf-8"), b"\0", page_raw, b"\0"])
@@ -131,9 +133,14 @@ def main() -> int:
     else:
         raw = args.input.read_bytes()
         text = raw.decode("utf-8")
+        source_page_count = None
+        omitted_pages = []
     if source.get("language") == "Arabic" and not ARABIC.search(text):
         raise ValueError("Arabic source input contains no Arabic-script transcription text")
-    pages, omitted_pages, source_page_count = parse_pages(text)
+    pages, parsed_omitted, parsed_source_page_count = parse_pages(text)
+    omitted_pages.extend(parsed_omitted)
+    if source_page_count is None:
+        source_page_count = parsed_source_page_count
     source_digest = sha256(raw)
     evidence_type = "OCR_UNVERIFIED" if ("IMAGE_ONLY" in source.get("content_status", "") or "OCR_NOT_VALIDATED" in source.get("content_status", "")) else "TRANSCRIPTION_UNVERIFIED"
     ingested_at = datetime.now(timezone.utc).isoformat()
