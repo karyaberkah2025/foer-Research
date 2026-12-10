@@ -34,6 +34,8 @@ pub struct CorpusManifest {
     pub scholar: String,
     pub methodology_module: String,
     pub work: String,
+    pub domain: Vec<String>,
+    pub language: String,
     pub source_url: String,
     pub license: String,
     pub source_sha256: String,
@@ -251,6 +253,141 @@ impl Ledger {
         Ok(true)
     }
 
+    pub fn import_knowledge(&mut self, manifest: &CorpusManifest, chunks: &[CorpusChunk]) -> Result<usize, String> {
+        let expected_module = methodology_module_for_scholar(&manifest.scholar)
+            .ok_or_else(|| "unrecognized scholar; corpus import refused".to_string())?;
+        if manifest.methodology_module != expected_module {
+            return Err("scholar-to-methodology module mapping mismatch".into());
+        }
+        if !["CC0-1.0", "PUBLIC-DOMAIN", "PUBLIC-DOMAIN-MARK-1.0"].contains(&manifest.license.as_str()) {
+            return Err("corpus license is not approved for commercial-use ingestion".into());
+        }
+        if manifest.source_id.trim().is_empty() || manifest.work.trim().is_empty()
+            || manifest.source_url.trim().is_empty() || !manifest.source_url.starts_with("https://")
+            || manifest.domain.is_empty() || manifest.language.trim().is_empty()
+        {
+            return Err("corpus source metadata is incomplete".into());
+        }
+        if !is_sha256_hex(&manifest.source_sha256) {
+            return Err("source_sha256 must be a 64-character hexadecimal digest".into());
+        }
+        if manifest.page_count == 0 || manifest.chunk_count == 0 || chunks.len() as u64 != manifest.chunk_count {
+            return Err("manifest page/chunk counts do not match imported chunk data".into());
+        }
+        if manifest.epistemic_status != "INGESTED_UNVERIFIED"
+            || manifest.human_review_status != "PENDING_SCHOLAR_COLLATION"
+            || manifest.eligible_as_formal_proof
+        {
+            return Err("unreviewed corpus data must remain INGESTED_UNVERIFIED and ineligible as formal proof".into());
+        }
+        if !["TRANSCRIPTION_UNVERIFIED", "OCR_UNVERIFIED"].contains(&manifest.evidence_type.as_str()) {
+            return Err("unsupported corpus evidence type".into());
+        }
+
+        let tx = self.connection.transaction().map_err(|e| format!("cannot begin corpus import transaction: {e}"))?;
+        tx.execute(
+            "INSERT OR IGNORE INTO knowledge_sources
+             (source_id, source_sha256, scholar, methodology_module, work, source_url, license, evidence_type,
+              epistemic_status, human_review_status, page_count, chunk_count, ingested_at_utc)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+            params![manifest.source_id, manifest.source_sha256, manifest.scholar, manifest.methodology_module,
+                manifest.work, manifest.source_url, manifest.license, manifest.evidence_type,
+                manifest.epistemic_status, manifest.human_review_status, manifest.page_count as i64,
+                manifest.chunk_count as i64, manifest.ingested_at_utc]
+        ).map_err(|e| format!("cannot persist corpus source metadata: {e}"))?;
+        let existing: (String, String, String, String, String, String, String, i64, i64) = tx.query_row(
+            "SELECT scholar, methodology_module, work, source_url, license, evidence_type,
+                    epistemic_status, page_count, chunk_count
+             FROM knowledge_sources WHERE source_id=?1 AND source_sha256=?2",
+            params![manifest.source_id, manifest.source_sha256],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?,
+                     row.get(5)?, row.get(6)?, row.get(7)?, row.get(8)?))
+        ).map_err(|e| format!("cannot verify persisted corpus source metadata: {e}"))?;
+        if existing != (manifest.scholar.clone(), manifest.methodology_module.clone(), manifest.work.clone(),
+            manifest.source_url.clone(), manifest.license.clone(), manifest.evidence_type.clone(),
+            manifest.epistemic_status.clone(), manifest.page_count as i64, manifest.chunk_count as i64)
+        {
+            return Err("source_id/source_sha256 already exists with conflicting metadata".into());
+        }
+
+        let mut inserted = 0_usize;
+        for chunk in chunks {
+            if chunk.source_id != manifest.source_id || chunk.source_sha256 != manifest.source_sha256
+                || chunk.scholar != manifest.scholar || chunk.methodology_module != manifest.methodology_module
+                || chunk.work != manifest.work || chunk.domain != manifest.domain || chunk.language != manifest.language
+                || chunk.license != manifest.license || chunk.source_url != manifest.source_url
+                || chunk.evidence_type != manifest.evidence_type
+                || chunk.epistemic_status != "INGESTED_UNVERIFIED"
+                || chunk.human_review_status != "PENDING_SCHOLAR_COLLATION"
+                || chunk.eligible_as_formal_proof
+            {
+                return Err("corpus chunk provenance or epistemic status differs from its manifest".into());
+            }
+            if chunk.chunk_text.trim().is_empty() || chunk.page_or_folio.trim().is_empty()
+                || !is_sha256_hex(&chunk.chunk_id) || !is_sha256_hex(&chunk.chunk_sha256)
+                || sha256_hex(chunk.chunk_text.as_bytes()) != chunk.chunk_sha256
+            {
+                return Err("corpus chunk hash, page provenance, or text is invalid".into());
+            }
+            let domain_json = serde_json::to_string(&chunk.domain)
+                .map_err(|e| format!("cannot serialize corpus domain tags: {e}"))?;
+            let changed = tx.execute(
+                "INSERT OR IGNORE INTO knowledge_chunks
+                 (chunk_id, source_id, source_sha256, scholar, methodology_module, work, domain_json, language,
+                  page_or_folio, chunk_index_on_page, chunk_text, chunk_sha256, license, source_url, evidence_type,
+                  epistemic_status, human_review_status, eligible_as_formal_proof, ingested_at_utc)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, 0, ?18)",
+                params![chunk.chunk_id, chunk.source_id, chunk.source_sha256, chunk.scholar, chunk.methodology_module,
+                    chunk.work, domain_json, chunk.language, chunk.page_or_folio, chunk.chunk_index_on_page as i64,
+                    chunk.chunk_text, chunk.chunk_sha256, chunk.license, chunk.source_url, chunk.evidence_type,
+                    chunk.epistemic_status, chunk.human_review_status, chunk.ingested_at_utc]
+            ).map_err(|e| format!("cannot persist corpus chunk: {e}"))?;
+            if changed == 0 {
+                let existing_hash: String = tx.query_row(
+                    "SELECT chunk_sha256 FROM knowledge_chunks WHERE chunk_id=?1",
+                    [&chunk.chunk_id], |row| row.get(0)
+                ).map_err(|e| format!("cannot verify existing corpus chunk: {e}"))?;
+                if existing_hash != chunk.chunk_sha256 {
+                    return Err("chunk_id collision with different content hash".into());
+                }
+            } else {
+                inserted += changed;
+            }
+        }
+        tx.commit().map_err(|e| format!("cannot commit corpus import transaction: {e}"))?;
+        Ok(inserted)
+    }
+
+    pub fn search_knowledge(&self, query: &str, limit: usize) -> Result<Vec<KnowledgeSearchResult>, String> {
+        if query.trim().is_empty() || !(1..=100).contains(&limit) {
+            return Err("corpus-search requires a non-empty query and limit from 1 to 100".into());
+        }
+        let pattern = format!("%{}%", query.trim());
+        let mut statement = self.connection.prepare(
+            "SELECT chunk_id, scholar, methodology_module, work, page_or_folio, chunk_text,
+                    source_url, license, evidence_type, epistemic_status
+             FROM knowledge_chunks WHERE chunk_text LIKE ?1 OR work LIKE ?1 OR scholar LIKE ?1
+             ORDER BY rowid DESC LIMIT ?2"
+        ).map_err(|e| format!("cannot prepare corpus search: {e}"))?;
+        let rows = statement.query_map(params![pattern, limit as i64], |row| {
+            Ok(KnowledgeSearchResult {
+                chunk_id: row.get(0)?, scholar: row.get(1)?, methodology_module: row.get(2)?,
+                work: row.get(3)?, page_or_folio: row.get(4)?, chunk_text: row.get(5)?,
+                source_url: row.get(6)?, license: row.get(7)?, evidence_type: row.get(8)?,
+                epistemic_status: row.get(9)?,
+            })
+        }).map_err(|e| format!("corpus search query failed: {e}"))?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(|e| format!("cannot read corpus search results: {e}"))
+    }
+
+    pub fn knowledge_counts(&self) -> Result<(u64, u64), String> {
+        let sources: u64 = self.connection.query_row("SELECT COUNT(*) FROM knowledge_sources", [], |row| row.get(0))
+            .map_err(|e| format!("cannot count knowledge sources: {e}"))?;
+        let chunks: u64 = self.connection.query_row("SELECT COUNT(*) FROM knowledge_chunks", [], |row| row.get(0))
+            .map_err(|e| format!("cannot count knowledge chunks: {e}"))?;
+        Ok((sources, chunks))
+    }
+
     pub fn record_report(&mut self, report: &VerificationReport) -> Result<(), String> {
         let json = serde_json::to_string(report).map_err(|e| format!("cannot serialize verification report: {e}"))?;
         self.connection.execute(
@@ -385,6 +522,24 @@ impl Ledger {
         tx.commit().map_err(|e| format!("cannot commit signed human decision: {e}"))?;
         Ok(())
     }
+}
+
+fn methodology_module_for_scholar(scholar: &str) -> Option<&'static str> {
+    match scholar {
+        "Muhammad ibn Musa al-Khwarizmi" => Some("TARTEEB"),
+        "Ibn Sina (Avicenna)" => Some("ISTIDLAL"),
+        "Ibn al-Haytham" => Some("TAHAQQIQ"),
+        "Ibn Khaldun" => Some("UMRAN"),
+        _ => None,
+    }
+}
+
+fn is_sha256_hex(value: &str) -> bool {
+    value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn sha256_hex(value: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(value))
 }
 
 fn checkpoint_queries() -> [(&'static str, &'static str); 7] {
