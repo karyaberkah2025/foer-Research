@@ -175,17 +175,7 @@ if [[ -n "$previous_anchor" ]]; then
   load_latest "$previous_key" "$previous_version_id"
   cargo run --locked --manifest-path "$ROOT/Cargo.toml" -- checkpoint-prefix-verify "$TMP/remote-payload.json" >/dev/null \
     || die "local ledger is not an append-only extension of the latest WORM anchor"
-  remote_digest="$(python3 - "$TMP/remote-payload.json" <<'PY'
-import json,pathlib,sys
-print(json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))["database_sha256"])
-PY
-)"
-  local_digest="$(python3 - "$LOCAL" <<'PY'
-import json,pathlib,sys
-print(json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))["database_sha256"])
-PY
-)"
-  [[ "$remote_digest" != "$local_digest" ]] || die "ledger is unchanged since the latest WORM anchor; duplicate publish refused"
+  # Re-anchoring an unchanged ledger is allowed to renew its retention window.
 fi
 
 signature="$(cargo run --locked --manifest-path "$ROOT/Cargo.toml" -- checkpoint-sign "$LOCAL" "$PRIVATE_KEY")" \
