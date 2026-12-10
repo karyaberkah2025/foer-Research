@@ -367,7 +367,7 @@ fn prove_general_newton_candidate(
         coefficients.len()
     );
     let observations = candidate.observations.iter().enumerate()
-        .map(|(index, value)| format!("{model_name} {index} = {value}"))
+        .map(|(index, value)| format!("{model_name} {index} = ({value} : Int)"))
         .collect::<Vec<_>>().join(" ∧ ");
     report.theorem_name = theorem_name.clone();
     report.statement = format!("({sum_statement}) ∧ ({observations})");
