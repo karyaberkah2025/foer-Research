@@ -45,6 +45,42 @@ theorem sum_constant_sequence (a n : Nat) :
       rw [ih]
       ring
 
+
+/-!
+General Newton-basis finite-sum identity. This allows MIZAN to formalize any
+registered finite Newton polynomial with natural coefficients, not only one
+hard-coded triangular sequence.
+-/
+
+theorem sum_choose_fixed (n r : Nat) :
+    (Finset.range (n + 1)).sum (fun k => Nat.choose k r) = Nat.choose (n + 1) (r + 1) := by
+  calc
+    (Finset.range (n + 1)).sum (fun k => Nat.choose k r)
+        = (Finset.Icc r n).sum (fun k => Nat.choose k r) := by
+          apply Finset.sum_subset
+          · intro k hk
+            simp only [Finset.mem_Icc, Finset.mem_range] at hk ⊢
+            omega
+          · intro k hk hnot
+            have hlt : k < r := by
+              simp only [Finset.mem_range] at hk
+              simp only [Finset.mem_Icc] at hnot
+              omega
+            exact Nat.choose_eq_zero_of_lt hlt
+    _ = Nat.choose (n + 1) (r + 1) := Nat.sum_Icc_choose n r
+
+theorem sum_newton_polynomial (coeff : Nat → Nat) (degree n : Nat) :
+    (Finset.range (n + 1)).sum
+      (fun k => (Finset.range (degree + 1)).sum (fun r => coeff r * Nat.choose k r))
+      = (Finset.range (degree + 1)).sum
+        (fun r => coeff r * Nat.choose (n + 1) (r + 1)) := by
+  rw [Finset.sum_comm]
+  apply Finset.sum_congr rfl
+  intro r hr
+  rw [← Finset.mul_sum]
+  congr 1
+  exact sum_choose_fixed n r
+
 theorem sum_linear_sequence (a d n : Nat) :
     (Finset.range (n + 1)).sum (fun k => a + d * k)
       = (n + 1) * a + d * (n * (n + 1) / 2) := by
