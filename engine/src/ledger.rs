@@ -228,7 +228,7 @@ impl Ledger {
     /// True only when the current ledger is an append-only extension of the signed checkpoint.
     /// Schema must remain identical; existing rows are hashed in insertion order and must match.
     pub fn matches_checkpoint_prefix(&self, checkpoint: &LedgerCheckpoint) -> Result<bool, String> {
-        validate_checkpoint_v2(checkpoint)?;
+        validate_checkpoint_v3(checkpoint)?;
         let tables = checkpoint_queries();
         let expected_counts = [checkpoint.schema_objects, checkpoint.verification_runs,
             checkpoint.conjectures, checkpoint.proof_reports, checkpoint.human_decisions,
