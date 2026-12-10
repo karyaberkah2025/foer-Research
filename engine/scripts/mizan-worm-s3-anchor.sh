@@ -44,9 +44,9 @@ die() { echo "MIZAN WORM anchor: $*" >&2; exit 1; }
 assert_bucket_lock() {
   local lock version
   lock="$("$AWS_BIN" s3api get-object-lock-configuration --bucket "$BUCKET" --output json)" || die "cannot read S3 Object Lock configuration"
-  python3 - "$ACTION" "$RETENTION_DAYS" <<<"$lock" <<'PY'
+  python3 - "$ACTION" "$RETENTION_DAYS" "$lock" <<'PY'
 import json,sys
-d=json.load(sys.stdin)["ObjectLockConfiguration"]
+d=json.loads(sys.argv[3])["ObjectLockConfiguration"]
 assert d.get("ObjectLockEnabled")=="Enabled"
 default=d.get("Rule",{}).get("DefaultRetention",{})
 assert default.get("Mode")=="COMPLIANCE"
