@@ -44,7 +44,7 @@ fn run_cli() -> i32 {
 
     match command {
         "verify" => {
-            if args.len() != 1 {
+            if args.len() > 1 {
                 eprintln!("verify does not accept positional arguments; edit mizan.toml for the target");
                 return 2;
             }
