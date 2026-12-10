@@ -150,6 +150,7 @@ jobs:
           chunks=[json.loads(line) for line in (manifest.parent/"chunks.jsonl").read_text(encoding="utf-8").splitlines()]
           assert data["page_count"]==2 and data["chunk_count"]==2
           assert all(c["eligible_as_formal_proof"] is False and c["human_review_status"]=="PENDING_SCHOLAR_COLLATION" for c in chunks)
+          assert all(c["methodology_module"]=="TARTEEB" for c in chunks)
           assert {c["page_or_folio"] for c in chunks}=={"1r","1v"}
           PY
           python3 scripts/mizan-corpus-ingest.py --source-id ibn-sina-qdl-or6537-qanun --input "$tmp/sample.txt" --output-root "$tmp/ocr-out" --accept-unverified-ocr
@@ -159,6 +160,8 @@ jobs:
           data=json.loads(manifest.read_text(encoding="utf-8"))
           chunk=json.loads((manifest.parent/"chunks.jsonl").read_text(encoding="utf-8").splitlines()[0])
           assert data["evidence_type"]=="OCR_UNVERIFIED"
+          assert data["methodology_module"]=="ISTIDLAL"
+          assert chunk["methodology_module"]=="ISTIDLAL"
           assert chunk["eligible_as_formal_proof"] is False
           PY
 
