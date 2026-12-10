@@ -659,6 +659,63 @@ mod tests {
         let _ = std::fs::remove_file(path);
     }
 
+    fn sample_corpus() -> (CorpusManifest, Vec<CorpusChunk>) {
+        let text = "algebra test text".to_string();
+        let source_sha = "a".repeat(64);
+        let chunk_sha = sha256_hex(text.as_bytes());
+        let source_id = "khwarizmi-algebra-cc0-2026".to_string();
+        let scholar = "Muhammad ibn Musa al-Khwarizmi".to_string();
+        let work = "al-Kitāb al-muḫtaṣar".to_string();
+        let domain = vec!["mathematics".to_string(), "algebra".to_string()];
+        let source_url = "https://example.org/algebra".to_string();
+        let license = "CC0-1.0".to_string();
+        let ingested_at = "2026-12-11T00:00:00Z".to_string();
+        let manifest = CorpusManifest {
+            source_id: source_id.clone(), scholar: scholar.clone(), methodology_module: "TARTEEB".into(),
+            work: work.clone(), domain: domain.clone(), language: "Arabic".into(), source_url: source_url.clone(),
+            license: license.clone(), source_sha256: source_sha.clone(), page_count: 1, chunk_count: 1,
+            evidence_type: "TRANSCRIPTION_UNVERIFIED".into(), epistemic_status: "INGESTED_UNVERIFIED".into(),
+            human_review_status: "PENDING_SCHOLAR_COLLATION".into(), eligible_as_formal_proof: false,
+            ingested_at_utc: ingested_at.clone(),
+        };
+        let chunk_id = sha256_hex(format!("{source_id}|{source_sha}|1r|0|{chunk_sha}").as_bytes());
+        let chunk = CorpusChunk {
+            chunk_id, source_id, scholar, methodology_module: "TARTEEB".into(), work,
+            domain, language: "Arabic".into(), page_or_folio: "1r".into(), chunk_index_on_page: 0,
+            chunk_text: text, source_sha256: source_sha, chunk_sha256: chunk_sha, license, source_url,
+            evidence_type: "TRANSCRIPTION_UNVERIFIED".into(), epistemic_status: "INGESTED_UNVERIFIED".into(),
+            human_review_status: "PENDING_SCHOLAR_COLLATION".into(), eligible_as_formal_proof: false,
+            ingested_at_utc: ingested_at,
+        };
+        (manifest, vec![chunk])
+    }
+
+    #[test]
+    fn imports_searches_and_keeps_unverified_corpus_append_only() {
+        let path = db();
+        let mut ledger = Ledger::open(&path).unwrap();
+        let (manifest, chunks) = sample_corpus();
+        let anchor = ledger.checkpoint().unwrap();
+        assert_eq!(ledger.import_knowledge(&manifest, &chunks).unwrap(), 1);
+        assert_eq!(ledger.knowledge_counts().unwrap(), (1, 1));
+        let results = ledger.search_knowledge("algebra", 10).unwrap();
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0].methodology_module, "TARTEEB");
+        assert_eq!(results[0].epistemic_status, "INGESTED_UNVERIFIED");
+        assert!(!ledger.import_knowledge(&manifest, &chunks).unwrap().eq(&1));
+        assert!(ledger.matches_checkpoint_prefix(&anchor).unwrap());
+
+        assert!(ledger.connection.execute(
+            "UPDATE knowledge_chunks SET epistemic_status='VERIFIED' WHERE chunk_id=?1",
+            [&chunks[0].chunk_id]
+        ).is_err());
+        assert!(ledger.connection.execute(
+            "DELETE FROM knowledge_chunks WHERE chunk_id=?1", [&chunks[0].chunk_id]
+        ).is_err());
+        drop(ledger);
+        let _ = std::fs::remove_file(path);
+    }
+
     #[test]
     fn checkpoint_prefix_accepts_append_only_growth_and_rejects_rollback_or_mutation() {
         let path = db();
