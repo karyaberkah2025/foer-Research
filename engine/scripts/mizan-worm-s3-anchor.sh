@@ -44,7 +44,18 @@ die() { echo "MIZAN WORM anchor: $*" >&2; exit 1; }
 assert_bucket_lock() {
   local lock version
   lock="$("$AWS_BIN" s3api get-object-lock-configuration --bucket "$BUCKET" --output json)" || die "cannot read S3 Object Lock configuration"
-  python3 -c 'import json,sys; d=json.load(sys.stdin); assert d.get("ObjectLockConfiguration",{}).get("ObjectLockEnabled")=="Enabled"' <<<"$lock"     || die "bucket does not have Object Lock enabled"
+  python3 - "$ACTION" "$RETENTION_DAYS" <<<"$lock" <<'PY'
+import json,sys
+d=json.load(sys.stdin)["ObjectLockConfiguration"]
+assert d.get("ObjectLockEnabled")=="Enabled"
+default=d.get("Rule",{}).get("DefaultRetention",{})
+assert default.get("Mode")=="COMPLIANCE"
+days=int(default.get("Days",0))
+assert days>=365
+if sys.argv[1]=="publish":
+    assert days==int(sys.argv[2]), "publish retention must match the bucket's immutable default retention"
+PY
+  [[ $? -eq 0 ]] || die "bucket must have COMPLIANCE default retention of at least 365 days, matching the requested publish retention"
   version="$("$AWS_BIN" s3api get-bucket-versioning --bucket "$BUCKET" --output json)" || die "cannot read bucket versioning"
   python3 -c 'import json,sys; assert json.load(sys.stdin).get("Status")=="Enabled"' <<<"$version"     || die "bucket versioning must be Enabled"
 }
