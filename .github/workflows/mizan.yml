@@ -140,7 +140,7 @@ jobs:
         run: |
           tmp="$(mktemp -d)"
           trap 'rm -rf "$tmp"' EXIT
-          printf '%s\\n' '@@PAGE 1r' 'هذا نص تجريبي لاختبار حفظ المصدر والصفحة.' '@@PAGE 1v' 'نص تجريبي ثان للتحقق من التقسيم.' > "$tmp/sample.txt"
+          printf '%s\n' '@@PAGE 1r' 'هذا نص تجريبي لاختبار حفظ المصدر والصفحة.' '@@PAGE 1v' 'نص تجريبي ثان للتحقق من التقسيم.' > "$tmp/sample.txt"
           python3 scripts/mizan-corpus-ingest.py --source-id khwarizmi-algebra-cc0-2026 --input "$tmp/sample.txt" --output-root "$tmp/out"
           python3 - "$tmp/out" <<'PY'
           import json,pathlib,sys
