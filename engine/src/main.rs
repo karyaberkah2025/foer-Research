@@ -98,7 +98,7 @@ fn run_cli() -> i32 {
         "checkpoint-payload" => {
             if args.len() != 1 { eprintln!("checkpoint-payload accepts no arguments"); return 2; }
             match ledger.checkpoint().and_then(|checkpoint| checkpoint.canonical_bytes()) {
-                Ok(bytes) => { println!("{}", String::from_utf8(bytes).expect("checkpoint JSON is UTF-8")); 0 }
+                Ok(bytes) => { print!("{}", String::from_utf8(bytes).expect("checkpoint JSON is UTF-8")); 0 }
                 Err(e) => { eprintln!("ledger checkpoint failed: {e}"); 2 }
             }
         }

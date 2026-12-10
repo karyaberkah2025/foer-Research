@@ -99,8 +99,9 @@ impl Ledger {
             domain: "MIZAN-LEDGER-CHECKPOINT-v1".into(), schema_version: 1,
             created_at_unix_ms: authority::now_unix_ms(),
             database_sha256: format!("{:x}", root.finalize()),
-            verification_runs: counts[0], conjectures: counts[1],
-            proof_reports: counts[2], human_decisions: counts[3],
+            schema_objects: counts[0],
+            verification_runs: counts[1], conjectures: counts[2],
+            proof_reports: counts[3], human_decisions: counts[4],
         })
     }
 
