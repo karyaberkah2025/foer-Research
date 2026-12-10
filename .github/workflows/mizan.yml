@@ -12,7 +12,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: mizan-main-verification
+  # Each triggering commit gets its own group; newer pushes never cancel or replace prior verification runs.
+  group: mizan-${{ github.sha }}
   cancel-in-progress: false
 
 jobs:
