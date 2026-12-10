@@ -132,19 +132,19 @@ if [[ -n "$previous_key" ]]; then
   (( current_ms > 10#$previous_ms )) || die "local checkpoint timestamp is not newer than the latest remote anchor"
   load_latest "$previous_key" >/dev/null
   # Do not permit a new checkpoint to be signed from a rolled-back local ledger.
-  remote_state="$(python3 - "$TMP/remote-payload.json" <<'PY'
+  cargo run --locked --manifest-path "$ROOT/Cargo.toml" -- checkpoint-prefix-verify "$TMP/remote-payload.json" >/dev/null \
+    || die "local ledger is not an append-only extension of the latest WORM anchor"
+  remote_digest="$(python3 - "$TMP/remote-payload.json" <<'PY'
 import json,pathlib,sys
-d=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
-print(d["database_sha256"],d["schema_objects"],d["verification_runs"],d["conjectures"],d["proof_reports"],d["human_decisions"])
+print(json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))["database_sha256"])
 PY
 )"
-  local_state="$(python3 - "$LOCAL" <<'PY'
+  local_digest="$(python3 - "$LOCAL" <<'PY'
 import json,pathlib,sys
-d=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
-print(d["database_sha256"],d["schema_objects"],d["verification_runs"],d["conjectures"],d["proof_reports"],d["human_decisions"])
+print(json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))["database_sha256"])
 PY
 )"
-  [[ "$remote_state" == "$local_state" ]] || die "local ledger is behind or differs from the latest WORM anchor"
+  [[ "$remote_digest" != "$local_digest" ]] || die "ledger is unchanged since the latest WORM anchor; duplicate publish refused"
 fi
 
 signature="$(cargo run --locked --manifest-path "$ROOT/Cargo.toml" -- checkpoint-sign "$LOCAL" "$PRIVATE_KEY")"   || die "checkpoint signing failed"
