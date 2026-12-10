@@ -182,6 +182,8 @@ version_id="$(python3 -c 'import json,sys; print(json.load(sys.stdin).get("Versi
 [[ -n "$version_id" && "$version_id" != "None" ]] || die "S3 did not return an immutable object version ID"
 head="$("$AWS_BIN" s3api head-object --bucket "$BUCKET" --key "$key" --version-id "$version_id" --output json)"   || die "cannot verify stored WORM object"
 python3 -c 'import json,sys; d=json.load(sys.stdin); assert d.get("ObjectLockMode")=="COMPLIANCE" and d.get("ObjectLockRetainUntilDate")' <<<"$head"   || die "stored object does not report COMPLIANCE retention"
-load_latest "$key" >/dev/null
+actual_latest="$(latest_key)"
+[[ "$actual_latest" == "$key" ]] || die "another checkpoint became the latest anchor during publication; inspect remote state and retry"
+load_latest "$actual_latest" >/dev/null
 compare_state
 echo "MIZAN_WORM_ANCHOR_PUBLISHED key=$key version_id=$version_id retain_until=$retain_until"
