@@ -82,7 +82,7 @@ if not versions:
 key=max(x["Key"] for x in versions)
 same=[x for x in versions if x["Key"]==key]
 version=max(same,key=lambda x:(x.get("LastModified",""),x.get("VersionId","")))
-print(key+"\\t"+version["VersionId"])
+print(key+"\t"+version["VersionId"])
 PY
 }
 
@@ -142,7 +142,7 @@ cargo run --locked --manifest-path "$ROOT/Cargo.toml" -- checkpoint-payload > "$
 if [[ "$ACTION" == "verify" ]]; then
   anchor="$(latest_anchor)" || die "cannot determine latest external WORM checkpoint"
   [[ -n "$anchor" ]] || die "no external WORM checkpoint exists yet"
-  IFS=$'\\t' read -r key version_id <<<"$anchor"
+  IFS=$'\t' read -r key version_id <<<"$anchor"
   load_latest "$key" "$version_id"
   compare_state
   echo "MIZAN_WORM_ANCHOR_VALID key=$key version_id=$version_id"
@@ -156,7 +156,7 @@ PY
 )"
 previous_anchor="$(latest_anchor)" || die "cannot determine latest external WORM checkpoint"
 if [[ -n "$previous_anchor" ]]; then
-  IFS=$'\\t' read -r previous_key previous_version_id <<<"$previous_anchor"
+  IFS=$'\t' read -r previous_key previous_version_id <<<"$previous_anchor"
   previous_ms="${previous_key##*/}"
   previous_ms="${previous_ms%%-*}"
   [[ "$previous_ms" =~ ^[0-9]{20}$ ]] || die "latest remote key has an invalid monotonic timestamp"
@@ -226,7 +226,7 @@ python3 -c 'import json,sys; d=json.load(sys.stdin); assert d.get("ObjectLockMod
   || die "stored object does not report COMPLIANCE retention"
 
 actual_anchor="$(latest_anchor)" || die "cannot determine latest external WORM checkpoint after publication"
-[[ "$actual_anchor" == "$key"$'\\t'"$version_id" ]] \
+[[ "$actual_anchor" == "$key"$'\t'"$version_id" ]] \
   || die "another checkpoint became the latest anchor during publication; inspect remote state and retry"
 load_latest "$key" "$version_id"
 compare_state
