@@ -107,7 +107,7 @@ pub fn verify(config: &MizanConfig, engine_dir: &Path) -> VerificationReport {
         report.diagnostics.push(format!("Non-fatal Lake stderr: {}", String::from_utf8_lossy(&build.stderr).trim()));
     }
     if !stderr.trim().is_empty() { report.diagnostics.push(format!("Non-fatal Lean stderr: {}", stderr.trim())); }
-    report.diagnostics.push("Human decision requires a detached Ed25519 signature over the immutable run provenance.".into());
+    report.diagnostics.push("Human decision requires a detached Ed25519 signature over the content-addressed run and report provenance.".into());
     report
 }
 
