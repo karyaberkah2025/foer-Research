@@ -57,6 +57,7 @@ theorem sum_choose_fixed (n r : Nat) :
   calc
     (Finset.range (n + 1)).sum (fun k => Nat.choose k r)
         = (Finset.Icc r n).sum (fun k => Nat.choose k r) := by
+          symm
           apply Finset.sum_subset
           · intro k hk
             simp only [Finset.mem_Icc, Finset.mem_range] at hk ⊢
