@@ -702,7 +702,7 @@ mod tests {
         assert_eq!(results.len(), 1);
         assert_eq!(results[0].methodology_module, "TARTEEB");
         assert_eq!(results[0].epistemic_status, "INGESTED_UNVERIFIED");
-        assert!(!ledger.import_knowledge(&manifest, &chunks).unwrap().eq(&1));
+        assert_eq!(ledger.import_knowledge(&manifest, &chunks).unwrap(), 0);
         assert!(ledger.matches_checkpoint_prefix(&anchor).unwrap());
 
         assert!(ledger.connection.execute(
