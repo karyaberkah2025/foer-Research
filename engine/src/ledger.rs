@@ -144,7 +144,7 @@ impl Ledger {
             } else {
                 digest_query_limit(&self.connection, name, sql, expected_counts[index])?
             };
-            if count < expected_counts[index] || digest != *expected_digests[index] {
+            if count < expected_counts[index] || digest.as_str() != expected_digests[index].as_str() {
                 return Ok(false);
             }
             if index == 0 && count != expected_counts[index] {
