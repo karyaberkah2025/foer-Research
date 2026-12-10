@@ -179,13 +179,13 @@ Bukti eksekusi pada run 48580667674:
 
 ### Repository dan aturan kerja pada hasil audit terakhir
 - Repository: `karyaberkah2025/foer-Research`.
-- Source revision terbaru yang menjalani full CI: `d52b5a461cf0bed638579316a17bbb66cbd17b3c`.
+- Source revision terbaru yang menjalani full CI: `48f2852385574db6ed94e461b5c0feab96be9df1`.
 - Branch terdaftar: hanya `main`; tidak ada branch pengujian atau branch kerja lain.
 - Branch protection metadata: `protected = false`; P1-C masih memerlukan tindakan admin repository.
 - Daftar Markdown recursive: hanya `MIZAN_CORE_MASTER_SPEC.md`. `engine/README.md` telah dihapus.
-- Workflow terbaru pada HEAD ini: run `48597540389`, kesimpulan SUCCESS; URL https://github.com/karyaberkah2025/foer-Research/actions/runs/48597540389.
-- Hasil `cargo test --locked`: 27 passed, 0 failed. Tes mencakup signing checkpoint Ed25519, generic Newton quadratic formalization, Lean adversarial checks, dan ledger integrity.
-- Semua langkah workflow terbaru berhasil: toolchain, Mathlib cache, key provisioning smoke test, Lean library build, 27 Rust tests, proof-integrity verifier, ledger verification, triangular/constant/linear/general quadratic discovery-formalization-proof-audit-persist, candidate retrieval, proof-report retrieval, dan canonical checkpoint payload validation.
+- Workflow terbaru pada HEAD ini: run `48600005058`, kesimpulan SUCCESS; URL https://github.com/karyaberkah2025/foer-Research/actions/runs/48600005058.
+- Hasil `cargo test --locked`: 27 passed, 0 failed. Tes mencakup signing checkpoint Ed25519, generic Newton quadratic formalization, Lean adversarial checks, dan ledger integrity. CI juga memvalidasi 4 source registry entries, 40-hex commit/blob pins, license gate, dan status quarantine Ibn Sina.
+- Semua langkah workflow terbaru berhasil: toolchain, Mathlib cache, key provisioning smoke test, source registry provenance/license validation, Lean library build, 27 Rust tests, proof-integrity verifier, ledger verification, triangular/constant/linear/general quadratic discovery-formalization-proof-audit-persist, candidate retrieval, proof-report retrieval, dan canonical checkpoint payload validation.
 
 ### Bukti integrasi P2
 - Run integrasi pertama yang sukses: `48580667674`, HEAD kode `609575143ba7672bfb02c1735e4215061aef4545`; URL https://github.com/karyaberkah2025/foer-Research/actions/runs/48580667674.
@@ -300,3 +300,12 @@ Candidate --> Formalizer --> Lean Kernel --> Axiom Audit
 - Menambahkan registry provenance empat seed texts (bukan salinan teks) dari OpenITI: al-Khwarizmi *al-Jabr wa-al-Muqabala*, Ibn al-Haytham *Kitab al-Manazir*, Ibn Sina *al-Qanun fi al-Tibb*, dan Ibn Khaldun *Kitab al-Ibar*. Setiap record mem-pin repository commit, Git blob SHA-1, metadata blob SHA-1, version URI, language, and quality notes.
 - Semua OpenITI transcriptions berlisensi CC BY-NC-SA 4.0; commercial-use clearance belum ada. Ibn Sina Shamela source dikarantina karena OpenITI metadata melaporkan typo, missing parts, dan pagination errors. Ibn Khaldun source perlu specialist review. Tidak ada teks sumber yang disalin ke repo dan tidak ada source yang diklaim sudah di-ingest.
 - Knowledge corpus ingestion engine, source segmentation, claim extraction, and source-to-Lean pipeline remain pending.
+ 
+### 10 Desember 2026 — Registry validation CI final
+- CI run 48600005058 pada commit 48f2852385574db6ed94e461b5c0feab96be9df1: SUCCESS; 27/27 Rust tests lulus, source registry validation step lulus, seluruh formal proof/axiom audit/ledger/checkpoint steps lulus.
+- Registry mem-pin empat source text OpenITI dengan repository commit dan Git blob SHA-1. Tidak ada teks sumber yang disalin ke repository; file registry hanya menyimpan metadata dan immutable source references.
+- OpenITI license gate dan quality status diuji di CI; Ibn Sina source wajib tetap quarantine sampai specialist collation selesai.
+- P0-C owner action tetap: jalankan bash engine/scripts/mizan-authority-keygen.sh pada perangkat pemilik. Private key terenkripsi disimpan lokal; hanya file ~/.config/mizan/authority/human-authority-ed25519-public.pem yang boleh diberikan untuk dipasang sebagai trust anchor. Jangan pernah mengirim private key atau passphrase.
+- P1-C owner action tetap: branch main protected=false. Konektor GitHub tidak menyediakan write endpoint untuk ruleset (403). Admin perlu mengaktifkan branch ruleset melalui GitHub Settings. Jika aturan satu-branch-main tanpa PR dipertahankan, required status check tidak dapat menjadi pre-receive gate untuk direct push; block force-push/deletion tetap dapat diterapkan.
+- P0-B signed checkpoint code dan tests selesai; operasi produksi menunggu owner key. Checkpoint JSON dan signature harus disimpan di media eksternal independen. WORM/remote monotonic anchor untuk rollback protection belum diintegrasikan.
+- P2 general Newton formalizer degree 0–16, koefisien Nat nonnegatif, lulus end-to-end. General discovery di luar basis Newton dan knowledge-corpus ingestion tetap pekerjaan lanjutan.
