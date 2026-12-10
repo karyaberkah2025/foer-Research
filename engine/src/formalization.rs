@@ -46,6 +46,9 @@ pub fn prove_sequence_candidate(
     candidate: &SequenceConjecture,
     engine_dir: &Path,
 ) -> SequenceProofReport {
+    if candidate.polynomial_degree <= 1 {
+        return prove_low_degree_candidate(config, candidate, engine_dir);
+    }
     let created_at_unix_ms = now_unix_ms();
     let suffix = candidate.conjecture_id.strip_prefix("seq-").unwrap_or("");
     let safe_id = !suffix.is_empty()
@@ -262,6 +265,193 @@ theorem {theorem_name} :
     report
 }
 
+
+fn prove_low_degree_candidate(
+    config: &MizanConfig,
+    candidate: &SequenceConjecture,
+    engine_dir: &Path,
+) -> SequenceProofReport {
+    let suffix = candidate.conjecture_id.strip_prefix("seq-").unwrap_or("");
+    let safe_id = !suffix.is_empty() && suffix.len() <= 64
+        && suffix.bytes().all(|byte| byte.is_ascii_hexdigit());
+    let mut report = SequenceProofReport {
+        proof_id: format!("proof-{}", if safe_id { suffix } else { "invalid" }),
+        conjecture_id: candidate.conjecture_id.clone(),
+        created_at_unix_ms: now_unix_ms(),
+        status: "FORMALIZATION_UNSUPPORTED".into(),
+        formalization: "NEWTON_CONSTANT_OR_LINEAR_SEQUENCE_V1".into(),
+        theorem_name: String::new(), statement: String::new(),
+        candidate_model: "unvalidated low-degree Newton model".into(),
+        generated_lean_path: String::new(), generated_lean_sha256: String::new(),
+        artifact_sha256: String::new(), lean_version: "unavailable".into(),
+        axiom_dependencies: Vec::new(), checked_observations: 0,
+        diagnostics: Vec::new(),
+        scope_limit: "The proof establishes a universal finite-sum identity for the explicitly formalized constant or arithmetic-progression model and its recorded observations. Finite observations do not uniquely determine an arbitrary unknown sequence.".into(),
+    };
+    if !safe_id {
+        report.diagnostics.push("candidate identifier is not a generated seq-<hex> identifier".into());
+        return report;
+    }
+    let degree = candidate.polynomial_degree;
+    let coefficients = &candidate.newton_coefficients;
+    if candidate.status != "UNPROVEN_CONJECTURE"
+        || candidate.method != "NEWTON_FORWARD_FINITE_DIFFERENCES_WITH_HOLDOUT"
+        || !((degree == 0 && coefficients.len() == 1) || (degree == 1 && coefficients.len() == 2))
+        || coefficients.iter().any(|value| *value < 0)
+        || candidate.observations.len() < 4
+        || candidate.observed_count != candidate.observations.len()
+        || candidate.training_observations != candidate.observations[..candidate.observations.len() - 1]
+        || candidate.holdout_index != candidate.training_observations.len()
+        || candidate.holdout_observation != *candidate.observations.last().unwrap()
+        || candidate.holdout_prediction != candidate.holdout_observation
+        || !candidate.holdout_match
+        || candidate.next_index != candidate.observations.len()
+    {
+        report.diagnostics.push("candidate metadata or coefficient signature is outside the registered constant/linear formalization domain".into());
+        return report;
+    }
+    let a = coefficients[0];
+    let d = if degree == 1 { coefficients[1] } else { 0 };
+    let expected_at = |index: usize| -> Option<i128> {
+        a.checked_add(d.checked_mul(i128::try_from(index).ok()?)?)
+    };
+    for (index, observed) in candidate.observations.iter().enumerate() {
+        if expected_at(index) != Some(*observed) {
+            report.diagnostics.push(format!("observation at index {index} does not match the registered constant/linear model"));
+            return report;
+        }
+    }
+    if expected_at(candidate.next_index) != Some(candidate.next_prediction) {
+        report.diagnostics.push("next-term prediction does not match the registered constant/linear model".into());
+        return report;
+    }
+
+    let suffix = suffix.to_ascii_lowercase();
+    let model_name = format!("mizan_seq_{suffix}_model");
+    let sum_name = format!("mizan_seq_{suffix}_sum_identity");
+    let observations_name = format!("mizan_seq_{suffix}_observations");
+    let theorem_name = format!("mizan_seq_{suffix}_formal_bundle");
+    let a_nat = a.to_string();
+    let d_nat = d.to_string();
+    let model_definition = if degree == 0 {
+        format!("def {model_name} (_n : Nat) : Nat := {a_nat}")
+    } else {
+        format!("def {model_name} (n : Nat) : Nat := {a_nat} + {d_nat} * n")
+    };
+    let sum_statement = if degree == 0 {
+        format!("∀ n : Nat, (Finset.range (n + 1)).sum (fun k => {model_name} k) = (n + 1) * {a_nat}")
+    } else {
+        format!("∀ n : Nat, (Finset.range (n + 1)).sum (fun k => {model_name} k) = (n + 1) * {a_nat} + {d_nat} * (n * (n + 1) / 2)")
+    };
+    let observations = candidate.observations.iter().enumerate()
+        .map(|(index, value)| format!("{model_name} {index} = {value}"))
+        .collect::<Vec<_>>().join(" ∧ ");
+    report.formalization = if degree == 0 {
+        "NEWTON_CONSTANT_SEQUENCE_V1".into()
+    } else {
+        "NEWTON_ARITHMETIC_PROGRESSION_V1".into()
+    };
+    report.candidate_model = if degree == 0 {
+        format!("a(n) = {a_nat}")
+    } else {
+        format!("a(n) = {a_nat} + {d_nat}*n")
+    };
+    report.theorem_name = theorem_name.clone();
+    report.statement = format!("({sum_statement}) ∧ ({observations})");
+
+    let lean_dir = engine_dir.join(&config.lean.project_dir);
+    let expected_toolchain = match fs::read_to_string(lean_dir.join("lean-toolchain")) {
+        Ok(value) => value.trim().to_owned(),
+        Err(error) => { report.status = "UNKNOWN".into(); report.diagnostics.push(format!("cannot read pinned Lean toolchain: {error}")); return report; }
+    };
+    let version = match verifier::run("lean", &["--version"], &lean_dir) {
+        Ok(output) if output.status.success() => String::from_utf8_lossy(&output.stdout).trim().to_owned(),
+        Ok(output) => { report.status = "UNKNOWN".into(); report.diagnostics.push(format!("Lean version command failed: {}", String::from_utf8_lossy(&output.stderr))); return report; }
+        Err(error) => { report.status = "UNKNOWN".into(); report.diagnostics.push(format!("Lean version command unavailable: {error}")); return report; }
+    };
+    report.lean_version = version.clone();
+    let expected_version = expected_toolchain.rsplit(':').next().unwrap_or(expected_toolchain.as_str()).trim_start_matches('v');
+    if !version.contains(expected_version) {
+        report.status = "UNKNOWN".into();
+        report.diagnostics.push(format!("Lean toolchain drift: expected {expected_version}, detected {version}"));
+        return report;
+    }
+    let build = match verifier::run("lake", &["build", &config.lean.library], &lean_dir) {
+        Ok(output) => output,
+        Err(error) => { report.status = "UNKNOWN".into(); report.diagnostics.push(format!("Lake build could not complete: {error}")); return report; }
+    };
+    if !build.status.success() {
+        report.status = "PROOF_FAILED".into();
+        report.diagnostics.push(format!("Lake build failed (exit {:?}): {}", build.status.code(), String::from_utf8_lossy(&build.stderr)));
+        return report;
+    }
+
+    let observation_statement = format!("({observations})");
+    let proof_tactic = if degree == 0 {
+        format!("  simpa [{model_name}] using sum_constant_sequence {a_nat} n")
+    } else {
+        format!("  simpa [{model_name}] using sum_linear_sequence {a_nat} {d_nat} n")
+    };
+    let source = format!(
+        "import {module}\n\n/- Generated from validated Newton finite differences. -/\n{model_definition}\n\ntheorem {sum_name} :\n    {sum_statement} := by\n  intro n\n{proof_tactic}\n\ntheorem {observations_name} :\n    {observation_statement} := by\n  norm_num [{model_name}]\n\ntheorem {theorem_name} :\n    ({sum_statement}) ∧ {observation_statement} := by\n  exact ⟨{sum_name}, {observations_name}⟩\n\n#print axioms {theorem_name}\n",
+        module = config.lean.module
+    );
+    let relative = PathBuf::from(".mizan").join("discovery").join(format!("{suffix}.lean"));
+    let full_path = lean_dir.join(&relative);
+    if let Some(parent) = full_path.parent() {
+        if let Err(error) = fs::create_dir_all(parent) {
+            report.status = "UNKNOWN".into(); report.diagnostics.push(format!("cannot create generated Lean workspace: {error}")); return report;
+        }
+    }
+    let mut generated = match OpenOptions::new().write(true).create_new(true).open(&full_path) {
+        Ok(file) => file,
+        Err(error) => { report.status = "UNKNOWN".into(); report.diagnostics.push(format!("cannot create unique generated Lean source: {error}")); return report; }
+    };
+    if let Err(error) = generated.write_all(source.as_bytes()) {
+        report.status = "UNKNOWN".into(); report.diagnostics.push(format!("cannot write generated Lean source: {error}")); return report;
+    }
+    drop(generated);
+    report.generated_lean_path = relative.to_string_lossy().into_owned();
+    report.generated_lean_sha256 = sha256(source.as_bytes());
+    report.artifact_sha256 = match verifier::artifact_digest(engine_dir) {
+        Ok(value) => value,
+        Err(error) => { report.status = "UNKNOWN".into(); report.diagnostics.push(format!("cannot digest trusted artifacts: {error}")); return report; }
+    };
+    let relative_string = relative.to_string_lossy().into_owned();
+    let proof = match verifier::run("lake", &["env", "lean", &relative_string], &lean_dir) {
+        Ok(output) => output,
+        Err(error) => { report.status = "UNKNOWN".into(); report.diagnostics.push(format!("generated Lean proof check did not complete: {error}")); return report; }
+    };
+    let stdout = String::from_utf8_lossy(&proof.stdout).into_owned();
+    let stderr = String::from_utf8_lossy(&proof.stderr).into_owned();
+    if !proof.status.success() {
+        report.status = "PROOF_FAILED".into();
+        report.diagnostics.push(format!("generated Lean proof failed (exit {:?}): {stderr}", proof.status.code()));
+        report.diagnostics.push(stdout);
+        return report;
+    }
+    let dependencies = match verifier::parse_axiom_dependencies(&stdout, &theorem_name) {
+        Ok(value) => value,
+        Err(error) => { report.status = "UNKNOWN".into(); report.diagnostics.push(format!("generated theorem axiom audit is inconclusive: {error}")); report.diagnostics.extend([stdout, stderr]); return report; }
+    };
+    let forbidden = dependencies.iter().filter(|axiom| !config.lean.allowed_axioms.contains(axiom)).cloned().collect::<Vec<_>>();
+    report.axiom_dependencies = dependencies;
+    if !forbidden.is_empty() {
+        report.status = "PROOF_FAILED".into();
+        report.diagnostics.push(format!("generated theorem uses non-allowlisted axioms: {}", forbidden.join(", ")));
+        report.diagnostics.extend([stdout, stderr]);
+        return report;
+    }
+    report.status = "FORMALLY_PROVEN".into();
+    report.checked_observations = candidate.observations.len();
+    report.diagnostics.push("Lean kernel checked the universal finite-sum identity and every recorded observation.".into());
+    report.diagnostics.push(format!("Lean kernel axiom audit passed: {}", report.axiom_dependencies.join(", ")));
+    report.diagnostics.push(format!("Generated source SHA-256: {}", report.generated_lean_sha256));
+    report.diagnostics.push(format!("Trusted artifact SHA-256: {}", report.artifact_sha256));
+    report.diagnostics.push("This proves the explicit constant/linear model, not uniqueness of an unknown sequence from finite observations.".into());
+    report
+}
+
 fn validate_triangular_candidate(candidate: &SequenceConjecture) -> Result<(), String> {
     if candidate.status != "UNPROVEN_CONJECTURE"
         || candidate.method != "NEWTON_FORWARD_FINITE_DIFFERENCES_WITH_HOLDOUT"
@@ -312,6 +502,19 @@ fn now_unix_ms() -> u64 {
 mod tests {
     use super::*;
     use crate::discovery::discover_sequence;
+
+    #[test]
+    fn live_constant_and_arithmetic_sequences_are_formally_proven() {
+        let engine_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let config = MizanConfig::load(&engine_dir.join("mizan.toml")).unwrap();
+        for values in [&[7, 7, 7, 7][..], &[2, 5, 8, 11, 14][..]] {
+            let candidate = discover_sequence(values).unwrap();
+            let report = prove_sequence_candidate(&config, &candidate, &engine_dir);
+            assert!(report.is_proven(), "model {:?}: {:?}", values, report.diagnostics);
+            assert_eq!(report.checked_observations, values.len());
+            assert_eq!(report.generated_lean_sha256.len(), 64);
+        }
+    }
 
     #[test]
     fn rejects_candidates_outside_the_registered_formalization_domain() {
