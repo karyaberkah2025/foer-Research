@@ -22,6 +22,7 @@ pub struct SequenceConjecture {
     pub next_index: usize,
     pub next_prediction: i128,
     pub limitation: String,
+    #[serde(default)]
     pub methodology_trace: Vec<MethodologyStep>,
 }
 
