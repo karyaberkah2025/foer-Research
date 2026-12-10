@@ -1,0 +1,114 @@
+{
+  "schema_version": 1,
+  "registry_id": "MIZAN-FOUR-SCHOLARS-RIGHTS-CLEARED-SOURCE-CANDIDATES-v1",
+  "policy": {
+    "text_copies_stored_in_repository": false,
+    "commercial_use_gate": "Only sources whose exact digital artifact is marked CC0 or Public Domain may proceed; verify applicable jurisdiction, edition, and digitization terms before deployment.",
+    "ingestion_status_default": "REGISTERED_NOT_INGESTED",
+    "rule": "A source registration is not ingestion. Image-only manuscripts require OCR plus specialist collation. Extracted claims must retain page/folio-level provenance and remain human-reviewable."
+  },
+  "sources": [
+    {
+      "source_id": "khwarizmi-algebra-cc0-2026",
+      "scholar": "Muhammad ibn Musa al-Khwarizmi",
+      "work_ar": "الكتاب المختصر في حساب الجبر والمقابلة",
+      "work_latin": "al-Kitāb al-muḫtaṣar fī ḥisāb al-jabr wa-al-muqābala",
+      "domain": [
+        "mathematics",
+        "algebra",
+        "algorithmic-reduction"
+      ],
+      "language": "Arabic",
+      "source_kind": "line_by_line_transcription",
+      "repository": "KokunoYumeto/al-khwarizmi-public",
+      "repository_commit": "535647c14eac6791a1bb0fc743e9db3eb06a417d",
+      "content_path": "algebra/pages/",
+      "source_url": "https://github.com/KokunoYumeto/al-khwarizmi-public/tree/535647c14eac6791a1bb0fc743e9db3eb06a417d/algebra/pages",
+      "license": "CC0-1.0",
+      "license_evidence_url": "https://github.com/KokunoYumeto/al-khwarizmi-public",
+      "rights_status": "COMMERCIAL_USE_ALLOWED_SUBJECT_TO_PROVENANCE_REVIEW",
+      "content_status": "TEXT_AVAILABLE",
+      "quality_status": "TRANSCRIBED_WITH_CRITICAL_FINDINGS_LEDGER",
+      "quality_notes": "Repository reports all 130 frames of the Cairo 1939 algebra edition transcribed line-by-line; 38 critical findings are separately recorded. Transcription is not a critical edition; verify claims against page images and critical findings.",
+      "ingestion_status": "REGISTERED_NOT_INGESTED"
+    },
+    {
+      "source_id": "ibn-al-haytham-qdl-io-islamic-1270-qawl-hayat",
+      "scholar": "Ibn al-Haytham",
+      "work_ar": "قول في هيئة العالم",
+      "work_latin": "Qawl fī hay’at al-‘ālam",
+      "domain": [
+        "cosmology",
+        "mathematics",
+        "observation",
+        "scientific-method"
+      ],
+      "language": "Arabic",
+      "source_kind": "historical_manuscript_images",
+      "holding_institution": "British Library Oriental Manuscripts",
+      "shelfmark": "IO Islamic 1270, folios 101r-116v",
+      "manuscript_date": "16th century",
+      "source_url": "https://qdl.qa/en/archive/81055/vdc_100023644106.0x00000f",
+      "iiif_manifest": "https://www.qdl.qa/en/iiif/81055/vdc_100023619742.0x000001/manifest",
+      "license": "PUBLIC-DOMAIN",
+      "license_evidence_url": "https://qdl.qa/en/archive/81055/vdc_100023644106.0x00000f",
+      "rights_status": "PUBLIC_DOMAIN_MARKED_BY_PROVIDER",
+      "content_status": "IMAGE_ONLY_REQUIRES_ARABIC_OCR",
+      "quality_status": "PRIMARY_MANUSCRIPT_NEEDS_PALEOGRAPHIC_COLLATION",
+      "quality_notes": "Provider marks the manuscript Public Domain. This is Qawl fī hay’at al-‘ālam, not Kitāb al-Manāẓir; do not mislabel the work. OCR and manuscript collation remain required.",
+      "ingestion_status": "REGISTERED_NOT_INGESTED"
+    },
+    {
+      "source_id": "ibn-sina-qdl-or6537-qanun",
+      "scholar": "Ibn Sina (Avicenna)",
+      "work_ar": "القانون في الطب",
+      "work_latin": "al-Qānūn fī al-ṭibb",
+      "domain": [
+        "medicine",
+        "logic-of-science",
+        "causal-diagnosis",
+        "natural-philosophy"
+      ],
+      "language": "Arabic",
+      "source_kind": "historical_manuscript_images",
+      "holding_institution": "British Library Oriental Manuscripts",
+      "shelfmark": "Or 6537, folios 1r-212v",
+      "manuscript_date": "664 AH",
+      "source_url": "https://qdl.qa/en/archive/81055/vdc_100048494213.0x000001",
+      "iiif_manifest": "https://www.qdl.qa/en/iiif/81055/vdc_100048494213.0x000001/manifest",
+      "license": "PUBLIC-DOMAIN",
+      "license_evidence_url": "https://qdl.qa/en/archive/81055/vdc_100048494213.0x000001",
+      "rights_status": "PUBLIC_DOMAIN_MARKED_BY_PROVIDER",
+      "content_status": "IMAGE_ONLY_REQUIRES_ARABIC_OCR",
+      "quality_status": "PRIMARY_MANUSCRIPT_NEEDS_PALEOGRAPHIC_COLLATION",
+      "quality_notes": "Provider marks this manuscript Public Domain. Use this witness as a distinct manuscript source; do not inherit the quality claims of the quarantined OpenITI/Shamela transcription.",
+      "ingestion_status": "REGISTERED_NOT_INGESTED"
+    },
+    {
+      "source_id": "ibn-khaldun-muqaddima-1900-pdm",
+      "scholar": "Ibn Khaldun",
+      "work_ar": "مقدمة العلامة ابن خلدون",
+      "work_latin": "Muqaddimat al-‘Allāmah Ibn Khaldūn",
+      "domain": [
+        "historiography",
+        "social-science",
+        "causal-analysis",
+        "political-economy"
+      ],
+      "language": "Arabic",
+      "source_kind": "historical_printed_edition_scan",
+      "publisher": "al-Maṭba‘ah al-Adabīyah, Beirut",
+      "publication_year": 1900,
+      "archive_identifier": "muqaddimatalalla008800",
+      "source_url": "https://archive.org/details/muqaddimatalalla008800",
+      "download_url": "https://archive.org/download/muqaddimatalalla008800/muqaddimatalalla008800.pdf",
+      "license": "PUBLIC-DOMAIN-MARK-1.0",
+      "license_evidence_url": "https://commons.wikimedia.org/wiki/File:Muqaddimat_al-%CA%BBAll%C4%81mah_Ibn_Khald%C5%ABn_(IA_muqaddimatalalla008800).pdf",
+      "rights_status": "PUBLIC_DOMAIN_MARKED_SUBJECT_TO_JURISDICTION_REVIEW",
+      "content_status": "SCAN_AVAILABLE_OCR_NOT_VALIDATED",
+      "quality_status": "HISTORICAL_PRINT_NEEDS_EDITION_AND_OCR_REVIEW",
+      "quality_notes": "596-page Arabic scan dated 1900. OCR availability and accuracy have not been validated; no page-level claims may be ingested until OCR is checked against the scan.",
+      "ingestion_status": "REGISTERED_NOT_INGESTED"
+    }
+  ]
+}
