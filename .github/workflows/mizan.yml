@@ -141,7 +141,7 @@ jobs:
         run: |
           tmp="$(mktemp -d)"
           trap 'rm -rf "$tmp"' EXIT
-          printf '%s\n' '@@PAGE 1r' 'هذا نص تجريبي لاختبار حفظ المصدر والصفحة.' '@@PAGE 1v' 'نص تجريبي ثان للتحقق من التقسيم.' > "$tmp/sample.txt"
+          printf '%s\n' '@@PAGE 1r' '@c x² + 2x = 3' '3 + 2 = 5' 'هذا نص تجريبي لاختبار حفظ المصدر والصفحة.' '@@PAGE 1v' 'نص تجريبي ثان للتحقق من التقسيم.' > "$tmp/sample.txt"
           python3 scripts/mizan-corpus-ingest.py --source-id khwarizmi-algebra-cc0-2026 --input "$tmp/sample.txt" --output-root "$tmp/out" --allow-unpinned-test-input
           python3 - "$tmp/out" <<'PY'
           import json,pathlib,sys
@@ -154,6 +154,7 @@ jobs:
           assert all(c["methodology_module"]=="TARTEEB" for c in chunks)
           assert {c["page_or_folio"] for c in chunks}=={"1r","1v"}
           assert any("x² + 2x = 3" in c["chunk_text"] for c in chunks)
+          assert any("3 + 2 = 5" in c["chunk_text"] for c in chunks)
           assert data["source_origin_verified"] is False
           PY
           manifest="$(find "$tmp/out" -name manifest.json -print -quit)"

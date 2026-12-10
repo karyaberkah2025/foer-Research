@@ -19,7 +19,8 @@ PAGE_MARKER = re.compile(r"^@@PAGE\s+(.+?)\s*$", re.MULTILINE)
 ARABIC = re.compile(r"[\u0600-\u06ff\u0750-\u077f\u08a0-\u08ff]")
 MAX_CHARS = 1400
 OVERLAP = 120
-MATH_ONLY = re.compile(r"^[0-9٠-٩۰-۹\\s.,;:+\\-*/=(){}\\[\\]×÷√<>|²³]+$")
+MATH_ONLY = re.compile(r"^[A-Za-z0-9٠-٩۰-۹\s.,;:+\-*/=(){}\[\]×÷√<>|²³]+$")
+MATH_OPERATOR = re.compile(r"[=+*/×÷<>]|[-−]")
 MODULE_BY_SCHOLAR = {
     "Muhammad ibn Musa al-Khwarizmi": "TARTEEB",
     "Ibn Sina (Avicenna)": "ISTIDLAL",
@@ -60,7 +61,7 @@ def clean_transcription(body: str) -> str:
         # Keep mathematical-only lines alongside Arabic prose.
         if stripped.startswith("@"):
             continue
-        if ARABIC.search(stripped) or MATH_ONLY.fullmatch(stripped):
+        if ARABIC.search(stripped) or (MATH_ONLY.fullmatch(stripped) and MATH_OPERATOR.search(stripped) and re.search(r"[0-9٠-٩۰-۹]", stripped)):
             lines.append(stripped)
     return "\n".join(lines).strip()
 
