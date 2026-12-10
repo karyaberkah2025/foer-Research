@@ -69,6 +69,30 @@ jobs:
           cmp "$temp_dir/derived-public.pem" "$temp_dir/authority/human-authority-ed25519-public.pem"
           echo "encrypted Ed25519 keypair provisioning verified; ephemeral private key removed at job exit"
 
+      - name: Validate four-scholar source registry and provenance pins
+        run: |
+          python3 - <<'PY'
+          import json, pathlib, re
+          path = pathlib.Path("corpus/source_registry.json")
+          data = json.loads(path.read_text(encoding="utf-8"))
+          assert data["registry_id"] == "MIZAN-FOUR-SCHOLARS-SOURCE-REGISTRY-v1"
+          assert data["policy"]["license"] == "CC-BY-NC-SA-4.0"
+          assert data["policy"]["commercial_use"] == "NOT_CLEARED"
+          sources = data["sources"]
+          assert len(sources) == 4
+          assert len({s["source_id"] for s in sources}) == 4
+          for source in sources:
+              assert re.fullmatch(r"[0-9a-f]{40}", source["repository_commit"])
+              assert re.fullmatch(r"[0-9a-f]{40}", source["text_git_blob_sha1"])
+              assert re.fullmatch(r"[0-9a-f]{40}", source["metadata_git_blob_sha1"])
+              assert source["ingestion_status"] in {"REGISTERED_NOT_INGESTED", "QUARANTINED_NOT_INGESTED"}
+              assert source["raw_url"].startswith("https://raw.githubusercontent.com/")
+          sina = next(s for s in sources if s["scholar"].startswith("Ibn Sina"))
+          assert sina["ingestion_status"] == "QUARANTINED_NOT_INGESTED"
+          assert "MISSING_PARTS" in sina["quality_status"]
+          print("four-scholar source registry and provenance pins validated; no source text copied into repository")
+          PY
+
       - name: Run unit and live Lean adversarial tests
         run: cargo test --locked
 
