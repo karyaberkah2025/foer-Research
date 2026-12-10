@@ -95,7 +95,7 @@ pub fn prove_sequence_candidate(
     let theorem_name = format!("mizan_seq_{suffix}_formal_bundle");
     report.theorem_name = theorem_name.clone();
     let observations = candidate.observations.iter().enumerate()
-        .map(|(index, value)| format!("{model_name} {index} = ({value} : Int)"))
+        .map(|(index, value)| format!("{model_name} {index} = {value}"))
         .collect::<Vec<_>>()
         .join(" ∧ ");
     report.statement = format!(
