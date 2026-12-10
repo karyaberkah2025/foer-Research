@@ -55,8 +55,7 @@ theorem sum_linear_sequence (a d n : Nat) :
             rw [Finset.sum_add_distrib]
     _ = (n + 1) * a + d * (Finset.range (n + 1)).sum id := by
           rw [sum_constant_sequence]
-          congr 1
-          exact Finset.mul_sum d (Finset.range (n + 1)) id
+          simp [Finset.mul_sum]
     _ = (n + 1) * a + d * (n * (n + 1) / 2) := by
           exact congrArg (fun value : Nat => (n + 1) * a + d * value) (sum_of_naturals n)
 
