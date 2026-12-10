@@ -118,6 +118,20 @@ fn run_cli() -> i32 {
                 Err(e) => { eprintln!("checkpoint signing failed: {e}"); 1 }
             }
         }
+        "checkpoint-prefix-verify" => {
+            if args.len() != 2 { eprintln!("checkpoint-prefix-verify syntax: checkpoint-prefix-verify <checkpoint-json-file>"); return 2; }
+            let raw = match std::fs::read(&args[1]) { Ok(v) => v, Err(e) => { eprintln!("cannot read checkpoint payload: {e}"); return 2; } };
+            let checkpoint: LedgerCheckpoint = match serde_json::from_slice(&raw) {
+                Ok(v) => v, Err(e) => { eprintln!("invalid checkpoint payload: {e}"); return 1; }
+            };
+            let canonical = match checkpoint.canonical_bytes() { Ok(v) => v, Err(e) => { eprintln!("{e}"); return 1; } };
+            if canonical != raw { eprintln!("checkpoint payload is not canonical; prefix verification refused"); return 1; }
+            match ledger.matches_checkpoint_prefix(&checkpoint) {
+                Ok(true) => { println!("LEDGER_CHECKPOINT_PREFIX_VALID"); 0 }
+                Ok(false) => { eprintln!("local ledger is not an append-only extension of the signed checkpoint; rollback or mutation detected"); 1 }
+                Err(e) => { eprintln!("checkpoint prefix comparison failed: {e}"); 1 }
+            }
+        }
         "checkpoint-verify" => {
             if args.len() != 3 { eprintln!("checkpoint-verify syntax: checkpoint-verify <checkpoint-json-file> <signature-hex>"); return 2; }
             let raw = match std::fs::read(&args[1]) { Ok(v) => v, Err(e) => { eprintln!("cannot read checkpoint payload: {e}"); return 2; } };
