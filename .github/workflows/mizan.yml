@@ -91,6 +91,17 @@ jobs:
           assert sina["ingestion_status"] == "QUARANTINED_NOT_INGESTED"
           assert "MISSING_PARTS" in sina["quality_status"]
           print("four-scholar source registry and provenance pins validated; no source text copied into repository")
+          rights = json.loads(pathlib.Path("corpus/rights_cleared_sources.json").read_text(encoding="utf-8"))
+          assert rights["registry_id"] == "MIZAN-FOUR-SCHOLARS-RIGHTS-CLEARED-SOURCE-CANDIDATES-v1"
+          alternatives = rights["sources"]
+          assert len(alternatives) == 4
+          assert len({s["scholar"] for s in alternatives}) == 4
+          assert {s["license"] for s in alternatives} == {"CC0-1.0", "PUBLIC-DOMAIN", "PUBLIC-DOMAIN-MARK-1.0"}
+          assert all(s["ingestion_status"] == "REGISTERED_NOT_INGESTED" for s in alternatives)
+          assert all(s["source_url"].startswith("https://") and s["license_evidence_url"].startswith("https://") for s in alternatives)
+          assert next(s for s in alternatives if s["scholar"] == "Ibn al-Haytham")["work_latin"] == "Qawl fī hay’at al-‘ālam"
+          assert all("NOT_INGESTED" in s["ingestion_status"] for s in alternatives)
+          print("four rights-cleared alternative sources registered; OCR/collation and ingestion remain explicit gates")
           PY
 
       - name: Validate external S3 Object Lock WORM anchor client
