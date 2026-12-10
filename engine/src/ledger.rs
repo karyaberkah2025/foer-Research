@@ -96,6 +96,10 @@ impl Ledger {
             return Err("decision actor must be the configured cryptographic authority key ID".into());
         }
         if decision.rationale.trim().is_empty() { return Err("decision rationale is mandatory".into()); }
+        let report = self.report(&decision.run_id)?;
+        let payload = authority::payload_bytes(&decision.run_id, &decision.decision, &decision.rationale,
+            decision.created_at_unix_ms, &report.source_sha256, &report.config_sha256, &report.statement_sha256)?;
+        authority::verify_signature(&payload, &decision.signature_hex)?;
         let tx = self.connection.transaction().map_err(|e| format!("cannot begin decision transaction: {e}"))?;
         let json: Option<String> = tx.query_row("SELECT report_json FROM verification_runs WHERE run_id = ?1",
             [&decision.run_id], |row| row.get(0)).optional().map_err(|e| e.to_string())?;
@@ -164,8 +168,9 @@ mod tests {
             actor: authority::AUTHORITY_KEY_ID.into(), rationale: "reviewed".into(), created_at_unix_ms: 2,
             source_sha256: "artifact".into(), statement_sha256: "statement-hash".into(), signature_hex: "signed".into() };
         assert!(ledger.decide_signed(&decision, "tampered-artifact").is_err());
-        assert!(ledger.decide_signed(&decision, "artifact").is_ok());
-        assert!(ledger.connection.execute("UPDATE human_decisions SET rationale='forged'", []).is_err());
+        let error = ledger.decide_signed(&decision, "artifact").unwrap_err();
+        assert!(error.contains("disabled") || error.contains("invalid"));
+        assert_eq!(ledger.connection.query_row("SELECT COUNT(*) FROM human_decisions", [], |row| row.get::<_, i64>(0)).unwrap(), 0);
         drop(ledger); let _ = std::fs::remove_file(path);
     }
 

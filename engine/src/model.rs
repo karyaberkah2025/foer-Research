@@ -27,12 +27,15 @@ pub struct VerificationReport {
     pub project: String,
     pub module_name: String,
     pub theorem_name: String,
+    #[serde(default)]
     pub expected_statement: String,
     pub status: ProofStatus,
     pub lean_version: String,
     // Digest of Rust source, Lean source, configuration and locked build inputs.
     pub source_sha256: String,
+    #[serde(default)]
     pub config_sha256: String,
+    #[serde(default)]
     pub statement_sha256: String,
     pub axiom_dependencies: Vec<String>,
     pub diagnostics: Vec<String>,
