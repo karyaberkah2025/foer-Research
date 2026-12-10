@@ -167,6 +167,31 @@ mod tests {
     }
 
     #[test]
+    fn checkpoint_signer_creates_verifiable_signature_from_owner_private_key() {
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let dir = std::env::temp_dir().join(format!("mizan-checkpoint-sign-test-{}-{nonce}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let private = dir.join("private.pem");
+        let public = dir.join("public.pem");
+        let generated = Command::new(OPENSSL_BINARY).args(["genpkey", "-algorithm", "ED25519", "-out"])
+            .arg(&private).output().unwrap();
+        assert!(generated.status.success(), "{}", String::from_utf8_lossy(&generated.stderr));
+        let exported = Command::new(OPENSSL_BINARY).arg("pkey").arg("-in").arg(&private)
+            .args(["-pubout", "-out"]).arg(&public).output().unwrap();
+        assert!(exported.status.success(), "{}", String::from_utf8_lossy(&exported.stderr));
+        #[cfg(unix)] {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&private, std::fs::Permissions::from_mode(0o600)).unwrap();
+        }
+        let payload = b"MIZAN external checkpoint signing test";
+        let signature = sign_payload_with_private_key(payload, &private).unwrap();
+        let public_pem = std::fs::read_to_string(&public).unwrap();
+        verify_signature_with_key(payload, &signature, &public_pem).unwrap();
+        assert!(verify_signature_with_key(b"tampered checkpoint", &signature, &public_pem).is_err());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn production_authority_fails_closed_without_pinned_key() {
         if TRUSTED_PUBLIC_KEY_PEM.is_empty() {
             assert!(verify_signature(b"payload", "00").unwrap_err().contains("disabled"));

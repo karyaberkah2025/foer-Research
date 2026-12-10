@@ -108,12 +108,7 @@ fn run_cli() -> i32 {
             let canonical = match checkpoint.canonical_bytes() { Ok(value) => value, Err(e) => { eprintln!("{e}"); return 2; } };
             match authority::sign_payload_with_private_key(&canonical, &PathBuf::from(&args[1])) {
                 Ok(signature_hex) => {
-                    println!("{}", serde_json::to_string_pretty(&serde_json::json!({
-                        "checkpoint": checkpoint,
-                        "signature_hex": signature_hex,
-                        "key_id": AUTHORITY_KEY_ID,
-                        "storage_instruction": "Store checkpoint JSON and signature outside the MIZAN database and repository."
-                    })).unwrap());
+                    println!("{signature_hex}");
                     0
                 }
                 Err(e) => { eprintln!("checkpoint signing failed: {e}"); 1 }
