@@ -139,32 +139,39 @@ pub fn prove_sequence_candidate(
     }
 
     let source = format!(
-        "import {module}\n\n\
-         /- Generated from a validated Newton forward-difference candidate.\n\
-            This formalizes the model; it does not infer uniqueness from finite data. -/\n\
-         def {model_name} (n : Nat) : Nat := Nat.choose n 1 + Nat.choose n 2\n\n\
-         theorem {triangular_name} (n : Nat) :\n\
-             Nat.choose n 1 + Nat.choose n 2 = n * (n + 1) / 2 := by\n\
-           rw [Nat.choose_one_right, Nat.choose_two_right]\n\
-           calc\n\
-             n + n * (n - 1) / 2 = n * (n - 1) / 2 + n := Nat.add_comm _ _\n\
-             _ = (n + 1) * ((n + 1) - 1) / 2 := (Nat.triangle_succ n).symm\n\
-             _ = n * (n + 1) / 2 := by\n\
-               simpa using congrArg (fun value : Nat => value / 2) (Nat.mul_comm (n + 1) n)\n\n\
-         theorem {identity_name} :\n\
-             ∀ n : Nat, {model_name} n = (Finset.range (n + 1)).sum id := by\n\
-           intro n\n\
-           calc\n\
-             {model_name} n = n * (n + 1) / 2 := {triangular_name} n\n\
-             _ = (Finset.range (n + 1)).sum id := (sum_of_naturals n).symm\n\n\
-         theorem {observations_name} :\n\
-             {observations} := by\n\
-           norm_num [{model_name}, Nat.choose]\n\n\
-         theorem {theorem_name} :\n\
-             (∀ n : Nat, {model_name} n = (Finset.range (n + 1)).sum id) ∧\n\
-             ({observations}) := by\n\
-           exact ⟨{identity_name}, {observations_name}⟩\n\n\
-         #print axioms {theorem_name}\n",
+r#"import {module}
+
+/- Generated from a validated Newton forward-difference candidate.
+   This formalizes the model; it does not infer uniqueness from finite data. -/
+def {model_name} (n : Nat) : Nat := Nat.choose n 1 + Nat.choose n 2
+
+theorem {triangular_name} (n : Nat) :
+    Nat.choose n 1 + Nat.choose n 2 = n * (n + 1) / 2 := by
+  rw [Nat.choose_one_right, Nat.choose_two_right]
+  calc
+    n + n * (n - 1) / 2 = n * (n - 1) / 2 + n := Nat.add_comm _ _
+    _ = (n + 1) * ((n + 1) - 1) / 2 := (Nat.triangle_succ n).symm
+    _ = n * (n + 1) / 2 := by
+      simpa using congrArg (fun value : Nat => value / 2) (Nat.mul_comm (n + 1) n)
+
+theorem {identity_name} :
+    ∀ n : Nat, {model_name} n = (Finset.range (n + 1)).sum id := by
+  intro n
+  calc
+    {model_name} n = n * (n + 1) / 2 := {triangular_name} n
+    _ = (Finset.range (n + 1)).sum id := (sum_of_naturals n).symm
+
+theorem {observations_name} :
+    {observations} := by
+  norm_num [{model_name}, Nat.choose]
+
+theorem {theorem_name} :
+    (∀ n : Nat, {model_name} n = (Finset.range (n + 1)).sum id) ∧
+    ({observations}) := by
+  exact ⟨{identity_name}, {observations_name}⟩
+
+#print axioms {theorem_name}
+"#,
         module = config.lean.module,
     );
 
