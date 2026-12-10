@@ -3,6 +3,7 @@ mod config;
 mod discovery;
 mod formalization;
 mod ledger;
+mod methodology;
 mod model;
 mod verifier;
 
