@@ -56,5 +56,16 @@ jobs:
       - name: Run unit and live Lean adversarial tests
         run: cargo test
 
+      - name: Export generated Cargo lockfile for repository pin
+        shell: bash
+        run: |
+          echo "MIZAN_CARGO_LOCK_BEGIN"
+          base64 -w0 Cargo.lock
+          echo
+          echo "MIZAN_CARGO_LOCK_END"
+
       - name: Run MIZAN proof-integrity verifier
         run: cargo run
+
+      - name: Verify persisted knowledge ledger
+        run: cargo run -- history 5
