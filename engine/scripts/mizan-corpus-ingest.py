@@ -19,7 +19,8 @@ PAGE_MARKER = re.compile(r"^@@PAGE\s+(.+?)\s*$", re.MULTILINE)
 ARABIC = re.compile(r"[\u0600-\u06ff\u0750-\u077f\u08a0-\u08ff]")
 MAX_CHARS = 1400
 OVERLAP = 120
-MATH_ONLY = re.compile(r"^[A-Za-z0-9٠-٩۰-۹\s.,;:+\-*/=(){}\[\]×÷√<>|²³]+$")
+MATH_ONLY = re.compile(r"^[A-Za-z0-9٠-٩۰-۹\s.,;:+*/=(){}×÷√<>|²³−-]+$")
+MATH_OPERATOR = re.compile(r"[=+*/×÷<>]|[0-9٠-٩۰-۹]\s*[-−]\s*[0-9٠-٩۰-۹]")
 MATH_OPERATOR = re.compile(r"[=+*/×÷<>]|[-−]")
 MODULE_BY_SCHOLAR = {
     "Muhammad ibn Musa al-Khwarizmi": "TARTEEB",
