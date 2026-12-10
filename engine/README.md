@@ -18,7 +18,7 @@ Human-maintained / trust-root inputs:
 - `engine/src/**`: verifier, policy constants, authorization implementation.
 - `engine/mizan.toml`: target declaration; target and axiom policy must also match compiled constants in `src/config.rs`.
 - `engine/lean/Mizan/**`, `lakefile.lean`, `lean-toolchain`, `lake-manifest.json`: formal statement/proof and pinned Lean environment.
-- `engine/Cargo.toml` and `Cargo.lock`: Rust dependency/build inputs.
+- `engine/Cargo.toml`, `Cargo.lock`, and `rust-toolchain.toml`: Rust dependency/build inputs pinned to Rust 1.100.1.
 - `engine/src/authority.rs`: pinned public key and authority key ID.
 
 Engine-generated / runtime-writable data:
@@ -31,9 +31,9 @@ A generator must not write to the human-maintained paths above. The current sequ
 
 ## Human decision authorization
 
-Free-text actor names are no longer accepted. The actor is the key identifier `human-authority-1`. A decision signature covers a domain-separated JSON payload containing run ID, decision, actor key ID, rationale, timestamp, artifact digest, configuration digest, and statement digest.
+Free-text actor names are no longer accepted. The actor is the key identifier `human-authority-1`. A decision signature covers a domain-separated JSON payload containing run ID, decision, actor key ID, rationale, timestamp, artifact digest, configuration digest, statement digest, and complete verification-report digest.
 
-The private Ed25519 key must remain outside the engine process and repository. MIZAN verifies signatures with OpenSSL against `TRUSTED_PUBLIC_KEY_PEM` in `src/authority.rs`. **The public-key constant is intentionally empty in this source revision. The system therefore fails closed and will reject all accept/reject attempts until the owner pins their own public key and rebuilds.** Do not insert a private key into the repository.
+The private Ed25519 key must remain outside the engine process and repository. MIZAN verifies signatures with `/usr/bin/openssl` against `TRUSTED_PUBLIC_KEY_PEM` in `src/authority.rs`. GNU coreutils `timeout` is used to cap Lean/Lake subprocesses at 180 seconds. **The public-key constant is intentionally empty in this source revision. The system therefore fails closed and will reject all accept/reject attempts until the owner pins their own public key and rebuilds.** Do not insert a private key into the repository.
 
 Workflow:
 

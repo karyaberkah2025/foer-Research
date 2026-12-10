@@ -6,7 +6,7 @@ use sha2::{Digest, Sha256};
 use std::{
     path::{Path, PathBuf},
     process::{Command, Output},
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 pub fn verify(config: &MizanConfig, engine_dir: &Path) -> VerificationReport {
@@ -128,7 +128,7 @@ pub fn artifact_digest(engine_dir: &Path) -> Result<String, String> {
         collect_artifact_files(&engine_dir.join(directory), engine_dir, &mut files)
             .map_err(|e| format!("cannot enumerate {directory} artifacts: {e}"))?;
     }
-    for name in ["mizan.toml", "Cargo.toml", "Cargo.lock"] {
+    for name in ["mizan.toml", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml"] {
         files.push(engine_dir.join(name));
     }
     files.sort();
@@ -160,7 +160,24 @@ fn collect_artifact_files(current: &Path, root: &Path, files: &mut Vec<PathBuf>)
 fn sha256(bytes: &[u8]) -> String { format!("{:x}", Sha256::digest(bytes)) }
 
 fn run(program: &str, args: &[&str], cwd: &Path) -> std::io::Result<Output> {
-    Command::new(program).args(args).current_dir(cwd).output()
+    run_with_timeout(program, args, cwd, Duration::from_secs(180))
+}
+
+fn run_with_timeout(program: &str, args: &[&str], cwd: &Path, timeout: Duration) -> std::io::Result<Output> {
+    // The Linux CI/runtime contract uses GNU coreutils timeout. It terminates
+    // the command after the deadline and escalates to SIGKILL after five seconds.
+    let seconds = timeout.as_secs_f64().max(0.001);
+    let limit = format!("{seconds:.3}s");
+    let output = Command::new("/usr/bin/timeout")
+        .args(["--signal=TERM", "--kill-after=5s", &limit, program])
+        .args(args)
+        .current_dir(cwd)
+        .output()?;
+    if output.status.code() == Some(124) {
+        return Err(std::io::Error::new(std::io::ErrorKind::TimedOut,
+            format!("{program} exceeded the MIZAN subprocess deadline")));
+    }
+    Ok(output)
 }
 
 fn parse_axiom_dependencies(output: &str, theorem: &str) -> Result<Vec<String>, String> {
@@ -230,6 +247,15 @@ mod tests {
         assert!(!swapped.status.success(), "statement substitution unexpectedly compiled");
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn subprocess_deadline_terminates_long_running_command() {
+        let start = Instant::now();
+        let error = run_with_timeout("sleep", &["3"], Path::new("/tmp"), Duration::from_millis(100)).unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
+        assert!(start.elapsed() < Duration::from_secs(3));
+    }
+
     #[test]
     fn artifact_digest_changes_when_a_trusted_input_changes() {
         let engine = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
@@ -238,7 +264,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!("mizan-digest-test-{}", now_unix_ms()));
         std::fs::create_dir_all(root.join("src")).unwrap();
         std::fs::create_dir_all(root.join("lean")).unwrap();
-        for name in ["mizan.toml", "Cargo.toml", "Cargo.lock"] {
+        for name in ["mizan.toml", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml"] {
             std::fs::write(root.join(name), "locked-input").unwrap();
         }
         std::fs::write(root.join("src/main.rs"), "fn main() {}").unwrap();

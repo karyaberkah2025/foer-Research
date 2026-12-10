@@ -13,7 +13,7 @@ permissions:
 
 concurrency:
   group: mizan-main-verification
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   formal-verification:
@@ -30,7 +30,7 @@ jobs:
           ref: main
 
       - name: Set up Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@1.100.1
 
       - name: Install Elan
         shell: bash

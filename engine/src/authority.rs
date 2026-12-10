@@ -1,12 +1,13 @@
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use crate::model::VerificationReport;
-use std::{path::PathBuf, process::Command, time::{SystemTime, UNIX_EPOCH}};
+use std::{process::Command, time::{SystemTime, UNIX_EPOCH}};
 
 // The operator must replace this with the PEM public key whose private key is
 // held outside the MIZAN process and repository. Empty means fail closed.
 pub const TRUSTED_PUBLIC_KEY_PEM: &str = "";
 pub const AUTHORITY_KEY_ID: &str = "human-authority-1";
+const OPENSSL_BINARY: &str = "/usr/bin/openssl";
 
 #[derive(Debug, Serialize)]
 pub struct DecisionPayload<'a> {
@@ -65,9 +66,9 @@ fn verify_signature_with_key(payload: &[u8], signature_hex: &str, public_key_pem
         return Err("human authorization is disabled: pin the operator's public key in authority.rs; unsigned/free-text decisions are not accepted".into());
     }
     let signature = hex_decode(signature_hex)?;
-    let nonce = now_unix_ms();
+    let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
     let dir = std::env::temp_dir().join(format!("mizan-signature-{}-{nonce}", std::process::id()));
-    std::fs::create_dir_all(&dir).map_err(|e| format!("cannot create signature verification workspace: {e}"))?;
+    std::fs::create_dir(&dir).map_err(|e| format!("cannot create exclusive signature verification workspace: {e}"))?;
     let key_path = dir.join("trusted-public.pem");
     let payload_path = dir.join("decision.payload");
     let signature_path = dir.join("decision.sig");
@@ -75,7 +76,7 @@ fn verify_signature_with_key(payload: &[u8], signature_hex: &str, public_key_pem
         std::fs::write(&key_path, public_key_pem).map_err(|e| e.to_string())?;
         std::fs::write(&payload_path, payload).map_err(|e| e.to_string())?;
         std::fs::write(&signature_path, signature).map_err(|e| e.to_string())?;
-        let output = Command::new("openssl")
+        let output = Command::new(OPENSSL_BINARY)
             .args(["pkeyutl", "-verify", "-pubin", "-inkey"])
             .arg(&key_path)
             .args(["-rawin", "-in"])
@@ -105,15 +106,15 @@ mod tests {
         let public = dir.join("public.pem");
         let payload_file = dir.join("payload");
         let signature_file = dir.join("signature");
-        let generated = Command::new("openssl").args(["genpkey", "-algorithm", "ED25519", "-out"])
+        let generated = Command::new(OPENSSL_BINARY).args(["genpkey", "-algorithm", "ED25519", "-out"])
             .arg(&private).output().unwrap();
         assert!(generated.status.success(), "{}", String::from_utf8_lossy(&generated.stderr));
-        let exported = Command::new("openssl").arg("pkey").arg("-in").arg(&private)
+        let exported = Command::new(OPENSSL_BINARY).arg("pkey").arg("-in").arg(&private)
             .args(["-pubout", "-out"]).arg(&public).output().unwrap();
         assert!(exported.status.success(), "{}", String::from_utf8_lossy(&exported.stderr));
         let message = b"MIZAN decision test payload";
         std::fs::write(&payload_file, message).unwrap();
-        let signed = Command::new("openssl").args(["pkeyutl", "-sign", "-inkey"])
+        let signed = Command::new(OPENSSL_BINARY).args(["pkeyutl", "-sign", "-inkey"])
             .arg(&private).args(["-rawin", "-in"]).arg(&payload_file)
             .arg("-out").arg(&signature_file).output().unwrap();
         assert!(signed.status.success(), "{}", String::from_utf8_lossy(&signed.stderr));
