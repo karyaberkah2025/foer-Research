@@ -253,4 +253,5 @@ fn print_usage() {
         mizan accept RUN_ID TIMESTAMP_MS SIGNATURE_HEX RATIONALE...\n\
         mizan reject RUN_ID TIMESTAMP_MS SIGNATURE_HEX RATIONALE...\n\
         mizan help");
+    println!("        mizan checkpoint-prefix-verify CHECKPOINT_JSON_FILE");
 }
