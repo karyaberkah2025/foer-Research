@@ -42,6 +42,7 @@ jobs:
         run: |
           lean --version
           lake --version
+        working-directory: engine/lean
 
       - name: Download Mathlib build cache
         run: lake exe cache get
