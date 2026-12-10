@@ -70,3 +70,8 @@ jobs:
 
       - name: Verify persisted formal proof reports
         run: cargo run --locked -- proofs 5
+
+      - name: Generate and validate canonical ledger checkpoint payload
+        run: |
+          cargo run --locked -- checkpoint-payload > .mizan/ci-checkpoint.json
+          python3 -c 'import json,pathlib; p=pathlib.Path(".mizan/ci-checkpoint.json").read_bytes(); d=json.loads(p); assert json.dumps(d,separators=(",",":")).encode()==p; assert d["domain"]=="MIZAN-LEDGER-CHECKPOINT-v1"; assert d["schema_objects"] > 0; assert d["database_sha256"] and len(d["database_sha256"])==64; print("canonical ledger checkpoint payload validated")'

@@ -312,6 +312,9 @@ mod tests {
         let path = db();
         let mut ledger = Ledger::open(&path).unwrap();
         let checkpoint = ledger.checkpoint().unwrap();
+        assert!(checkpoint.schema_objects > 0);
+        let canonical = checkpoint.canonical_bytes().unwrap();
+        assert_eq!(serde_json::from_slice::<LedgerCheckpoint>(&canonical).unwrap(), checkpoint);
         assert!(ledger.matches_checkpoint(&checkpoint).unwrap());
         ledger.record_report(&report(ProofStatus::FormallyProven)).unwrap();
         assert!(!ledger.matches_checkpoint(&checkpoint).unwrap());
