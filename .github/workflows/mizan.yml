@@ -48,6 +48,10 @@ jobs:
         run: lake exe cache get
         working-directory: engine/lean
 
+      - name: Build MIZAN Lean library and finite-sum lemmas
+        run: lake build Mizan
+        working-directory: engine/lean
+
       - name: Verify Rust toolchain
         run: |
           rustc --version

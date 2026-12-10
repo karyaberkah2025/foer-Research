@@ -137,7 +137,7 @@ pub fn prove_sequence_candidate(
     };
     if !build.status.success() {
         report.status = "PROOF_FAILED".into();
-        report.diagnostics.push(format!("Lake build failed (exit {:?}): {}", build.status.code(), String::from_utf8_lossy(&build.stderr)));
+        report.diagnostics.push(format!("Lake build failed (exit {:?}); stdout: {}; stderr: {}", build.status.code(), String::from_utf8_lossy(&build.stdout), String::from_utf8_lossy(&build.stderr)));
         return report;
     }
 
@@ -382,7 +382,7 @@ fn prove_low_degree_candidate(
     };
     if !build.status.success() {
         report.status = "PROOF_FAILED".into();
-        report.diagnostics.push(format!("Lake build failed (exit {:?}): {}", build.status.code(), String::from_utf8_lossy(&build.stderr)));
+        report.diagnostics.push(format!("Lake build failed (exit {:?}); stdout: {}; stderr: {}", build.status.code(), String::from_utf8_lossy(&build.stdout), String::from_utf8_lossy(&build.stderr)));
         return report;
     }
 
