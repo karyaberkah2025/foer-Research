@@ -153,6 +153,8 @@ def main() -> int:
         "scholar": source["scholar"],
         "methodology_module": MODULE_BY_SCHOLAR[source["scholar"]],
         "work": source["work_latin"],
+        "domain": source["domain"],
+        "language": source["language"],
         "source_url": source["source_url"],
         "license": source["license"],
         "source_sha256": source_digest,
