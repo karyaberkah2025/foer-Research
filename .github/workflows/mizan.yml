@@ -24,10 +24,10 @@ jobs:
       run:
         working-directory: engine
     steps:
-      - name: Checkout main
+      - name: Checkout triggering commit on main
         uses: actions/checkout@v4
         with:
-          ref: main
+          ref: ${{ github.sha }}
 
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@1.100.1
