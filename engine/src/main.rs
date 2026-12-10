@@ -227,6 +227,9 @@ fn print_usage() {
         mizan discover-prove-sequence CSV\n\
         mizan candidates [1..100]\n\
         mizan proofs [1..100]\n\
+        mizan checkpoint-payload\n\\
+        mizan checkpoint-sign ENCRYPTED_PRIVATE_KEY_FILE\n\\
+        mizan checkpoint-verify CHECKPOINT_JSON_FILE SIGNATURE_HEX\n\\
         mizan decision-payload RUN_ID accept|reject RATIONALE...\n\
         mizan accept RUN_ID TIMESTAMP_MS SIGNATURE_HEX RATIONALE...\n\
         mizan reject RUN_ID TIMESTAMP_MS SIGNATURE_HEX RATIONALE...\n\

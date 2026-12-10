@@ -3,7 +3,7 @@
 **Nama resmi:** MIZAN CORE — Mathematical & Scientific Knowledge Discovery Engine  
 **Repository:** karyaberkah2025/foer-Research (nama repository tidak boleh diubah tanpa izin pemilik)  
 **Branch kerja tunggal:** main  
-**Tanggal pembaruan:** 10 Desember 2026 — signed checkpoint, perluasan formalizer sequence, dan CI terbaru diperbarui  
+**Tanggal pembaruan:** 10 Desember 2026 — generic Newton formalizer, signed checkpoint, dan CI final diperbarui  
 **Status sumber kebenaran:** Dokumen induk proyek; semua perubahan desain, implementasi, pengujian, batasan, dan pekerjaan tersisa dicatat di sini.
 
 ## 1. Identitas, visi, dan prinsip yang tidak boleh berubah
@@ -145,10 +145,10 @@ Acceptance criteria: satu kandidat hasil discovery yang tidak diberikan sebagai 
 8. dapat dibaca kembali melalui CLI;
 9. dilaporkan dengan batas makna yang tidak melebih-lebihkan apa yang dibuktikan.
 
-**Status: BRIDGE END-TO-END BERFUNGSI UNTUK TIGA KELUARGA TERDAFTAR; BELUM GENERAL-PURPOSE.** Kandidat triangular Newton `[0,1,1]`, sequence konstan derajat 0, dan barisan aritmetika derajat 1 telah melewati discovery → formalization → Lean kernel → axiom audit → ledger → readback pada CI run `48592914849` (26/26 tests).
+**Status: BRIDGE END-TO-END BERFUNGSI UNTUK POLINOMIAL BASIS NEWTON TERDAFTAR (DERAJAT 0–16, KOEFISIEN NAT NONNEGATIF); BELUM GENERAL-PURPOSE.** CI run `48597540389` membuktikan candidate degree 0, degree 1, triangular special case `[0,1,1]`, dan general quadratic Newton coefficients `[2,3,4]` melewati discovery → formalization → Lean kernel → axiom audit → ledger → readback (27/27 tests).
 
 Implementasi nyata:
-- `engine/src/formalization.rs` memformalisasi tiga keluarga terbatas: Newton triangular signature `[0,1,1]`, constant sequence (degree 0), dan arithmetic progression (degree 1). Formalizer menolak kandidat di luar domain terdaftar.
+- `engine/src/formalization.rs` memformalisasi basis Newton dengan koefisien natural nonnegatif untuk degree 0–16. Degree 0/1 memakai identitas finite-sum khusus; degree 2–16 memakai theorem generik `sum_newton_polynomial`. Signature triangular `[0,1,1]` tetap memiliki formalisasi khusus yang sudah diverifikasi.
 - CLI `discover-prove-sequence 0,1,3,6,10,15` menjalankan discovery, validasi kandidat/holdout, menghasilkan file Lean unik, memeriksa Lean 4.19.0, membaca transitive axiom report, dan menolak dependency di luar allowlist.
 - Proof report mengikat conjecture ID, theorem/statement, generated Lean source SHA-256, trusted artifact SHA-256, Lean version, axiom list, observasi yang diperiksa, dan batas klaim.
 - Candidate dan proof report disimpan bersama dalam satu transaksi SQLite; update/delete normal ditolak oleh append-only triggers.
@@ -163,19 +163,19 @@ Bukti eksekusi pada run 48580667674:
 - Trusted artifact SHA-256: `0260adc1b61fb710b545259a38d39ceac7af8a9875ac29775476d175364e5e5c`.
 - CLI readback menghasilkan satu kandidat dan satu proof report dengan status `FORMALLY_PROVEN`.
 
-**Batas klaim:** yang dibuktikan adalah model formal eksplisit dalam keluarga yang didukung beserta kecocokan observasi, bukan bahwa data berhingga menentukan satu-satunya sequence yang sebenarnya atau bahwa hipotesis merupakan penemuan baru. Formalizer belum mendukung semua polinomial derajat 2+, semua koefisien Newton, recurrence umum, atau domain ilmu lain. Kandidat di luar keluarga terdaftar harus ditolak sebagai `FORMALIZATION_UNSUPPORTED`, bukan dipaksakan ke theorem yang tidak cocok.
+**Batas klaim:** yang dibuktikan adalah model finite Newton eksplisit dengan koefisien Nat nonnegatif dan degree paling tinggi 16, beserta kecocokan observasi. Ini bukan bukti bahwa data berhingga menentukan satu-satunya sequence yang sebenarnya atau bahwa hipotesis merupakan penemuan baru. Formalizer belum mendukung koefisien negatif/rational, degree di atas 16, recurrence umum, atau sequence non-polynomial. Kandidat di luar domain harus ditolak sebagai `FORMALIZATION_UNSUPPORTED`, bukan dipaksakan ke theorem yang tidak cocok.
 
 ## 8. Kondisi operasional terverifikasi
 
 ### Repository dan aturan kerja pada hasil audit terakhir
 - Repository: `karyaberkah2025/foer-Research`.
-- Source revision terbaru yang menjalani full CI: `09318d2be4e948e22feaa376224918927652db92`.
+- Source revision terbaru yang menjalani full CI: `d52b5a461cf0bed638579316a17bbb66cbd17b3c`.
 - Branch terdaftar: hanya `main`; tidak ada branch pengujian atau branch kerja lain.
 - Branch protection metadata: `protected = false`; P1-C masih memerlukan tindakan admin repository.
 - Daftar Markdown recursive: hanya `MIZAN_CORE_MASTER_SPEC.md`. `engine/README.md` telah dihapus.
-- Workflow terbaru pada HEAD ini: run `48592914849`, kesimpulan SUCCESS; URL https://github.com/karyaberkah2025/foer-Research/actions/runs/48592914849.
-- Hasil `cargo test --locked`: 26 passed, 0 failed. Tes baru mencakup signing checkpoint dengan Ed25519 private key sementara dan verifikasi signature menggunakan public key pasangannya.
-- Semua langkah workflow terbaru berhasil: toolchain, Mathlib cache, key provisioning smoke test, Lean library build, 26 Rust tests, proof-integrity verifier, ledger verification, tiga keluarga discovery/formalization/proof/axiom audit/persist, candidate retrieval, proof-report retrieval, dan canonical checkpoint payload validation.
+- Workflow terbaru pada HEAD ini: run `48597540389`, kesimpulan SUCCESS; URL https://github.com/karyaberkah2025/foer-Research/actions/runs/48597540389.
+- Hasil `cargo test --locked`: 27 passed, 0 failed. Tes mencakup signing checkpoint Ed25519, generic Newton quadratic formalization, Lean adversarial checks, dan ledger integrity.
+- Semua langkah workflow terbaru berhasil: toolchain, Mathlib cache, key provisioning smoke test, Lean library build, 27 Rust tests, proof-integrity verifier, ledger verification, triangular/constant/linear/general quadratic discovery-formalization-proof-audit-persist, candidate retrieval, proof-report retrieval, dan canonical checkpoint payload validation.
 
 ### Bukti integrasi P2
 - Run integrasi pertama yang sukses: `48580667674`, HEAD kode `609575143ba7672bfb02c1735e4215061aef4545`; URL https://github.com/karyaberkah2025/foer-Research/actions/runs/48580667674.
@@ -207,7 +207,7 @@ Bukti eksekusi pada run 48580667674:
 - [ ] **P1-C — Tindakan pemilik/admin repository:** aktifkan ruleset atau branch protection pada `main`; wajibkan status check MIZAN, cegah force-push dan penghapusan branch, serta batasi bypass. Status terakhir masih `protected = false`.
 - [ ] **P0-C — Tindakan pemilik:** buat pasangan Ed25519 secara lokal dan pasang hanya public PEM ke trust anchor MIZAN. Private key harus tetap di perangkat/secure storage milik pemilik dan tidak boleh dikirim melalui chat atau commit.
 - [ ] **P0-B — Aktivasi operasional checkpoint eksternal:** pemilik perlu menghasilkan key, menyimpan file checkpoint JSON + signature di media/layanan independen, dan menjaga checkpoint terbaru agar tidak dapat di-rollback bersama SQLite. Signed checkpoint code dan uji Ed25519 sudah selesai; WORM/remote monotonic anchor belum diintegrasikan.
-- [ ] **Discovery generalization:** perluas formalizer dari tiga keluarga yang sudah lulus CI ke polinomial Newton derajat 2+ dengan koefisien umum, recurrence, dan struktur sequence lain. Setiap keluarga memerlukan theorem Lean generik/teruji dan rejection path adversarial.
+- [ ] **Discovery generalization tahap berikutnya:** perluas domain dari basis Newton Nat nonnegatif degree 0–16 ke koefisien integer/rational, degree lebih tinggi, recurrence, dan model non-polynomial; setiap keluarga harus punya theorem Lean dan rejection path adversarial.
 - [ ] **Multi-domain discovery:** kembangkan pipeline formalization/proof search yang lebih luas; kemampuan sekarang belum mencakup semua cabang matematika maupun ilmu empiris.
 - [ ] **Knowledge corpus:** bangun ingestion yang benar-benar mengambil teks/sumber primer dan sekunder Al-Khwarizmi, Ibn al-Haytham, Ibn Sina, dan Ibn Khaldun; simpan edisi, penerjemah, halaman, bahasa, checksum, kutipan, serta provenance. Pemetaan empat modul metodologis belum berarti korpus karya mereka sudah masuk.
 - [ ] **Qwen review:** sesi konsultasi Qwen langsung belum dilakukan pada sesi engineering ini karena tidak tersedia konektor/tool Qwen di lingkungan kerja. Jangan menulis seolah-olah Qwen sudah meninjau commit; lakukan review kolaboratif ketika akses Qwen tersedia. Claude tetap jalur eskalasi hanya berdasarkan keputusan pemilik.
@@ -270,4 +270,12 @@ Candidate --> Formalizer --> Lean Kernel --> Axiom Audit
 - CI run terbaru 48592914849 pada commit 09318d2be4e948e22feaa376224918927652db92: SUCCESS, 26/26 tes; tes checkpoint_signer_creates_verifiable_signature_from_owner_private_key lulus; semua langkah workflow, discovery, proof audit, ledger readback, dan checkpoint payload validation lulus.
 - Branch tunggal tetap main; tree Markdown hanya MIZAN_CORE_MASTER_SPEC.md. Branch main masih protected=false; konektor GitHub tidak diberi akses endpoint administrasi branch protection (403). Aktivasi ruleset tetap tugas admin.
 - Trust anchor produksi masih kosong: P0-C belum aktif sebelum pemilik menjalankan keygen lokal dan memberikan public PEM saja. P0-B code signed checkpoint selesai, tetapi checkpoint eksternal harus disimpan di media independen; perlindungan rollback/WORM belum terintegrasi.
-- Perluasan ini tidak membuktikan general mathematical discovery. Formalizer masih terbatas pada tiga keluarga sequence terdaftar; generalisasi polynomial degree 2+ dan ingestion korpus empat tokoh tetap pending.
+- Perluasan ini belum membuktikan general mathematical discovery di luar keluarga polinomial Newton. Formalizer mendukung Nat nonnegatif degree 0–16; koefisien negatif/rational, degree lebih tinggi, recurrence, non-polynomial, dan ingestion korpus empat tokoh tetap pending.
+ 
+### 10 Desember 2026 — General Newton-basis formalizer dan live quadratic proof
+- Menambahkan lemma Lean generik sum_choose_fixed dan sum_newton_polynomial, memakai identitas hockey-stick Nat.sum_Icc_choose, untuk membuktikan jumlah polinomial finite Newton tanpa theorem khusus per derajat.
+- Memperluas formalizer untuk koefisien Newton natural nonnegatif degree 2–16; mengecek finite-difference coefficients, seluruh observasi, holdout, prediksi berikutnya, dan membatasi degree agar biaya proof terkendali.
+- Kandidat live 2,5,12,23,38 menghasilkan koefisien Newton [2,3,4]; Lean membuktikan finite-sum identity generik dan conjunction seluruh observasi, transitive axiom audit lulus, candidate + proof report tersimpan dan terbaca kembali dari ledger.
+- Dua iterasi gagal dicatat: run 48596285423 gagal karena finite-sum observations belum di-expand; run 48596950071 gagal karena Nat.choose 4 2 belum dinormalisasi. Perbaikan Finset.sum_range_succ dan Nat.choose_two_right membuat proof lulus; kegagalan tidak disembunyikan.
+- CI run final 48597540389 pada commit d52b5a461cf0bed638579316a17bbb66cbd17b3c: SUCCESS, 27/27 tests; semua workflow steps lulus, termasuk live general quadratic discovery → formalization → Lean → axiom audit → ledger → readback dan signed checkpoint payload validation.
+- Batas domain yang masih tersisa: koefisien negatif/rational, degree >16, recurrence, sequence non-polynomial, dan multi-domain scientific formalization.
