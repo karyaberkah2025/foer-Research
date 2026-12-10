@@ -82,6 +82,20 @@ theorem sum_newton_polynomial (coeff : Nat → Nat) (degree n : Nat) :
   congr 1
   exact sum_choose_fixed n r
 
+/-- The same Newton-basis finite-sum identity over signed integer coefficients. -/
+theorem sum_newton_polynomial_int (coeff : Nat → Int) (degree n : Nat) :
+    (Finset.range (n + 1)).sum
+      (fun k => (Finset.range (degree + 1)).sum
+        (fun r => coeff r * (Nat.choose k r : Int)))
+      = (Finset.range (degree + 1)).sum
+        (fun r => coeff r * (Nat.choose (n + 1) (r + 1) : Int)) := by
+  rw [Finset.sum_comm]
+  apply Finset.sum_congr rfl
+  intro r hr
+  rw [← Finset.mul_sum]
+  congr 1
+  exact_mod_cast sum_choose_fixed n r
+
 theorem sum_linear_sequence (a d n : Nat) :
     (Finset.range (n + 1)).sum (fun k => a + d * k)
       = (n + 1) * a + d * (n * (n + 1) / 2) := by
