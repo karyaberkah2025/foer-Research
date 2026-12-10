@@ -24,7 +24,10 @@ fn run_cli() -> i32 {
     let command = args.first().map(String::as_str).unwrap_or("verify");
     if ["help", "--help", "-h"].contains(&command) { print_usage(); return 0; }
 
-    let engine_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let engine_dir = match resolve_engine_dir() {
+        Ok(path) => path,
+        Err(error) => { eprintln!("MIZAN project discovery error: {error}"); return 2; }
+    };
     let config = match MizanConfig::load(&engine_dir.join("mizan.toml")) {
         Ok(c) => c, Err(e) => { eprintln!("MIZAN configuration error: {e}"); return 2; }
     };
@@ -95,6 +98,26 @@ fn run_cli() -> i32 {
     }
 }
 
+fn resolve_engine_dir() -> Result<PathBuf, String> {
+    if let Some(home) = env::var_os("MIZAN_HOME") {
+        return find_engine_dir(&PathBuf::from(home));
+    }
+    let cwd = env::current_dir().map_err(|e| format!("cannot read current directory: {e}"))?;
+    if let Ok(path) = find_engine_dir(&cwd) { return Ok(path); }
+    let executable = env::current_exe().map_err(|e| format!("cannot locate MIZAN executable: {e}"))?;
+    let parent = executable.parent().ok_or_else(|| "MIZAN executable has no parent directory".to_string())?;
+    find_engine_dir(parent)
+}
+
+fn find_engine_dir(start: &std::path::Path) -> Result<PathBuf, String> {
+    for candidate in start.ancestors() {
+        if candidate.join("mizan.toml").is_file() && candidate.join("Cargo.toml").is_file() {
+            return candidate.canonicalize().map_err(|e| format!("cannot canonicalize MIZAN project directory: {e}"));
+        }
+    }
+    Err(format!("no MIZAN engine root found from {}; set MIZAN_HOME to the engine directory", start.display()))
+}
+
 fn normalize_decision(value: &str) -> Result<&'static str, String> {
     match value.to_ascii_lowercase().as_str() {
         "accept" | "accepted" => Ok("ACCEPTED"),
@@ -114,6 +137,22 @@ fn make_challenge(ledger: &Ledger, engine_dir: &std::path::Path, run_id: &str, d
     let report_digest = report_sha256(&report)?;
     let bytes = payload_bytes(run_id, decision, rationale, created_at_unix_ms, &report.source_sha256, &report.config_sha256, &report.statement_sha256, &report_digest)?;
     Ok(DecisionChallengeOutput { created_at_unix_ms, payload: String::from_utf8(bytes.clone()).unwrap(), payload_hex: hex_encode(&bytes) })
+}
+
+#[cfg(test)]
+mod path_tests {
+    use super::*;
+
+    #[test]
+    fn discovers_engine_root_from_nested_runtime_directory() {
+        let root = std::env::temp_dir().join(format!("mizan-engine-root-{}", now_unix_ms()));
+        let nested = root.join("target").join("debug");
+        std::fs::create_dir_all(&nested).unwrap();
+        std::fs::write(root.join("mizan.toml"), "[project]").unwrap();
+        std::fs::write(root.join("Cargo.toml"), "[package]").unwrap();
+        assert_eq!(find_engine_dir(&nested).unwrap(), root.canonicalize().unwrap());
+        let _ = std::fs::remove_dir_all(root);
+    }
 }
 
 fn print_usage() {

@@ -7,9 +7,13 @@ A `FORMALLY_PROVEN` report means all of the following held for the recorded run:
 1. The compiled MIZAN trust-root constants matched `mizan.toml` for the module, theorem, expected statement, and allowlisted axioms.
 2. Lean elaborated an `example : EXPECTED_STATEMENT := TARGET_THEOREM`. A theorem with a different type cannot pass by name substitution.
 3. Lean's transitive `#print axioms` report contained exactly one parseable report and every dependency was allowlisted.
-4. The report records an artifact SHA-256 covering `engine/src`, Lean project source and pinned Lean inputs, `mizan.toml`, `Cargo.toml`, and `Cargo.lock`; it separately records config and statement digests.
+4. The report records an artifact SHA-256 covering `engine/src`, Lean project source and pinned Lean inputs, `mizan.toml`, `Cargo.toml`, `Cargo.lock`, and `rust-toolchain.toml`; it separately records config and statement digests.
 
 This is a proof relative to Lean's kernel, imported libraries, pinned toolchain/dependency graph, and the explicitly allowlisted foundational axioms. It is not a claim that the statement models every intended real-world concept.
+
+## Runtime project discovery
+
+The binary locates the engine root by searching the current directory and executable ancestors for `mizan.toml` plus `Cargo.toml`. When launched outside the source tree, set `MIZAN_HOME` to the engine directory. The binary no longer embeds the build machine's absolute `CARGO_MANIFEST_DIR` path.
 
 ## Trust roots and write boundaries
 
