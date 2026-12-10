@@ -52,6 +52,12 @@ A signature is bound to the exact artifact and becomes invalid for a changed wor
 
 The application creates SQLite triggers that reject UPDATE and DELETE operations on verification reports and human decisions. This provides append-only behavior through the normal application/database interface. It is **not tamper-proof against an administrator who can replace the SQLite file, drop triggers, or modify the MIZAN binary/source**. For that threat model, export signed decision records to independent, access-controlled storage. Legacy decisions created before signed authorization are marked `LEGACY_UNSIGNED` after migration and must not be treated as authenticated human approvals.
 
+## GitHub repository governance
+
+The latest repository metadata audit found `main` with branch protection disabled. The Actions workflow therefore provides test evidence but is not yet an enforced merge gate. The repository owner must enable a GitHub ruleset/branch protection for `main`, require the MIZAN verification check, and prevent force-push/bypass. This setting is outside the code repository and was not changed by this implementation.
+
+When rotating the human authority key, archive the prior public key and its key ID outside the repository so historical signatures remain independently verifiable.
+
 ## Current limitations
 
 - Human authorization is fail-closed until an owner-controlled public key is pinned. This is deliberate; no default/demo key is trusted.
