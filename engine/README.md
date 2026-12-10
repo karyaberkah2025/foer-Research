@@ -16,7 +16,7 @@ This is a proof relative to Lean's kernel, imported libraries, pinned toolchain/
 Human-maintained / trust-root inputs:
 
 - `engine/src/**`: verifier, policy constants, authorization implementation.
-- `engine/mizan.toml`: target declaration; target and axiom policy must also match compiled constants in `src/config.rs`.
+- `engine/mizan.toml`: target declaration, project directory, and storage path; all trust-sensitive values must match compiled constants in `src/config.rs`.
 - `engine/lean/Mizan/**`, `lakefile.lean`, `lean-toolchain`, `lake-manifest.json`: formal statement/proof and pinned Lean environment.
 - `engine/Cargo.toml`, `Cargo.lock`, and `rust-toolchain.toml`: Rust dependency/build inputs pinned to Rust 1.100.1. The artifact digest covers all three.
 - `engine/src/authority.rs`: pinned public key and authority key ID.

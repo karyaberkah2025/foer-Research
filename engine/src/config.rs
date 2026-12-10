@@ -1,6 +1,8 @@
 use serde::Deserialize;
 use std::path::{Component, Path, PathBuf};
 
+pub const EXPECTED_PROJECT_DIR: &str = "lean";
+pub const EXPECTED_DATABASE: &str = ".mizan/knowledge.sqlite3";
 pub const EXPECTED_MODULE: &str = "Mizan.Main";
 pub const EXPECTED_THEOREM: &str = "sum_of_naturals";
 pub const EXPECTED_LIBRARY: &str = "Mizan";
@@ -42,8 +44,8 @@ impl MizanConfig {
     }
 
     fn validate(&self) -> Result<(), String> {
-        if self.project.name.trim().is_empty() {
-            return Err("project.name must not be empty".into());
+        if self.project.name != "MIZAN" {
+            return Err("project.name differs from the compiled MIZAN trust root".into());
         }
         validate_relative_path(&self.lean.project_dir, "lean.project_dir")?;
         validate_relative_path(&self.storage.database, "storage.database")?;
@@ -51,7 +53,9 @@ impl MizanConfig {
         validate_lean_name(&self.lean.module, "lean.module")?;
         validate_lean_name(&self.lean.theorem, "lean.theorem")?;
 
-        if self.lean.library != EXPECTED_LIBRARY
+        if self.lean.project_dir != PathBuf::from(EXPECTED_PROJECT_DIR)
+            || self.storage.database != PathBuf::from(EXPECTED_DATABASE)
+            || self.lean.library != EXPECTED_LIBRARY
             || self.lean.module != EXPECTED_MODULE
             || self.lean.theorem != EXPECTED_THEOREM
             || self.lean.expected_statement != EXPECTED_STATEMENT
@@ -125,6 +129,12 @@ database = ".mizan/ledger.sqlite3"
         assert!(config.validate().is_err());
         let mut config = valid_config();
         config.lean.allowed_axioms.push("sorryAx".into());
+        assert!(config.validate().is_err());
+        let mut config = valid_config();
+        config.lean.project_dir = PathBuf::from("untrusted-project");
+        assert!(config.validate().is_err());
+        let mut config = valid_config();
+        config.storage.database = PathBuf::from("../outside.sqlite3");
         assert!(config.validate().is_err());
     }
 
