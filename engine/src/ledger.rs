@@ -405,8 +405,12 @@ mod tests {
     fn checkpoint_prefix_accepts_append_only_growth_and_rejects_rollback_or_mutation() {
         let path = db();
         let mut ledger = Ledger::open(&path).unwrap();
-        let anchor = ledger.checkpoint().unwrap();
         ledger.record_report(&report(ProofStatus::FormallyProven)).unwrap();
+        let anchor = ledger.checkpoint().unwrap();
+        let mut second = report(ProofStatus::FormallyProven);
+        second.run_id = "run-test-2".into();
+        second.created_at_unix_ms = 2;
+        ledger.record_report(&second).unwrap();
         assert!(ledger.matches_checkpoint_prefix(&anchor).unwrap());
         assert!(!ledger.matches_checkpoint(&anchor).unwrap());
 
