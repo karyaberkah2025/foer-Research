@@ -124,10 +124,13 @@ def main() -> int:
             page_source = page_raw.decode("utf-8")
             kind_match = re.search(r"^@kind\s+(\S+)", page_source, re.MULTILINE)
             if kind_match and kind_match.group(1).lower() in {"cover", "blank", "editorial", "provenance"}:
+                omitted_pages.append(page_file.stem)
                 continue
             body = clean_transcription(page_source)
             if body:
                 pieces.append(f"@@PAGE {page_file.stem}\n{body}".encode("utf-8"))
+            else:
+                omitted_pages.append(page_file.stem)
         raw = b"".join(raw_parts)
         text = b"\n".join(pieces).decode("utf-8")
     else:
