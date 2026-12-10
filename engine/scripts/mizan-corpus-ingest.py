@@ -18,6 +18,12 @@ PAGE_MARKER = re.compile(r"^@@PAGE\s+(.+?)\s*$", re.MULTILINE)
 ARABIC = re.compile(r"[\u0600-\u06ff\u0750-\u077f\u08a0-\u08ff]")
 MAX_CHARS = 1400
 OVERLAP = 120
+MODULE_BY_SCHOLAR = {
+    "Muhammad ibn Musa al-Khwarizmi": "TARTEEB",
+    "Ibn Sina (Avicenna)": "ISTIDLAL",
+    "Ibn al-Haytham": "TAHAQQIQ",
+    "Ibn Khaldun": "UMRAN",
+}
 
 
 def sha256(data: bytes) -> str:
@@ -32,6 +38,8 @@ def load_source(source_id: str) -> dict:
     source = matches[0]
     if source.get("license") not in ALLOWED_LICENSES:
         raise ValueError("source license is not on the commercial-use allowlist; ingestion refused")
+    if source.get("scholar") not in MODULE_BY_SCHOLAR:
+        raise ValueError("source scholar has no approved methodology-module mapping")
     return source
 
 
@@ -121,6 +129,7 @@ def main() -> int:
                 "chunk_id": chunk_id,
                 "source_id": args.source_id,
                 "scholar": source["scholar"],
+                "methodology_module": MODULE_BY_SCHOLAR[source["scholar"]],
                 "work": source["work_latin"],
                 "domain": source["domain"],
                 "language": source["language"],
@@ -142,6 +151,7 @@ def main() -> int:
         "manifest_version": 1,
         "source_id": args.source_id,
         "scholar": source["scholar"],
+        "methodology_module": MODULE_BY_SCHOLAR[source["scholar"]],
         "work": source["work_latin"],
         "source_url": source["source_url"],
         "license": source["license"],
