@@ -29,7 +29,7 @@ impl Ledger {
                 run_id TEXT NOT NULL REFERENCES verification_runs(run_id),
                 decision TEXT NOT NULL CHECK(decision IN ('ACCEPTED', 'REJECTED')),
                 actor TEXT NOT NULL, rationale TEXT NOT NULL, created_at_unix_ms INTEGER NOT NULL,
-                source_sha256 TEXT NOT NULL DEFAULT '', statement_sha256 TEXT NOT NULL DEFAULT '',
+                source_sha256 TEXT NOT NULL DEFAULT '', statement_sha256 TEXT NOT NULL DEFAULT '', report_sha256 TEXT NOT NULL DEFAULT '',
                 signature_hex TEXT NOT NULL DEFAULT 'LEGACY_UNSIGNED', UNIQUE(run_id)
              );
              CREATE TRIGGER IF NOT EXISTS immutable_verification_runs_update
@@ -43,6 +43,7 @@ impl Ledger {
         ).map_err(|e| format!("cannot initialize MIZAN ledger: {e}"))?;
         ensure_column(&connection, "human_decisions", "source_sha256", "TEXT NOT NULL DEFAULT ''")?;
         ensure_column(&connection, "human_decisions", "statement_sha256", "TEXT NOT NULL DEFAULT ''")?;
+        ensure_column(&connection, "human_decisions", "report_sha256", "TEXT NOT NULL DEFAULT ''")?;
         ensure_column(&connection, "human_decisions", "signature_hex", "TEXT NOT NULL DEFAULT 'LEGACY_UNSIGNED'")?;
         Ok(Self { connection })
     }
@@ -110,8 +111,12 @@ impl Ledger {
             return Err("decision statement digest differs from the verified run".into());
         }
         let signed_config_sha256 = report.config_sha256.clone();
+        let report_sha256 = authority::report_sha256(&report)?;
+        if decision.report_sha256 != report_sha256 {
+            return Err("decision report digest differs from the stored verification evidence".into());
+        }
         let payload = authority::payload_bytes(&decision.run_id, &decision.decision, &decision.rationale,
-            decision.created_at_unix_ms, &report.source_sha256, &report.config_sha256, &report.statement_sha256)?;
+            decision.created_at_unix_ms, &report.source_sha256, &report.config_sha256, &report.statement_sha256, &report_sha256)?;
         authority::verify_signature(&payload, &decision.signature_hex)?;
         let tx = self.connection.transaction().map_err(|e| format!("cannot begin decision transaction: {e}"))?;
         let json: Option<String> = tx.query_row("SELECT report_json FROM verification_runs WHERE run_id = ?1",
@@ -127,14 +132,15 @@ impl Ledger {
         if current_artifact_sha256 != report.source_sha256 || decision.source_sha256 != report.source_sha256 {
             return Err("current artifact digest differs from the verified run; decision rejected".into());
         }
-        if decision.statement_sha256 != report.statement_sha256 || report.config_sha256 != signed_config_sha256 {
+        if decision.statement_sha256 != report.statement_sha256 || report.config_sha256 != signed_config_sha256
+            || authority::report_sha256(&report)? != decision.report_sha256 {
             return Err("decision provenance differs from the signed verification run".into());
         }
         tx.execute(
-            "INSERT INTO human_decisions (run_id, decision, actor, rationale, created_at_unix_ms, source_sha256, statement_sha256, signature_hex)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            "INSERT INTO human_decisions (run_id, decision, actor, rationale, created_at_unix_ms, source_sha256, statement_sha256, report_sha256, signature_hex)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
             params![decision.run_id, decision.decision, decision.actor, decision.rationale,
-                decision.created_at_unix_ms as i64, decision.source_sha256, decision.statement_sha256, decision.signature_hex]
+                decision.created_at_unix_ms as i64, decision.source_sha256, decision.statement_sha256, decision.report_sha256, decision.signature_hex]
         ).map_err(|e| format!("signed human decision was not recorded: {e}"))?;
         tx.commit().map_err(|e| format!("cannot commit signed human decision: {e}"))?;
         Ok(())
@@ -180,7 +186,8 @@ mod tests {
         assert!(ledger.connection.execute("DELETE FROM verification_runs WHERE run_id='run-test'", []).is_err());
         let decision = HumanDecision { run_id: "run-test".into(), decision: "ACCEPTED".into(),
             actor: authority::AUTHORITY_KEY_ID.into(), rationale: "reviewed".into(), created_at_unix_ms: 2,
-            source_sha256: "artifact".into(), statement_sha256: "statement-hash".into(), signature_hex: "signed".into() };
+            source_sha256: "artifact".into(), statement_sha256: "statement-hash".into(),
+            report_sha256: authority::report_sha256(&report(ProofStatus::FormallyProven)).unwrap(), signature_hex: "signed".into() };
         assert!(ledger.decide_signed(&decision, "tampered-artifact").is_err());
         let error = ledger.decide_signed(&decision, "artifact").unwrap_err();
         assert!(error.contains("disabled") || error.contains("invalid"));
@@ -197,7 +204,8 @@ mod tests {
         ledger.record_report(&report(ProofStatus::ProofFailed("sorryAx".into()))).unwrap();
         let decision = HumanDecision { run_id: "run-test".into(), decision: "ACCEPTED".into(),
             actor: authority::AUTHORITY_KEY_ID.into(), rationale: "try".into(), created_at_unix_ms: 2,
-            source_sha256: "artifact".into(), statement_sha256: "statement-hash".into(), signature_hex: "signed".into() };
+            source_sha256: "artifact".into(), statement_sha256: "statement-hash".into(),
+            report_sha256: authority::report_sha256(&report(ProofStatus::ProofFailed("sorryAx".into()))).unwrap(), signature_hex: "signed".into() };
         assert!(ledger.decide_signed(&decision, "artifact").is_err());
         drop(ledger); let _ = std::fs::remove_file(path);
     }

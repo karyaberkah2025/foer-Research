@@ -5,7 +5,7 @@ mod ledger;
 mod model;
 mod verifier;
 
-use crate::{authority::{AUTHORITY_KEY_ID, hex_encode, now_unix_ms, payload_bytes},
+use crate::{authority::{AUTHORITY_KEY_ID, hex_encode, now_unix_ms, payload_bytes, report_sha256},
     config::MizanConfig, discovery::discover_sequence, ledger::Ledger, model::HumanDecision, verifier::{artifact_digest, verify}};
 use serde::Serialize;
 use std::{env, path::PathBuf, process};
@@ -82,9 +82,10 @@ fn run_cli() -> i32 {
             let report = match ledger.report(&args[1]) { Ok(r) => r, Err(e) => { eprintln!("{e}"); return 1; } };
             let current = match artifact_digest(&engine_dir) { Ok(v) => v, Err(e) => { eprintln!("{e}"); return 1; } };
             if current != report.source_sha256 { eprintln!("current artifact differs from verified run; decision rejected"); return 1; }
+            let report_digest = match report_sha256(&report) { Ok(v) => v, Err(e) => { eprintln!("{e}"); return 1; } };
             let human_decision = HumanDecision { run_id: args[1].clone(), decision: decision.into(),
                 actor: AUTHORITY_KEY_ID.into(), rationale, created_at_unix_ms: timestamp,
-                source_sha256: report.source_sha256, statement_sha256: report.statement_sha256, signature_hex: args[3].clone() };
+                source_sha256: report.source_sha256, statement_sha256: report.statement_sha256, report_sha256: report_digest, signature_hex: args[3].clone() };
             match ledger.decide_signed(&human_decision, &current) {
                 Ok(()) => { println!("{}", serde_json::to_string_pretty(&human_decision).unwrap()); 0 }
                 Err(e) => { eprintln!("signed decision rejected: {e}"); 1 }
@@ -110,7 +111,8 @@ fn make_challenge(ledger: &Ledger, engine_dir: &std::path::Path, run_id: &str, d
     let current = artifact_digest(engine_dir)?;
     if current != report.source_sha256 { return Err("current artifact differs from verified run".into()); }
     let created_at_unix_ms = now_unix_ms();
-    let bytes = payload_bytes(run_id, decision, rationale, created_at_unix_ms, &report.source_sha256, &report.config_sha256, &report.statement_sha256)?;
+    let report_digest = report_sha256(&report)?;
+    let bytes = payload_bytes(run_id, decision, rationale, created_at_unix_ms, &report.source_sha256, &report.config_sha256, &report.statement_sha256, &report_digest)?;
     Ok(DecisionChallengeOutput { created_at_unix_ms, payload: String::from_utf8(bytes.clone()).unwrap(), payload_hex: hex_encode(&bytes) })
 }
 

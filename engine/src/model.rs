@@ -51,5 +51,6 @@ pub struct HumanDecision {
     pub created_at_unix_ms: u64,
     pub source_sha256: String,
     pub statement_sha256: String,
+    pub report_sha256: String,
     pub signature_hex: String,
 }

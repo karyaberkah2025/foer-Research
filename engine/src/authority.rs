@@ -1,4 +1,6 @@
 use serde::Serialize;
+use sha2::{Digest, Sha256};
+use crate::model::VerificationReport;
 use std::{path::PathBuf, process::Command, time::{SystemTime, UNIX_EPOCH}};
 
 // The operator must replace this with the PEM public key whose private key is
@@ -17,6 +19,7 @@ pub struct DecisionPayload<'a> {
     pub source_sha256: &'a str,
     pub config_sha256: &'a str,
     pub statement_sha256: &'a str,
+    pub report_sha256: &'a str,
 }
 
 pub fn now_unix_ms() -> u64 {
@@ -25,14 +28,19 @@ pub fn now_unix_ms() -> u64 {
 
 pub fn payload_bytes<'a>(
     run_id: &'a str, decision: &'a str, rationale: &'a str, created_at_unix_ms: u64,
-    source_sha256: &'a str, config_sha256: &'a str, statement_sha256: &'a str,
+    source_sha256: &'a str, config_sha256: &'a str, statement_sha256: &'a str, report_sha256: &'a str,
 ) -> Result<Vec<u8>, String> {
     let payload = DecisionPayload {
         domain: "MIZAN-HUMAN-DECISION-v1",
         run_id, decision, actor: AUTHORITY_KEY_ID, rationale, created_at_unix_ms,
-        source_sha256, config_sha256, statement_sha256,
+        source_sha256, config_sha256, statement_sha256, report_sha256,
     };
     serde_json::to_vec(&payload).map_err(|e| format!("cannot encode decision payload: {e}"))
+}
+
+pub fn report_sha256(report: &VerificationReport) -> Result<String, String> {
+    let bytes = serde_json::to_vec(report).map_err(|e| format!("cannot encode verification report digest: {e}"))?;
+    Ok(format!("{:x}", Sha256::digest(bytes)))
 }
 
 pub fn hex_encode(bytes: &[u8]) -> String {
