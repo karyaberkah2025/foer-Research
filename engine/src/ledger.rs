@@ -22,7 +22,67 @@ pub struct LedgerCheckpoint {
     pub proof_reports_sha256: String,
     pub human_decisions: u64,
     pub human_decisions_sha256: String,
+    pub knowledge_sources: u64,
+    pub knowledge_sources_sha256: String,
+    pub knowledge_chunks: u64,
+    pub knowledge_chunks_sha256: String,
 }
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct CorpusManifest {
+    pub source_id: String,
+    pub scholar: String,
+    pub methodology_module: String,
+    pub work: String,
+    pub source_url: String,
+    pub license: String,
+    pub source_sha256: String,
+    pub page_count: u64,
+    pub chunk_count: u64,
+    pub evidence_type: String,
+    pub epistemic_status: String,
+    pub human_review_status: String,
+    pub eligible_as_formal_proof: bool,
+    pub ingested_at_utc: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct CorpusChunk {
+    pub chunk_id: String,
+    pub source_id: String,
+    pub scholar: String,
+    pub methodology_module: String,
+    pub work: String,
+    pub domain: Vec<String>,
+    pub language: String,
+    pub page_or_folio: String,
+    pub chunk_index_on_page: u64,
+    pub chunk_text: String,
+    pub source_sha256: String,
+    pub chunk_sha256: String,
+    pub license: String,
+    pub source_url: String,
+    pub evidence_type: String,
+    pub epistemic_status: String,
+    pub human_review_status: String,
+    pub eligible_as_formal_proof: bool,
+    pub ingested_at_utc: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct KnowledgeSearchResult {
+    pub chunk_id: String,
+    pub scholar: String,
+    pub methodology_module: String,
+    pub work: String,
+    pub page_or_folio: String,
+    pub chunk_text: String,
+    pub source_url: String,
+    pub license: String,
+    pub evidence_type: String,
+    pub epistemic_status: String,
+}
+
 impl LedgerCheckpoint {
     pub fn canonical_bytes(&self) -> Result<Vec<u8>, String> {
         serde_json::to_vec(self).map_err(|e| format!("cannot serialize ledger checkpoint: {e}"))
@@ -77,7 +137,36 @@ impl Ledger {
              CREATE TRIGGER IF NOT EXISTS immutable_human_decisions_update
              BEFORE UPDATE ON human_decisions BEGIN SELECT RAISE(ABORT, 'human decisions are append-only'); END;
              CREATE TRIGGER IF NOT EXISTS immutable_human_decisions_delete
-             BEFORE DELETE ON human_decisions BEGIN SELECT RAISE(ABORT, 'human decisions are append-only'); END;"
+             BEFORE DELETE ON human_decisions BEGIN SELECT RAISE(ABORT, 'human decisions are append-only'); END;
+             CREATE TABLE IF NOT EXISTS knowledge_sources (
+                source_id TEXT NOT NULL, source_sha256 TEXT NOT NULL, scholar TEXT NOT NULL,
+                methodology_module TEXT NOT NULL, work TEXT NOT NULL, source_url TEXT NOT NULL,
+                license TEXT NOT NULL, evidence_type TEXT NOT NULL, epistemic_status TEXT NOT NULL,
+                human_review_status TEXT NOT NULL, page_count INTEGER NOT NULL, chunk_count INTEGER NOT NULL,
+                ingested_at_utc TEXT NOT NULL, PRIMARY KEY(source_id, source_sha256)
+             );
+             CREATE INDEX IF NOT EXISTS idx_knowledge_sources_module ON knowledge_sources(methodology_module, scholar);
+             CREATE TABLE IF NOT EXISTS knowledge_chunks (
+                chunk_id TEXT PRIMARY KEY, source_id TEXT NOT NULL, source_sha256 TEXT NOT NULL,
+                scholar TEXT NOT NULL, methodology_module TEXT NOT NULL, work TEXT NOT NULL,
+                domain_json TEXT NOT NULL, language TEXT NOT NULL, page_or_folio TEXT NOT NULL,
+                chunk_index_on_page INTEGER NOT NULL, chunk_text TEXT NOT NULL, chunk_sha256 TEXT NOT NULL,
+                license TEXT NOT NULL, source_url TEXT NOT NULL, evidence_type TEXT NOT NULL,
+                epistemic_status TEXT NOT NULL, human_review_status TEXT NOT NULL,
+                eligible_as_formal_proof INTEGER NOT NULL CHECK(eligible_as_formal_proof = 0),
+                ingested_at_utc TEXT NOT NULL,
+                FOREIGN KEY(source_id, source_sha256) REFERENCES knowledge_sources(source_id, source_sha256)
+             );
+             CREATE INDEX IF NOT EXISTS idx_knowledge_chunks_module ON knowledge_chunks(methodology_module, scholar);
+             CREATE INDEX IF NOT EXISTS idx_knowledge_chunks_source ON knowledge_chunks(source_id, source_sha256);
+             CREATE TRIGGER IF NOT EXISTS immutable_knowledge_sources_update
+             BEFORE UPDATE ON knowledge_sources BEGIN SELECT RAISE(ABORT, 'knowledge sources are append-only'); END;
+             CREATE TRIGGER IF NOT EXISTS immutable_knowledge_sources_delete
+             BEFORE DELETE ON knowledge_sources BEGIN SELECT RAISE(ABORT, 'knowledge sources are append-only'); END;
+             CREATE TRIGGER IF NOT EXISTS immutable_knowledge_chunks_update
+             BEFORE UPDATE ON knowledge_chunks BEGIN SELECT RAISE(ABORT, 'knowledge chunks are append-only'); END;
+             CREATE TRIGGER IF NOT EXISTS immutable_knowledge_chunks_delete
+             BEFORE DELETE ON knowledge_chunks BEGIN SELECT RAISE(ABORT, 'knowledge chunks are append-only'); END;"
         ).map_err(|e| format!("cannot initialize MIZAN ledger: {e}"))?;
         ensure_column(&connection, "human_decisions", "source_sha256", "TEXT NOT NULL DEFAULT ''")?;
         ensure_column(&connection, "human_decisions", "statement_sha256", "TEXT NOT NULL DEFAULT ''")?;
@@ -89,8 +178,8 @@ impl Ledger {
     pub fn checkpoint(&self) -> Result<LedgerCheckpoint, String> {
         let tables = checkpoint_queries();
         let mut root = Sha256::new();
-        let mut counts = [0_u64; 5];
-        let mut digests = [String::new(), String::new(), String::new(), String::new(), String::new()];
+        let mut counts = [0_u64; 7];
+        let mut digests = [String::new(), String::new(), String::new(), String::new(), String::new(), String::new(), String::new()];
         for (index, (name, sql)) in tables.iter().enumerate() {
             let (count, digest) = digest_query(&self.connection, name, sql)?;
             counts[index] = count;
@@ -101,7 +190,7 @@ impl Ledger {
             root.update(digest.as_bytes());
         }
         Ok(LedgerCheckpoint {
-            domain: "MIZAN-LEDGER-CHECKPOINT-v2".into(), schema_version: 2,
+            domain: "MIZAN-LEDGER-CHECKPOINT-v3".into(), schema_version: 3,
             created_at_unix_ms: authority::now_unix_ms(),
             database_sha256: format!("{:x}", root.finalize()),
             schema_objects: counts[0], schema_sha256: digests[0].clone(),
@@ -109,6 +198,8 @@ impl Ledger {
             conjectures: counts[2], conjectures_sha256: digests[2].clone(),
             proof_reports: counts[3], proof_reports_sha256: digests[3].clone(),
             human_decisions: counts[4], human_decisions_sha256: digests[4].clone(),
+            knowledge_sources: counts[5], knowledge_sources_sha256: digests[5].clone(),
+            knowledge_chunks: counts[6], knowledge_chunks_sha256: digests[6].clone(),
         })
     }
 
