@@ -135,6 +135,33 @@ jobs:
           set -e
           test "$status" -eq 2
 
+      - name: Validate provenance-preserving corpus ingestion
+        shell: bash
+        run: |
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          printf '@@PAGE 1r\\nهذا نص تجريبي لاختبار حفظ المصدر والصفحة.\\n@@PAGE 1v\\nنص تجريبي ثان للتحقق من التقسيم.\\n' > "$tmp/sample.txt"
+          python3 scripts/mizan-corpus-ingest.py --source-id khwarizmi-algebra-cc0-2026 --input "$tmp/sample.txt" --output-root "$tmp/out"
+          python3 - "$tmp/out" <<'PY'
+          import json,pathlib,sys
+          root=pathlib.Path(sys.argv[1])
+          manifest=next(root.rglob("manifest.json"))
+          data=json.loads(manifest.read_text(encoding="utf-8"))
+          chunks=[json.loads(line) for line in (manifest.parent/"chunks.jsonl").read_text(encoding="utf-8").splitlines()]
+          assert data["page_count"]==2 and data["chunk_count"]==2
+          assert all(c["eligible_as_formal_proof"] is False and c["human_review_status"]=="PENDING_SCHOLAR_COLLATION" for c in chunks)
+          assert {c["page_or_folio"] for c in chunks}=={"1r","1v"}
+          PY
+          python3 scripts/mizan-corpus-ingest.py --source-id ibn-sina-qdl-or6537-qanun --input "$tmp/sample.txt" --output-root "$tmp/ocr-out" --accept-unverified-ocr
+          python3 - "$tmp/ocr-out" <<'PY'
+          import json,pathlib,sys
+          manifest=next(pathlib.Path(sys.argv[1]).rglob("manifest.json"))
+          data=json.loads(manifest.read_text(encoding="utf-8"))
+          chunk=json.loads((manifest.parent/"chunks.jsonl").read_text(encoding="utf-8").splitlines()[0])
+          assert data["evidence_type"]=="OCR_UNVERIFIED"
+          assert chunk["eligible_as_formal_proof"] is False
+          PY
+
       - name: Run unit and live Lean adversarial tests
         run: cargo test --locked
 
