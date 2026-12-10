@@ -249,4 +249,5 @@ jobs:
             engine/.mizan/artifact/knowledge.sqlite3
             engine/.mizan/corpus/khwarizmi-algebra-cc0-2026/
           if-no-files-found: error
+          include-hidden-files: true
           retention-days: 30
