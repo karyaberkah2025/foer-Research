@@ -434,7 +434,7 @@ theorem {sum_name} :
 
 theorem {observations_name} :
     ({observations}) := by
-  norm_num [{model_name}, {coeff_name}, Finset.sum_range_succ]
+  norm_num [{model_name}, {coeff_name}, Finset.sum_range_succ, Nat.choose_two_right]
 
 theorem {theorem_name} :
     ({sum_statement}) ∧ ({observations}) := by
