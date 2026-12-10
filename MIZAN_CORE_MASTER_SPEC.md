@@ -3,7 +3,7 @@
 **Nama resmi:** MIZAN CORE — Mathematical & Scientific Knowledge Discovery Engine  
 **Repository:** karyaberkah2025/foer-Research (nama repository tidak boleh diubah tanpa izin pemilik)  
 **Branch kerja tunggal:** main  
-**Tanggal pembaruan:** 10 Desember 2026  
+**Tanggal pembaruan:** 10 Desember 2026 — status CI final dan audit repository diperbarui  
 **Status sumber kebenaran:** Dokumen induk proyek; semua perubahan desain, implementasi, pengujian, batasan, dan pekerjaan tersisa dicatat di sini.
 
 ## 1. Identitas, visi, dan prinsip yang tidak boleh berubah
@@ -124,13 +124,13 @@ Kelulusan holdout tidak boleh menaikkan conjecture menjadi FORMALLY_PROVEN. Pemb
 ### P1 — Reliability, reproducibility, dan governance
 
 - **P1-A — Timeout subprocess:** semua proses Lean/Lake yang dijalankan verifier memiliki batas 180 detik dengan TERM dan eskalasi KILL.  
-  **Status: IMPLEMENTASI ADA dan timeout unit test tersedia; verifikasi end-to-end berada di CI.**
+  **Status: SELESAI dan terverifikasi CI.** Semua pemanggilan Lean/Lake melalui timeout wrapper 180 detik dengan terminasi bertahap. Tes timeout subprocess lulus pada run 48581492131.
 - **P1-B — Reproducible toolchain:** Rust 1.100.1, Lean 4.19.0, Mathlib dependency graph/manifest dan Cargo lock dipatok.  
-  **Status: IMPLEMENTASI ADA; verifikasi end-to-end berada di CI.**
+  **Status: SELESAI dan terverifikasi CI.** Rust 1.100.1, Lean 4.19.0, Mathlib manifest/cache, dan Cargo.lock digunakan pada workflow; instalasi toolchain dan seluruh tes lulus pada run 48581492131.
 - **P1-C — Workflow governance:** CI berjalan untuk commit yang memicu workflow dan tidak membatalkan job sebelumnya. Repository harus mewajibkan status check melalui branch protection/ruleset pada main, melarang force-push dan deletion serta membatasi bypass.  
-  **Status: WORKFLOW CODE ADA; BRANCH PROTECTION BELUM AKTIF.** Perubahan pengaturan repository memerlukan hak administrasi GitHub; statusnya harus diverifikasi secara terpisah. Jangan menandai P1 sepenuhnya selesai sampai ruleset/branch protection benar-benar aktif dan check diwajibkan.
+  **Status: WORKFLOW CODE SELESAI; REPOSITORY GOVERNANCE BLOCKED PADA TINDAKAN ADMIN.** Workflow menguji commit pemicu secara tepat, tidak membatalkan job sebelumnya, dan CI terbaru sukses. Namun metadata GitHub menunjukkan `main.protected = false`. Branch protection/ruleset belum aktif. P1 secara keseluruhan belum tuntas sampai admin repository mewajibkan check MIZAN, melarang force-push/deletion, dan membatasi bypass. Konektor yang tersedia tidak menyediakan operasi tulis branch protection.
 - **P1-D — Trust-boundary documentation:** semua trust root, batas ancaman, kredensial, ledger limit, dan prosedur operator dijelaskan di dokumen induk ini.  
-  **Status: DOKUMENTASI DIPINDAHKAN KE DOKUMEN INDUK; README LAMA DIHAPUS.**
+  **Status: SELESAI.** Trust boundary, risiko SQLite, Ed25519, provider credentials, dan batas klaim dibukukan di dokumen induk tunggal ini; `engine/README.md` dihapus.
 
 ### P2 — Discovery-to-proof bridge
 
@@ -145,42 +145,72 @@ Acceptance criteria: satu kandidat hasil discovery yang tidak diberikan sebagai 
 8. dapat dibaca kembali melalui CLI;
 9. dilaporkan dengan batas makna yang tidak melebih-lebihkan apa yang dibuktikan.
 
-**Status sebelum integrasi saat ini: BELUM TERHUBUNG.**  
-**Status setelah commit/CI: menunggu bukti workflow aktual.** Kasus narrow-core pertama menggunakan Newton coefficients [0, 1, 1] untuk sequence triangular 0, 1, 3, 6, 10, 15. Formal theorem membuktikan model Nat.choose n 1 + Nat.choose n 2 sama dengan jumlah 0+...+n untuk setiap n : Nat, serta semua observasi tercatat cocok. Ini tidak membuktikan bahwa data berhingga menentukan sequence yang unik.
+**Status: SELESAI untuk acceptance criteria narrow-core awal; CI end-to-end berhasil pada run 48580667674 dan dikonfirmasi ulang pada run 48581492131.**
 
-Kandidat dengan signature lain harus menghasilkan status FORMALIZATION_UNSUPPORTED, bukan dipaksa masuk ke theorem yang tidak sesuai.
+Implementasi nyata:
+- `engine/src/formalization.rs` memformalisasi kandidat hasil generator yang lolos signature/domain validation Newton [0, 1, 1].
+- CLI `discover-prove-sequence 0,1,3,6,10,15` menjalankan discovery, validasi kandidat/holdout, menghasilkan file Lean unik, memeriksa Lean 4.19.0, membaca transitive axiom report, dan menolak dependency di luar allowlist.
+- Proof report mengikat conjecture ID, theorem/statement, generated Lean source SHA-256, trusted artifact SHA-256, Lean version, axiom list, observasi yang diperiksa, dan batas klaim.
+- Candidate dan proof report disimpan bersama dalam satu transaksi SQLite; update/delete normal ditolak oleh append-only triggers.
+- CLI `candidates 5` dan `proofs 5` berhasil membaca kembali kedua rekaman dari ledger.
 
-## 8. Kondisi operasional yang diketahui
+Bukti eksekusi pada run 48580667674:
+- Candidate ID `seq-18efee27ed846d06`; enam observasi [0, 1, 3, 6, 10, 15], holdout cocok, prediksi berikutnya 21.
+- Generator tetap memberi kandidat status `UNPROVEN_CONJECTURE`; laporan formal terpisah memberi status `FORMALLY_PROVEN`.
+- Lean 4.19.0 menerima theorem bundle yang membuktikan model eksplisit `Nat.choose n 1 + Nat.choose n 2` sama dengan `0 + 1 + ... + n` untuk setiap `n : Nat`, serta memeriksa keenam observasi.
+- Axiom yang ditemukan: `propext`, `Classical.choice`, `Quot.sound`; semuanya berada di allowlist.
+- Generated source SHA-256: `b162a05a11f656ed234dc62152445f783409cd0b1be09984db11b33939c3f26b`.
+- Trusted artifact SHA-256: `0260adc1b61fb710b545259a38d39ceac7af8a9875ac29775476d175364e5e5c`.
+- CLI readback menghasilkan satu kandidat dan satu proof report dengan status `FORMALLY_PROVEN`.
 
-### Terverifikasi pada revisi sebelumnya
-- Branch listing hanya berisi main.
-- HEAD sebelumnya: 236bf9d4119d313b9510731d27b9f581d3a2d356.
-- CI sebelumnya: run 48509305389, hasil sukses, Rust tests 20 passed/0 failed, Lean build dan audit berhasil.
-- Verifier theorem dasar sum_of_naturals berfungsi.
-- Sequence discovery menyimpan kandidat UNPROVEN_CONJECTURE.
-- Discovery dan proof verifier pada revisi tersebut masih merupakan subsistem terpisah.
+**Batas klaim:** yang dibuktikan adalah model polinomial formal yang dihasilkan formalizer beserta kecocokan observasi, bukan bahwa enam data berhingga secara unik menentukan sequence yang sebenarnya atau membuktikan bahwa hipotesis itu penemuan matematis baru. Formalizer ini hanya mendukung signature khusus Newton [0, 1, 1]. Kandidat lain harus memperoleh `FORMALIZATION_UNSUPPORTED` atau status kegagalan/unknown yang tepat; tidak boleh dipaksa ke theorem yang tidak cocok. P2 narrow-core selesai, tetapi generalisasi formalizer ke kelas sequence lain dan domain ilmu lain tetap pekerjaan lanjutan.
 
-### Perubahan implementasi tanggal 10 Desember 2026
-- Menambahkan formalizer sequence kandidat khusus signature Newton [0,1,1].
-- Formalizer menghasilkan Lean source deterministik berdasarkan candidate ID dan observasi numerik tervalidasi.
-- Lean memeriksa identitas model Newton terhadap triangular finite sum dan seluruh observasi yang tercatat.
-- Axiom report dari theorem bundle diperiksa menggunakan parser dan allowlist yang sama dengan verifier utama.
-- Menambahkan tabel sequence_proof_reports, append-only triggers, dan transaksi atomik penyimpanan conjecture + proof report.
-- Menambahkan CLI discover-prove-sequence dan proofs.
-- Workflow CI menjalankan discovery → formalization → Lean → axiom audit → ledger persistence/retrieval.
-- Menghapus engine/README.md; file Markdown lain tidak boleh dibuat.
-- Status akhir P2 harus diperbarui hanya setelah workflow run aktual sukses. Jika workflow gagal, simpan kegagalan, perbaiki, jalankan kembali, dan catat hasil final.
+## 8. Kondisi operasional terverifikasi
+
+### Repository dan aturan kerja pada hasil audit terakhir
+- Repository: `karyaberkah2025/foer-Research`.
+- HEAD `main`: `ff10e702e165d30e227a1fe38f2a029c5b0cca30`.
+- Branch terdaftar: hanya `main`; tidak ada branch pengujian atau branch kerja lain.
+- Branch protection metadata: `protected = false`; P1-C masih memerlukan tindakan admin repository.
+- Daftar Markdown recursive: hanya `MIZAN_CORE_MASTER_SPEC.md`. `engine/README.md` telah dihapus.
+- Workflow terbaru pada HEAD ini: run `48581492131`, kesimpulan SUCCESS; URL https://github.com/karyaberkah2025/foer-Research/actions/runs/48581492131.
+- Hasil `cargo test --locked`: 23 passed, 0 failed. Tidak ada warning unused import pada log final.
+- Semua langkah workflow terbaru berhasil: toolchain, Mathlib cache, live Lean adversarial tests, proof-integrity verifier, ledger verification, discover/formalize/prove/axiom audit/persist, candidate retrieval, proof-report retrieval.
+
+### Bukti integrasi P2
+- Run integrasi pertama yang sukses: `48580667674`, HEAD kode `609575143ba7672bfb02c1735e4215061aef4545`; URL https://github.com/karyaberkah2025/foer-Research/actions/runs/48580667674.
+- Unit/live tests: 23 passed, 0 failed.
+- CLI `discover-prove-sequence 0,1,3,6,10,15` menghasilkan candidate ID `seq-18efee27ed846d06`.
+- Discovery candidate tetap berstatus `UNPROVEN_CONJECTURE`; holdout di index 5 cocok (15), prediksi index 6 adalah 21.
+- Formalizer menghasilkan theorem bundle Lean; Lean 4.19.0 menerima bukti universal model triangular dan konjungsi enam observasi.
+- Axiom audit menemukan `propext`, `Classical.choice`, `Quot.sound`; seluruhnya allowlisted.
+- Proof report `proof-18efee27ed846d06` berstatus `FORMALLY_PROVEN`.
+- Generated-source SHA-256: `b162a05a11f656ed234dc62152445f783409cd0b1be09984db11b33939c3f26b`.
+- Trusted-artifact SHA-256: `0260adc1b61fb710b545259a38d39ceac7af8a9875ac29775476d175364e5e5c`.
+- Candidate dan proof report terbaca kembali dari SQLite melalui CLI, setelah disimpan dalam satu transaksi.
+- Batas matematis: bukti berlaku bagi model polinomial yang diformalkan; bukan bukti bahwa finite observations menentukan sequence tak diketahui secara unik.
+
+### Riwayat kegagalan dan perbaikan P2 (tidak dihapus)
+- Commit `c0f862c79f99907519c949ae829c016cb7fa0cd2`, run `48579505480`: gagal, 21 passed/2 failed. Fixture unsupported tidak lolos discovery; generated Lean proof juga gagal.
+- Commit `1ce0b92fa9fe355dfba9b304fe5dfb701c24a503`, run `48580108781`: gagal, 22 passed/1 failed. Rust string continuation menghapus indentasi tactic Lean sehingga generated source tidak dapat dielaborasi.
+- Commit `609575143ba7672bfb02c1735e4215061aef4545`: template Lean diubah menjadi raw multiline string; run `48580667674` berhasil 23/23 dan seluruh pipeline P2 lulus.
+- Commit `ff10e702e165d30e227a1fe38f2a029c5b0cca30`: import `Instant` dipindahkan ke test module untuk menghapus warning; perubahan spec-only dikeluarkan dari path trigger workflow. Run `48581492131` berhasil 23/23 dan seluruh langkah workflow lulus.
+
+### Implementasi dan pengujian yang dapat diverifikasi
+- Statement binding, fixture pertukaran theorem, parser transitive axiom, deteksi sorry/user axioms/opaque definition, timeout subprocess, provenance digest, Ed25519 signature unit tests, ledger append-only, sequence discovery, dan bridge P2 semuanya ter-cover oleh tes CI yang tercatat.
+- P0-C tetap fail-closed di production sampai pemilik memasang public key tepercaya. Tes signature menggunakan key pair sementara hanya membuktikan mekanisme verifikasi, bukan aktivasi otoritas produksi.
+- P0-B masih memiliki batasan ancaman administrator SQLite; application triggers bukan WORM/remote tamper-proof storage.
+- P2 adalah bridge narrow-core satu signature, bukan bukti bahwa MIZAN sudah menjadi autonomous multi-domain mathematical discovery system.
 
 ## 9. Daftar pekerjaan yang masih pending
 
-- [ ] Aktifkan branch protection/ruleset untuk main: wajibkan check MIZAN, cegah force-push/deletion, batasi bypass. Membutuhkan hak pengaturan repository.
-- [ ] Pemilik membuat dan memasang public Ed25519 key miliknya untuk mengaktifkan P0-C. Private key tetap di luar repository.
-- [ ] Setelah perubahan P2, tunggu hasil CI aktual; perbaiki semua kegagalan sebelum menyatakan P2 selesai.
-- [ ] Lanjutkan formalizer ke kelas sequence lain hanya setelah satu kasus narrow-core tervalidasi dan spesifikasi tambahan disetujui.
-- [ ] Kembangkan pipeline discovery-to-proof untuk domain selain sequence; belum tersedia.
-- [ ] Integrasikan generator discovery yang lebih luas dan proof search yang tidak bergantung pada satu theorem atau pola khusus; belum tersedia.
-- [ ] Evaluasi external signed checkpoint/storage untuk threat model administrator terhadap SQLite.
-- [ ] Bangun ingestion dan provenance korpus sumber primer/teorema historis empat intelektual; pemetaan metodologi di atas bukan bukti bahwa seluruh karya/teorema mereka sudah di-ingest.
+- [ ] **P1-C — Tindakan pemilik/admin repository:** aktifkan ruleset atau branch protection pada `main`; wajibkan status check MIZAN, cegah force-push dan penghapusan branch, serta batasi bypass. Status terakhir masih `protected = false`.
+- [ ] **P0-C — Tindakan pemilik:** buat pasangan Ed25519 secara lokal dan pasang hanya public PEM ke trust anchor MIZAN. Private key harus tetap di perangkat/secure storage milik pemilik dan tidak boleh dikirim melalui chat atau commit.
+- [ ] **P0-B — Penguatan threat model lanjutan:** evaluasi signed external checkpoint/WORM storage untuk melindungi dari administrator yang dapat mengganti SQLite atau menghapus triggers.
+- [ ] **Discovery generalization:** tambah formalizer untuk signature sequence lain melalui definisi dan theorem Lean yang spesifik, dengan counterexample/unsupported path yang benar.
+- [ ] **Multi-domain discovery:** kembangkan pipeline formalization/proof search yang lebih luas; kemampuan sekarang belum mencakup semua cabang matematika maupun ilmu empiris.
+- [ ] **Knowledge corpus:** bangun ingestion dengan provenance untuk karya dan sumber primer/sekunder empat intelektual. Pemetaan TARTEEB/TAHAQQIQ/ISTIDLAL/UMRAN belum berarti semua karya atau teorema mereka sudah di-ingest.
+- [ ] **Qwen review:** sesi konsultasi Qwen langsung belum dilakukan pada sesi engineering ini karena tidak tersedia konektor/tool Qwen di lingkungan kerja. Jangan menulis seolah-olah Qwen sudah meninjau commit; lakukan review kolaboratif ketika akses Qwen tersedia. Claude tetap jalur eskalasi hanya berdasarkan keputusan pemilik.
 
 ## 10. Graph memory / dependensi pekerjaan
 
@@ -199,7 +229,10 @@ MIZAN CORE
 │   ├── P0-A Statement Binding [DONE]
 │   ├── P0-B Provenance [IMPLEMENTED WITH SQLITE LIMIT]
 │   ├── P0-C Ed25519 Human Authority [OWNER KEY PENDING]
-│   ├── P1 Reliability [IMPLEMENTED; CI CHECK PENDING]
+│   ├── P1-A Timeout [DONE + CI VERIFIED]
+│   ├── P1-B Reproducible Toolchain [DONE + CI VERIFIED]
+│   ├── P1-C Workflow [CODE DONE; BRANCH PROTECTION OWNER PENDING]
+│   ├── P1-D Trust Documentation [DONE]
 │   └── Human Authority → Knowledge Acceptance
 └── Knowledge Ledger
     ├── Candidate
@@ -208,19 +241,21 @@ MIZAN CORE
     ├── Axiom Dependencies
     └── Signed Human Decision (separate from proof status)
 
-P2 acceptance edge:
+P2 acceptance edge [NARROW-CORE DONE]:
 Candidate --> Formalizer --> Lean Kernel --> Axiom Audit
     --> Provenance --> Atomic Ledger Commit --> CLI Retrieval
+    Run 48580667674 SUCCESS; 23/23 tests.
 ~~~
 
 ## 11. Riwayat perubahan (append-only project memory)
 
-### 10 Desember 2026 — Konsolidasi spesifikasi dan implementasi P2
-- Menetapkan dokumen ini sebagai satu-satunya Markdown repository.
-- Menghapus README lama setelah batas trust/operasional dipindahkan ke sini.
-- Menambahkan jalur formalization sequence Newton [0,1,1].
-- Menambahkan pemeriksaan Lean atas model universal dan observasi.
-- Menambahkan proof report dengan generated-source SHA-256, trusted-artifact SHA-256, Lean version, axiom list, dan batas klaim.
-- Menambahkan persistensi atomik kandidat + proof report, append-only triggers, dan CLI retrieval.
-- Mengubah workflow CI agar mengeksekusi jalur discovery-to-proof nyata.
-- **Commit dan hasil CI final harus ditambahkan setelah push dan run selesai.**
+### 10 Desember 2026 — Konsolidasi spesifikasi, implementasi P2, dan verifikasi final
+- Menetapkan dokumen ini sebagai satu-satunya Markdown repository; menghapus `engine/README.md`.
+- P2 bridge: `engine/src/formalization.rs`, CLI `discover-prove-sequence`/ `proofs`, proof-report table, append-only triggers, transaksi SQLite atomik, dan CLI readback.
+- Generated Lean source memakai raw multiline string agar indentasi tactic dipertahankan; Lean 4.19.0 membuktikan theorem bundle dan audit transitive axioms lulus.
+- Run `48580667674`: SUCCESS, 23 passed/0 failed; full discovery → formalization → Lean → axiom audit → ledger → retrieval lulus.
+- Run `48581492131` pada HEAD `ff10e702e165d30e227a1fe38f2a029c5b0cca30`: SUCCESS, 23 passed/0 failed; seluruh job langkah juga sukses.
+- Dua run gagal sebelum perbaikan (21/23 dan 22/23) dicatat di bagian 8; penyebabnya diperbaiki, tidak dihapus dari sejarah.
+- Pembersihan warning: `Instant` dipindah ke test module; workflow path filter tidak menjalankan Lean CI untuk perubahan Markdown spec saja.
+- Status P1-A/B/D selesai; P1-C masih menunggu branch protection dari admin. P2 selesai hanya untuk formalizer sequence narrow-core Newton [0,1,1].
+- Status P0-C tetap menunggu public Ed25519 key pemilik; private key tidak diminta atau disimpan.
