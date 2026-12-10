@@ -1,8 +1,27 @@
 use crate::{authority, discovery::SequenceConjecture, formalization::SequenceProofReport, model::{HumanDecision, VerificationReport}};
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, types::ValueRef, Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::path::Path;
 
 pub struct Ledger { connection: Connection }
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct LedgerCheckpoint {
+    pub domain: String,
+    pub schema_version: u32,
+    pub created_at_unix_ms: u64,
+    pub database_sha256: String,
+    pub verification_runs: u64,
+    pub conjectures: u64,
+    pub proof_reports: u64,
+    pub human_decisions: u64,
+}
+impl LedgerCheckpoint {
+    pub fn canonical_bytes(&self) -> Result<Vec<u8>, String> {
+        serde_json::to_vec(self).map_err(|e| format!("cannot serialize ledger checkpoint: {e}"))
+    }
+}
 
 impl Ledger {
     pub fn open(path: &Path) -> Result<Self, String> {
@@ -55,6 +74,44 @@ impl Ledger {
         ensure_column(&connection, "human_decisions", "report_sha256", "TEXT NOT NULL DEFAULT ''")?;
         ensure_column(&connection, "human_decisions", "signature_hex", "TEXT NOT NULL DEFAULT 'LEGACY_UNSIGNED'")?;
         Ok(Self { connection })
+    }
+
+    pub fn checkpoint(&self) -> Result<LedgerCheckpoint, String> {
+        let tables = [
+            ("verification_runs", "SELECT run_id, created_at_unix_ms, project, module_name, theorem_name, status, source_sha256, report_json FROM verification_runs ORDER BY run_id"),
+            ("sequence_conjectures", "SELECT conjecture_id, created_at_unix_ms, status, method, conjecture_json FROM sequence_conjectures ORDER BY conjecture_id"),
+            ("sequence_proof_reports", "SELECT proof_id, conjecture_id, created_at_unix_ms, status, report_json FROM sequence_proof_reports ORDER BY proof_id"),
+            ("human_decisions", "SELECT decision_id, run_id, decision, actor, rationale, created_at_unix_ms, source_sha256, statement_sha256, report_sha256, signature_hex FROM human_decisions ORDER BY decision_id"),
+        ];
+        let mut root = Sha256::new();
+        let mut counts = [0_u64; 4];
+        for (index, (name, sql)) in tables.iter().enumerate() {
+            let (count, digest) = digest_query(&self.connection, name, sql)?;
+            counts[index] = count;
+            root.update(name.as_bytes());
+            root.update([0]);
+            root.update(count.to_be_bytes());
+            root.update(digest.as_bytes());
+        }
+        Ok(LedgerCheckpoint {
+            domain: "MIZAN-LEDGER-CHECKPOINT-v1".into(), schema_version: 1,
+            created_at_unix_ms: authority::now_unix_ms(),
+            database_sha256: format!("{:x}", root.finalize()),
+            verification_runs: counts[0], conjectures: counts[1],
+            proof_reports: counts[2], human_decisions: counts[3],
+        })
+    }
+
+    pub fn matches_checkpoint(&self, checkpoint: &LedgerCheckpoint) -> Result<bool, String> {
+        if checkpoint.domain != "MIZAN-LEDGER-CHECKPOINT-v1" || checkpoint.schema_version != 1 {
+            return Err("unsupported or invalid MIZAN ledger checkpoint domain/version".into());
+        }
+        let current = self.checkpoint()?;
+        Ok(current.database_sha256 == checkpoint.database_sha256
+            && current.verification_runs == checkpoint.verification_runs
+            && current.conjectures == checkpoint.conjectures
+            && current.proof_reports == checkpoint.proof_reports
+            && current.human_decisions == checkpoint.human_decisions)
     }
 
     pub fn record_report(&mut self, report: &VerificationReport) -> Result<(), String> {
@@ -193,6 +250,29 @@ impl Ledger {
     }
 }
 
+fn digest_query(connection: &Connection, table: &str, sql: &str) -> Result<(u64, String), String> {
+    let mut statement = connection.prepare(sql).map_err(|e| format!("cannot prepare {table} checkpoint query: {e}"))?;
+    let columns = statement.column_count();
+    let mut rows = statement.query([]).map_err(|e| format!("cannot query {table} for checkpoint: {e}"))?;
+    let mut hasher = Sha256::new();
+    let mut count = 0_u64;
+    while let Some(row) = rows.next().map_err(|e| format!("cannot read {table} checkpoint row: {e}"))? {
+        hasher.update(count.to_be_bytes());
+        for index in 0..columns {
+            match row.get_ref(index).map_err(|e| format!("cannot read {table} checkpoint value: {e}"))? {
+                ValueRef::Null => hasher.update([0]),
+                ValueRef::Integer(value) => { hasher.update([1]); hasher.update(value.to_be_bytes()); }
+                ValueRef::Real(value) => { hasher.update([2]); hasher.update(value.to_bits().to_be_bytes()); }
+                ValueRef::Text(value) => { hasher.update([3]); hasher.update((value.len() as u64).to_be_bytes()); hasher.update(value); }
+                ValueRef::Blob(value) => { hasher.update([4]); hasher.update((value.len() as u64).to_be_bytes()); hasher.update(value); }
+            }
+        }
+        hasher.update([0xff]);
+        count += 1;
+    }
+    Ok((count, format!("{:x}", hasher.finalize())))
+}
+
 fn ensure_column(connection: &Connection, table: &str, column: &str, definition: &str) -> Result<(), String> {
     let mut statement = connection.prepare(&format!("PRAGMA table_info({table})")).map_err(|e| e.to_string())?;
     let names = statement.query_map([], |row| row.get::<_, String>(1)).map_err(|e| e.to_string())?
@@ -221,6 +301,20 @@ mod tests {
             expected_statement: "statement".into(), status, lean_version: "Lean 4.19.0".into(),
             source_sha256: "artifact".into(), config_sha256: "config".into(), statement_sha256: "statement-hash".into(),
             axiom_dependencies: vec![], diagnostics: vec![], human_action_required: true }
+    }
+
+    #[test]
+    fn signed_checkpoint_digest_detects_database_mutation() {
+        let path = db();
+        let mut ledger = Ledger::open(&path).unwrap();
+        let checkpoint = ledger.checkpoint().unwrap();
+        assert!(ledger.matches_checkpoint(&checkpoint).unwrap());
+        ledger.record_report(&report(ProofStatus::FormallyProven)).unwrap();
+        assert!(!ledger.matches_checkpoint(&checkpoint).unwrap());
+        let updated = ledger.checkpoint().unwrap();
+        assert!(ledger.matches_checkpoint(&updated).unwrap());
+        drop(ledger);
+        let _ = std::fs::remove_file(path);
     }
 
     #[test]

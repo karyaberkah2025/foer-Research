@@ -7,7 +7,7 @@ mod model;
 mod verifier;
 
 use crate::{authority::{AUTHORITY_KEY_ID, hex_encode, now_unix_ms, payload_bytes, report_sha256},
-    config::MizanConfig, discovery::discover_sequence, formalization::{prove_sequence_candidate, SequenceProofReport}, ledger::Ledger, model::HumanDecision, verifier::{artifact_digest, verify}};
+    config::MizanConfig, discovery::discover_sequence, formalization::{prove_sequence_candidate, SequenceProofReport}, ledger::{Ledger, LedgerCheckpoint}, model::HumanDecision, verifier::{artifact_digest, verify}};
 use serde::Serialize;
 use std::{env, path::PathBuf, process};
 
@@ -93,6 +93,30 @@ fn run_cli() -> i32 {
             } else {
                 match ledger.sequence_proofs(limit) { Ok(proofs) => { println!("{}", serde_json::to_string_pretty(&SequenceProofOutput { count: proofs.len(), proofs }).unwrap()); 0 },
                     Err(e) => { eprintln!("sequence proof query failed: {e}"); 2 } }
+            }
+        }
+        "checkpoint-payload" => {
+            if args.len() != 1 { eprintln!("checkpoint-payload accepts no arguments"); return 2; }
+            match ledger.checkpoint().and_then(|checkpoint| checkpoint.canonical_bytes()) {
+                Ok(bytes) => { println!("{}", String::from_utf8(bytes).expect("checkpoint JSON is UTF-8")); 0 }
+                Err(e) => { eprintln!("ledger checkpoint failed: {e}"); 2 }
+            }
+        }
+        "checkpoint-verify" => {
+            if args.len() != 3 { eprintln!("checkpoint-verify syntax: checkpoint-verify <checkpoint-json-file> <signature-hex>"); return 2; }
+            let raw = match std::fs::read(&args[1]) { Ok(v) => v, Err(e) => { eprintln!("cannot read checkpoint payload: {e}"); return 2; } };
+            let checkpoint: LedgerCheckpoint = match serde_json::from_slice(&raw) {
+                Ok(v) => v, Err(e) => { eprintln!("invalid checkpoint payload: {e}"); return 1; }
+            };
+            let canonical = match checkpoint.canonical_bytes() { Ok(v) => v, Err(e) => { eprintln!("{e}"); return 1; } };
+            if canonical != raw { eprintln!("checkpoint payload is not canonical; signature verification refused"); return 1; }
+            if let Err(e) = authority::verify_signature(&canonical, &args[2]) {
+                eprintln!("checkpoint signature rejected: {e}"); return 1;
+            }
+            match ledger.matches_checkpoint(&checkpoint) {
+                Ok(true) => { println!("LEDGER_CHECKPOINT_VALID"); 0 }
+                Ok(false) => { eprintln!("ledger state differs from signed checkpoint; tampering, rollback, or post-checkpoint writes detected"); 1 }
+                Err(e) => { eprintln!("checkpoint comparison failed: {e}"); 1 }
             }
         }
         "decision-payload" => {
