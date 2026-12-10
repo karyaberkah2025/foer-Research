@@ -13,10 +13,15 @@ pub struct LedgerCheckpoint {
     pub created_at_unix_ms: u64,
     pub database_sha256: String,
     pub schema_objects: u64,
+    pub schema_sha256: String,
     pub verification_runs: u64,
+    pub verification_runs_sha256: String,
     pub conjectures: u64,
+    pub conjectures_sha256: String,
     pub proof_reports: u64,
+    pub proof_reports_sha256: String,
     pub human_decisions: u64,
+    pub human_decisions_sha256: String,
 }
 impl LedgerCheckpoint {
     pub fn canonical_bytes(&self) -> Result<Vec<u8>, String> {
@@ -78,44 +83,71 @@ impl Ledger {
     }
 
     pub fn checkpoint(&self) -> Result<LedgerCheckpoint, String> {
-        let tables = [
-            ("schema_objects", "SELECT type, name, tbl_name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND type IN ('table', 'index', 'trigger') ORDER BY type, name"),
-            ("verification_runs", "SELECT run_id, created_at_unix_ms, project, module_name, theorem_name, status, source_sha256, report_json FROM verification_runs ORDER BY run_id"),
-            ("sequence_conjectures", "SELECT conjecture_id, created_at_unix_ms, status, method, conjecture_json FROM sequence_conjectures ORDER BY conjecture_id"),
-            ("sequence_proof_reports", "SELECT proof_id, conjecture_id, created_at_unix_ms, status, report_json FROM sequence_proof_reports ORDER BY proof_id"),
-            ("human_decisions", "SELECT decision_id, run_id, decision, actor, rationale, created_at_unix_ms, source_sha256, statement_sha256, report_sha256, signature_hex FROM human_decisions ORDER BY decision_id"),
-        ];
+        let tables = checkpoint_queries();
         let mut root = Sha256::new();
         let mut counts = [0_u64; 5];
+        let mut digests = [String::new(), String::new(), String::new(), String::new(), String::new()];
         for (index, (name, sql)) in tables.iter().enumerate() {
             let (count, digest) = digest_query(&self.connection, name, sql)?;
             counts[index] = count;
+            digests[index] = digest.clone();
             root.update(name.as_bytes());
             root.update([0]);
             root.update(count.to_be_bytes());
             root.update(digest.as_bytes());
         }
         Ok(LedgerCheckpoint {
-            domain: "MIZAN-LEDGER-CHECKPOINT-v1".into(), schema_version: 1,
+            domain: "MIZAN-LEDGER-CHECKPOINT-v2".into(), schema_version: 2,
             created_at_unix_ms: authority::now_unix_ms(),
             database_sha256: format!("{:x}", root.finalize()),
-            schema_objects: counts[0],
-            verification_runs: counts[1], conjectures: counts[2],
-            proof_reports: counts[3], human_decisions: counts[4],
+            schema_objects: counts[0], schema_sha256: digests[0].clone(),
+            verification_runs: counts[1], verification_runs_sha256: digests[1].clone(),
+            conjectures: counts[2], conjectures_sha256: digests[2].clone(),
+            proof_reports: counts[3], proof_reports_sha256: digests[3].clone(),
+            human_decisions: counts[4], human_decisions_sha256: digests[4].clone(),
         })
     }
 
     pub fn matches_checkpoint(&self, checkpoint: &LedgerCheckpoint) -> Result<bool, String> {
-        if checkpoint.domain != "MIZAN-LEDGER-CHECKPOINT-v1" || checkpoint.schema_version != 1 {
-            return Err("unsupported or invalid MIZAN ledger checkpoint domain/version".into());
-        }
+        validate_checkpoint_v2(checkpoint)?;
         let current = self.checkpoint()?;
         Ok(current.database_sha256 == checkpoint.database_sha256
             && current.schema_objects == checkpoint.schema_objects
+            && current.schema_sha256 == checkpoint.schema_sha256
             && current.verification_runs == checkpoint.verification_runs
+            && current.verification_runs_sha256 == checkpoint.verification_runs_sha256
             && current.conjectures == checkpoint.conjectures
+            && current.conjectures_sha256 == checkpoint.conjectures_sha256
             && current.proof_reports == checkpoint.proof_reports
-            && current.human_decisions == checkpoint.human_decisions)
+            && current.proof_reports_sha256 == checkpoint.proof_reports_sha256
+            && current.human_decisions == checkpoint.human_decisions
+            && current.human_decisions_sha256 == checkpoint.human_decisions_sha256)
+    }
+
+    /// True only when the current ledger is an append-only extension of the signed checkpoint.
+    /// Schema must remain identical; existing rows are hashed in insertion order and must match.
+    pub fn matches_checkpoint_prefix(&self, checkpoint: &LedgerCheckpoint) -> Result<bool, String> {
+        validate_checkpoint_v2(checkpoint)?;
+        let tables = checkpoint_queries();
+        let expected_counts = [checkpoint.schema_objects, checkpoint.verification_runs,
+            checkpoint.conjectures, checkpoint.proof_reports, checkpoint.human_decisions];
+        let expected_digests = [&checkpoint.schema_sha256, &checkpoint.verification_runs_sha256,
+            &checkpoint.conjectures_sha256, &checkpoint.proof_reports_sha256,
+            &checkpoint.human_decisions_sha256];
+        for (index, (name, sql)) in tables.iter().enumerate() {
+            let (count, digest) = if index == 0 {
+                digest_query(&self.connection, name, sql)?
+            } else {
+                digest_query_limit(&self.connection, name, sql, expected_counts[index])?
+            };
+            if count < expected_counts[index] || digest != *expected_digests[index] {
+                return Ok(false);
+            }
+            if index == 0 && count != expected_counts[index] {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     pub fn record_report(&mut self, report: &VerificationReport) -> Result<(), String> {
@@ -254,6 +286,49 @@ impl Ledger {
     }
 }
 
+fn checkpoint_queries() -> [(&'static str, &'static str); 5] {
+    [
+        ("schema_objects", "SELECT type, name, tbl_name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND type IN ('table', 'index', 'trigger') ORDER BY type, name"),
+        ("verification_runs", "SELECT run_id, created_at_unix_ms, project, module_name, theorem_name, status, source_sha256, report_json FROM verification_runs ORDER BY rowid"),
+        ("sequence_conjectures", "SELECT conjecture_id, created_at_unix_ms, status, method, conjecture_json FROM sequence_conjectures ORDER BY rowid"),
+        ("sequence_proof_reports", "SELECT proof_id, conjecture_id, created_at_unix_ms, status, report_json FROM sequence_proof_reports ORDER BY rowid"),
+        ("human_decisions", "SELECT decision_id, run_id, decision, actor, rationale, created_at_unix_ms, source_sha256, statement_sha256, report_sha256, signature_hex FROM human_decisions ORDER BY rowid"),
+    ]
+}
+
+fn validate_checkpoint_v2(checkpoint: &LedgerCheckpoint) -> Result<(), String> {
+    if checkpoint.domain != "MIZAN-LEDGER-CHECKPOINT-v2" || checkpoint.schema_version != 2 {
+        return Err("unsupported or invalid MIZAN ledger checkpoint domain/version".into());
+    }
+    Ok(())
+}
+
+fn digest_query_limit(connection: &Connection, table: &str, sql: &str, limit: u64) -> Result<(u64, String), String> {
+    let limited_sql = format!("{sql} LIMIT ?1");
+    let mut statement = connection.prepare(&limited_sql)
+        .map_err(|e| format!("cannot prepare {table} prefix checkpoint query: {e}"))?;
+    let columns = statement.column_count();
+    let mut rows = statement.query([limit as i64])
+        .map_err(|e| format!("cannot query {table} prefix for checkpoint: {e}"))?;
+    let mut hasher = Sha256::new();
+    let mut count = 0_u64;
+    while let Some(row) = rows.next().map_err(|e| format!("cannot read {table} prefix checkpoint row: {e}"))? {
+        hasher.update(count.to_be_bytes());
+        for index in 0..columns {
+            match row.get_ref(index).map_err(|e| format!("cannot read {table} prefix checkpoint value: {e}"))? {
+                ValueRef::Null => hasher.update([0]),
+                ValueRef::Integer(value) => { hasher.update([1]); hasher.update(value.to_be_bytes()); }
+                ValueRef::Real(value) => { hasher.update([2]); hasher.update(value.to_bits().to_be_bytes()); }
+                ValueRef::Text(value) => { hasher.update([3]); hasher.update((value.len() as u64).to_be_bytes()); hasher.update(value); }
+                ValueRef::Blob(value) => { hasher.update([4]); hasher.update((value.len() as u64).to_be_bytes()); hasher.update(value); }
+            }
+        }
+        hasher.update([0xff]);
+        count += 1;
+    }
+    Ok((count, format!("{:x}", hasher.finalize())))
+}
+
 fn digest_query(connection: &Connection, table: &str, sql: &str) -> Result<(u64, String), String> {
     let mut statement = connection.prepare(sql).map_err(|e| format!("cannot prepare {table} checkpoint query: {e}"))?;
     let columns = statement.column_count();
@@ -322,6 +397,22 @@ mod tests {
         assert!(ledger.matches_checkpoint(&updated).unwrap());
         ledger.connection.execute_batch("DROP TRIGGER immutable_verification_runs_update;").unwrap();
         assert!(!ledger.matches_checkpoint(&updated).unwrap(), "checkpoint must detect schema/trigger removal");
+        drop(ledger);
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn checkpoint_prefix_accepts_append_only_growth_and_rejects_rollback_or_mutation() {
+        let path = db();
+        let mut ledger = Ledger::open(&path).unwrap();
+        let anchor = ledger.checkpoint().unwrap();
+        ledger.record_report(&report(ProofStatus::FormallyProven)).unwrap();
+        assert!(ledger.matches_checkpoint_prefix(&anchor).unwrap());
+        assert!(!ledger.matches_checkpoint(&anchor).unwrap());
+
+        ledger.connection.execute_batch("DROP TRIGGER immutable_verification_runs_update;").unwrap();
+        ledger.connection.execute("UPDATE verification_runs SET status='UNKNOWN' WHERE run_id='run-test'", []).unwrap();
+        assert!(!ledger.matches_checkpoint_prefix(&anchor).unwrap());
         drop(ledger);
         let _ = std::fs::remove_file(path);
     }
