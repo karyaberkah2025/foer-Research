@@ -5,7 +5,7 @@ set -euo pipefail
 umask 077
 
 usage() {
-  echo "Usage: MIZAN_WORM_BUCKET=<bucket> MIZAN_WORM_PUBLIC_KEY=<public.pem> MIZAN_WORM_PRIVATE_KEY=<private.pem> $0 publish|verify" >&2
+  echo "Usage: MIZAN_WORM_BUCKET=<bucket> MIZAN_WORM_PUBLIC_KEY=<public.pem> MIZAN_WORM_PRIVATE_KEY=<private.pem> MIZAN_WORM_RETENTION_DAYS=<days> $0 publish|verify" >&2
   exit 2
 }
 [[ $# -eq 1 ]] || usage
