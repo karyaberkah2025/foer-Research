@@ -16,6 +16,7 @@ AWS_BIN="${MIZAN_AWS_BIN:-aws}"
   exit 2
 }
 command -v "$AWS_BIN" >/dev/null 2>&1 || { echo "AWS CLI not found: $AWS_BIN" >&2; exit 2; }
+command -v python3 >/dev/null 2>&1 || { echo "python3 is required" >&2; exit 2; }
 
 if "$AWS_BIN" s3api head-bucket --bucket "$BUCKET" >/dev/null 2>&1; then
   echo "Refusing to modify an existing bucket. Use a new dedicated bucket name or verify existing Object Lock settings manually." >&2
