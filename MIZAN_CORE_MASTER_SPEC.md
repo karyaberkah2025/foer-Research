@@ -169,7 +169,7 @@ Bukti eksekusi pada run 48580667674:
 
 ### Repository dan aturan kerja pada hasil audit terakhir
 - Repository: `karyaberkah2025/foer-Research`.
-- HEAD `main`: `ff10e702e165d30e227a1fe38f2a029c5b0cca30`.
+- Source revision terakhir yang menjalani full CI: `ff10e702e165d30e227a1fe38f2a029c5b0cca30`. Sesudahnya, commit `4355ede51c6c69dc4544ce9c56f170e5168ac5cf` hanya memperbarui dokumen induk; tidak mengubah source/workflow.
 - Branch terdaftar: hanya `main`; tidak ada branch pengujian atau branch kerja lain.
 - Branch protection metadata: `protected = false`; P1-C masih memerlukan tindakan admin repository.
 - Daftar Markdown recursive: hanya `MIZAN_CORE_MASTER_SPEC.md`. `engine/README.md` telah dihapus.
