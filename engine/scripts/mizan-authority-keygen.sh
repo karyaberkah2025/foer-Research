@@ -19,7 +19,7 @@ fi
 
 mkdir -p "$DEST"
 chmod 700 "$DEST"
-"$OPENSSL" genpkey -algorithm ED25519 -out "$PRIVATE"
+"$OPENSSL" genpkey -algorithm ED25519 -aes-256-cbc -out "$PRIVATE"
 chmod 600 "$PRIVATE"
 "$OPENSSL" pkey -in "$PRIVATE" -pubout -out "$PUBLIC"
 chmod 644 "$PUBLIC"

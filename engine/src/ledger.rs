@@ -12,6 +12,7 @@ pub struct LedgerCheckpoint {
     pub schema_version: u32,
     pub created_at_unix_ms: u64,
     pub database_sha256: String,
+    pub schema_objects: u64,
     pub verification_runs: u64,
     pub conjectures: u64,
     pub proof_reports: u64,
@@ -78,13 +79,14 @@ impl Ledger {
 
     pub fn checkpoint(&self) -> Result<LedgerCheckpoint, String> {
         let tables = [
+            ("schema_objects", "SELECT type, name, tbl_name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND type IN ('table', 'index', 'trigger') ORDER BY type, name"),
             ("verification_runs", "SELECT run_id, created_at_unix_ms, project, module_name, theorem_name, status, source_sha256, report_json FROM verification_runs ORDER BY run_id"),
             ("sequence_conjectures", "SELECT conjecture_id, created_at_unix_ms, status, method, conjecture_json FROM sequence_conjectures ORDER BY conjecture_id"),
             ("sequence_proof_reports", "SELECT proof_id, conjecture_id, created_at_unix_ms, status, report_json FROM sequence_proof_reports ORDER BY proof_id"),
             ("human_decisions", "SELECT decision_id, run_id, decision, actor, rationale, created_at_unix_ms, source_sha256, statement_sha256, report_sha256, signature_hex FROM human_decisions ORDER BY decision_id"),
         ];
         let mut root = Sha256::new();
-        let mut counts = [0_u64; 4];
+        let mut counts = [0_u64; 5];
         for (index, (name, sql)) in tables.iter().enumerate() {
             let (count, digest) = digest_query(&self.connection, name, sql)?;
             counts[index] = count;
@@ -108,6 +110,7 @@ impl Ledger {
         }
         let current = self.checkpoint()?;
         Ok(current.database_sha256 == checkpoint.database_sha256
+            && current.schema_objects == checkpoint.schema_objects
             && current.verification_runs == checkpoint.verification_runs
             && current.conjectures == checkpoint.conjectures
             && current.proof_reports == checkpoint.proof_reports
@@ -313,6 +316,8 @@ mod tests {
         assert!(!ledger.matches_checkpoint(&checkpoint).unwrap());
         let updated = ledger.checkpoint().unwrap();
         assert!(ledger.matches_checkpoint(&updated).unwrap());
+        ledger.connection.execute_batch("DROP TRIGGER immutable_verification_runs_update;").unwrap();
+        assert!(!ledger.matches_checkpoint(&updated).unwrap(), "checkpoint must detect schema/trigger removal");
         drop(ledger);
         let _ = std::fs::remove_file(path);
     }
