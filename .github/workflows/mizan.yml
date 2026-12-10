@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
     paths:
-      - "poc/rust-lean/**"
+      - "engine/**"
       - ".github/workflows/mizan.yml"
   workflow_dispatch:
 
@@ -22,7 +22,7 @@ jobs:
     timeout-minutes: 30
     defaults:
       run:
-        working-directory: poc/rust-lean
+        working-directory: engine
     steps:
       - name: Checkout main
         uses: actions/checkout@v4
@@ -45,6 +45,7 @@ jobs:
 
       - name: Download Mathlib build cache
         run: lake exe cache get
+        working-directory: engine/lean
 
       - name: Verify Rust toolchain
         run: |

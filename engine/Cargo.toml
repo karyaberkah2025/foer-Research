@@ -1,6 +1,6 @@
 [package]
 name = "mizan-engine"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 description = "MIZAN formal reasoning and proof-integrity engine"
 license = "MIT"

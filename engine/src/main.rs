@@ -36,7 +36,7 @@ fn main() {
 }
 
 fn verify() -> VerificationReport {
-    let project_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let project_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("lean");
     let toolchain_path = project_dir.join("lean-toolchain");
     let expected_toolchain = match std::fs::read_to_string(&toolchain_path) {
         Ok(value) => value.trim().to_owned(),
