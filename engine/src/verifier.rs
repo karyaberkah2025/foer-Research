@@ -6,7 +6,7 @@ use sha2::{Digest, Sha256};
 use std::{
     path::{Path, PathBuf},
     process::{Command, Output},
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 pub fn verify(config: &MizanConfig, engine_dir: &Path) -> VerificationReport {
@@ -209,6 +209,7 @@ fn now_unix_ms() -> u64 {
 mod tests {
     use super::*;
     use crate::config::MizanConfig;
+    use std::time::Instant;
 
     #[test]
     fn parses_allowlisted_and_forbidden_dependencies() {
