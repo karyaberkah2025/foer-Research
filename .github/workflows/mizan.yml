@@ -153,6 +153,8 @@ jobs:
           assert all(c["methodology_module"]=="TARTEEB" for c in chunks)
           assert {c["page_or_folio"] for c in chunks}=={"1r","1v"}
           PY
+          manifest="$(find "$tmp/out" -name manifest.json -print -quit)"
+          cargo run --locked -- corpus-import "$manifest" "${manifest%/manifest.json}/chunks.jsonl"
           python3 scripts/mizan-corpus-ingest.py --source-id ibn-sina-qdl-or6537-qanun --input "$tmp/sample.txt" --output-root "$tmp/ocr-out" --accept-unverified-ocr
           python3 - "$tmp/ocr-out" <<'PY'
           import json,pathlib,sys
@@ -163,6 +165,19 @@ jobs:
           assert data["methodology_module"]=="ISTIDLAL"
           assert chunk["methodology_module"]=="ISTIDLAL"
           assert chunk["eligible_as_formal_proof"] is False
+          PY
+          ocr_manifest="$(find "$tmp/ocr-out" -name manifest.json -print -quit)"
+          cargo run --locked -- corpus-import "$ocr_manifest" "${ocr_manifest%/manifest.json}/chunks.jsonl"
+          cargo run --locked -- corpus-search "تجريبي" > "$tmp/search.json"
+          cargo run --locked -- corpus-stats > "$tmp/stats.json"
+          python3 - "$tmp/search.json" "$tmp/stats.json" <<'PY'
+          import json,pathlib,sys
+          search=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+          stats=json.loads(pathlib.Path(sys.argv[2]).read_text(encoding="utf-8"))
+          assert search["count"]==2
+          assert all(row["epistemic_status"]=="INGESTED_UNVERIFIED" for row in search["results"])
+          assert {row["methodology_module"] for row in search["results"]}=={"TARTEEB","ISTIDLAL"}
+          assert stats=={"knowledge_sources":2,"knowledge_chunks":2}
           PY
 
       - name: Run unit and live Lean adversarial tests
