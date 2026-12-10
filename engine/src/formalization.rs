@@ -46,7 +46,9 @@ pub fn prove_sequence_candidate(
     candidate: &SequenceConjecture,
     engine_dir: &Path,
 ) -> SequenceProofReport {
-    if candidate.polynomial_degree <= 1 {
+    if candidate.polynomial_degree <= 1
+        && candidate.newton_coefficients.iter().all(|coefficient| *coefficient >= 0)
+    {
         return prove_low_degree_candidate(config, candidate, engine_dir);
     }
     if candidate.newton_coefficients != [0, 1, 1] {
@@ -93,7 +95,7 @@ pub fn prove_sequence_candidate(
     let theorem_name = format!("mizan_seq_{suffix}_formal_bundle");
     report.theorem_name = theorem_name.clone();
     let observations = candidate.observations.iter().enumerate()
-        .map(|(index, value)| format!("{model_name} {index} = {value}"))
+        .map(|(index, value)| format!("{model_name} {index} = ({value} : Int)"))
         .collect::<Vec<_>>()
         .join(" ∧ ");
     report.statement = format!(
@@ -285,10 +287,10 @@ fn prove_general_newton_candidate(
         conjecture_id: candidate.conjecture_id.clone(),
         created_at_unix_ms: now_unix_ms(),
         status: "FORMALIZATION_UNSUPPORTED".into(),
-        formalization: "NEWTON_FINITE_SUM_GENERAL_NAT_COEFFICIENTS_V1".into(),
+        formalization: "NEWTON_FINITE_SUM_GENERAL_INT_COEFFICIENTS_V2".into(),
         theorem_name: String::new(),
         statement: String::new(),
-        candidate_model: "finite Newton-basis polynomial with nonnegative natural coefficients".into(),
+        candidate_model: "finite Newton-basis polynomial with signed integer coefficients".into(),
         generated_lean_path: String::new(),
         generated_lean_sha256: String::new(),
         artifact_sha256: String::new(),
@@ -296,14 +298,13 @@ fn prove_general_newton_candidate(
         axiom_dependencies: Vec::new(),
         checked_observations: 0,
         diagnostics: Vec::new(),
-        scope_limit: "The Lean theorem proves the finite-sum identity for the explicit Newton-basis polynomial with the recorded natural coefficients, and separately proves every recorded observation. Finite observations do not uniquely determine an arbitrary unknown sequence.".into(),
+        scope_limit: "The Lean theorem proves the finite-sum identity for the explicit Newton-basis polynomial with signed integer coefficients, and separately proves every recorded observation. Coefficients are bounded by i128 at discovery time and degree is capped at 16. Finite observations do not uniquely determine an arbitrary unknown sequence.".into(),
     };
     if !safe_id {
         report.diagnostics.push("candidate identifier is not a generated seq-<hex> identifier".into());
         return report;
     }
-    if degree < 2 || degree > 16 || coefficients.len() != degree + 1
-        || coefficients.iter().any(|value| *value < 0)
+    if degree > 16 || coefficients.len() != degree + 1
         || candidate.status != "UNPROVEN_CONJECTURE"
         || candidate.method != "NEWTON_FORWARD_FINITE_DIFFERENCES_WITH_HOLDOUT"
         || candidate.observations.len() < degree + 3
@@ -317,7 +318,7 @@ fn prove_general_newton_candidate(
         || candidate.finite_difference_table.len() != degree + 1
         || candidate.finite_difference_table.iter().map(|row| row.first().copied()).collect::<Option<Vec<_>>>().as_deref() != Some(coefficients.as_slice())
     {
-        report.diagnostics.push("candidate metadata, coefficient signs, degree cap (16), or finite-difference signature is outside the general Newton formalization domain".into());
+        report.diagnostics.push("candidate metadata, degree cap (16), or finite-difference signature is outside the signed-integer Newton formalization domain".into());
         return report;
     }
     for (index, observed) in candidate.observations.iter().enumerate() {
@@ -355,14 +356,14 @@ fn prove_general_newton_candidate(
         .map(|(index, value)| format!("  | {index} => {value}"))
         .collect::<Vec<_>>().join("\n");
     let coeff_definition = format!(
-        "def {coeff_name} (r : Nat) : Nat :=\n  match r with\n{coefficient_arms}\n  | _ => 0"
+        "def {coeff_name} (r : Nat) : Int :=\n  match r with\n{coefficient_arms}\n  | _ => 0"
     );
     let model_definition = format!(
-        "def {model_name} (n : Nat) : Nat := (Finset.range {}).sum (fun r => {coeff_name} r * Nat.choose n r)",
+        "def {model_name} (n : Nat) : Int := (Finset.range {}).sum (fun r => {coeff_name} r * (Nat.choose n r : Int))",
         coefficients.len()
     );
     let sum_statement = format!(
-        "∀ n : Nat, (Finset.range (n + 1)).sum (fun k => {model_name} k) = (Finset.range {}).sum (fun r => {coeff_name} r * Nat.choose (n + 1) (r + 1))",
+        "∀ n : Nat, (Finset.range (n + 1)).sum (fun k => {model_name} k) = (Finset.range {}).sum (fun r => {coeff_name} r * (Nat.choose (n + 1) (r + 1) : Int))",
         coefficients.len()
     );
     let observations = candidate.observations.iter().enumerate()
@@ -430,7 +431,7 @@ fn prove_general_newton_candidate(
 theorem {sum_name} :
     {sum_statement} := by
   intro n
-  simpa [{model_name}] using sum_newton_polynomial {coeff_name} {degree} n
+  simpa [{model_name}] using sum_newton_polynomial_int {coeff_name} {degree} n
 
 theorem {observations_name} :
     ({observations}) := by
