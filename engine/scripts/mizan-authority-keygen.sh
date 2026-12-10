@@ -19,12 +19,33 @@ fi
 
 mkdir -p "$DEST"
 chmod 700 "$DEST"
-"$OPENSSL" genpkey -algorithm ED25519 -aes-256-cbc -out "$PRIVATE"
+
+if [[ -n "${MIZAN_KEY_PASSPHRASE:-}" ]]; then
+  PASSPHRASE="$MIZAN_KEY_PASSPHRASE"
+else
+  read -r -s -p "Enter a strong passphrase for the MIZAN private key: " PASSPHRASE
+  printf '\n'
+fi
+if [[ "${#PASSPHRASE}" -lt 16 ]]; then
+  echo "Passphrase must contain at least 16 characters." >&2
+  exit 1
+fi
+
+PASS_FILE="$(mktemp "$DEST/.mizan-passphrase.XXXXXX")"
+chmod 600 "$PASS_FILE"
+trap 'rm -f "$PASS_FILE"; unset PASSPHRASE' EXIT
+printf '%s' "$PASSPHRASE" > "$PASS_FILE"
+
+"$OPENSSL" genpkey -algorithm ED25519 -aes-256-cbc -pass file:"$PASS_FILE" -out "$PRIVATE"
 chmod 600 "$PRIVATE"
-"$OPENSSL" pkey -in "$PRIVATE" -pubout -out "$PUBLIC"
+"$OPENSSL" pkey -in "$PRIVATE" -passin file:"$PASS_FILE" -pubout -out "$PUBLIC"
 chmod 644 "$PUBLIC"
 
+rm -f "$PASS_FILE"
+trap - EXIT
+unset PASSPHRASE
+
 echo "MIZAN Ed25519 authority keypair created."
-echo "PRIVATE KEY (keep offline; never upload/share): $PRIVATE"
+echo "PRIVATE KEY (encrypted; keep offline; never upload/share): $PRIVATE"
 echo "PUBLIC KEY (safe to provide to MIZAN owner for pinning): $PUBLIC"
 "$OPENSSL" pkey -pubin -in "$PUBLIC" -outform DER | sha256sum

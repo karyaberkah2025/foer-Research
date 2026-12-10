@@ -58,7 +58,7 @@ jobs:
         run: |
           temp_dir="$(mktemp -d)"
           trap 'rm -rf "$temp_dir"' EXIT
-          printf 'mizan-ci-passphrase\nmizan-ci-passphrase\nmizan-ci-passphrase\n' | MIZAN_KEY_DIR="$temp_dir/authority" bash scripts/mizan-authority-keygen.sh
+          MIZAN_KEY_PASSPHRASE='mizan-ci-passphrase' MIZAN_KEY_DIR="$temp_dir/authority" bash scripts/mizan-authority-keygen.sh
           test "$(stat -c '%a' "$temp_dir/authority")" = "700"
           test "$(stat -c '%a' "$temp_dir/authority/human-authority-ed25519-private.pem")" = "600"
           openssl pkey -in "$temp_dir/authority/human-authority-ed25519-private.pem" -passin pass:mizan-ci-passphrase -pubout -out "$temp_dir/derived-public.pem"
