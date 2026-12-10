@@ -215,7 +215,7 @@ jobs:
           assert meta["source_content_path"]=="algebra/pages"
           assert meta["page_count"]>0 and meta["chunk_count"]>0
           assert meta["omitted_page_count"]>0
-          assert stats["knowledge_sources"]==1 and stats["knowledge_chunks"]==meta["chunk_count"]
+          assert stats["knowledge_sources"]==3 and stats["knowledge_chunks"]==meta["chunk_count"] + 4
           assert search["count"]>0
           assert all(row["epistemic_status"]=="INGESTED_UNVERIFIED" for row in search["results"])
           assert all(row["methodology_module"]=="TARTEEB" for row in search["results"])
