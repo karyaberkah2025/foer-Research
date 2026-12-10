@@ -60,10 +60,25 @@ PY
   python3 -c 'import json,sys; assert json.load(sys.stdin).get("Status")=="Enabled"' <<<"$version"     || die "bucket versioning must be Enabled"
 }
 
-latest_key() {
-  local listing
-  listing="$("$AWS_BIN" s3api list-objects-v2 --bucket "$BUCKET" --prefix "$PREFIX/" --output json)"     || die "cannot list remote checkpoint anchors"
-  python3 -c 'import json,sys; d=json.load(sys.stdin); keys=sorted(x["Key"] for x in d.get("Contents",[]) if x["Key"].endswith(".json")); print(keys[-1] if keys else "")' <<<"$listing"
+latest_anchor() {
+  local listing_file
+  listing_file="$TMP/object-versions.json"
+  "$AWS_BIN" s3api list-object-versions --bucket "$BUCKET" --prefix "$PREFIX/" --output json > "$listing_file" \
+    || die "cannot list remote checkpoint object versions"
+  python3 - "$listing_file" <<'PY'
+import json,pathlib,sys
+d=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+markers=[x for x in d.get("DeleteMarkers",[]) if x.get("Key","").endswith(".json")]
+if markers:
+    raise SystemExit("delete marker found in WORM prefix; remote anchor visibility was tampered with")
+versions=[x for x in d.get("Versions",[]) if x.get("Key","").endswith(".json")]
+if not versions:
+    raise SystemExit(0)
+key=max(x["Key"] for x in versions)
+same=[x for x in versions if x["Key"]==key]
+version=max(same,key=lambda x:(x.get("LastModified",""),x.get("VersionId","")))
+print(key+"\\t"+version["VersionId"])
+PY
 }
 
 decode_and_verify_envelope() {
@@ -93,17 +108,15 @@ PY
 }
 
 load_latest() {
-  local key="$1"
-  [[ -n "$key" ]] || return 1
-  "$AWS_BIN" s3api get-object --bucket "$BUCKET" --key "$key" "$REMOTE" >/dev/null     || die "cannot download latest WORM checkpoint object"
+  local key="$1" version_id="$2" head
+  [[ -n "$key" && -n "$version_id" ]] || die "remote checkpoint key/version is missing"
+  "$AWS_BIN" s3api get-object --bucket "$BUCKET" --key "$key" --version-id "$version_id" "$REMOTE" >/dev/null \
+    || die "cannot download latest WORM checkpoint version"
+  head="$("$AWS_BIN" s3api head-object --bucket "$BUCKET" --key "$key" --version-id "$version_id" --output json)" \
+    || die "cannot inspect latest WORM checkpoint version"
+  python3 -c 'import json,sys; d=json.load(sys.stdin); assert d.get("ObjectLockMode")=="COMPLIANCE" and d.get("ObjectLockRetainUntilDate")' <<<"$head" \
+    || die "latest checkpoint version is not protected by COMPLIANCE retention"
   decode_and_verify_envelope "$REMOTE" "$TMP/remote-payload.json"
-  python3 - "$REMOTE" <<'PY'
-import json,pathlib,sys
-e=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
-c=e["checkpoint"]
-print(c["created_at_unix_ms"],c["database_sha256"],c["schema_objects"],
-      c["verification_runs"],c["conjectures"],c["proof_reports"],c["human_decisions"])
-PY
 }
 
 compare_state() {
@@ -121,9 +134,440 @@ assert_bucket_lock
 cargo run --locked --manifest-path "$ROOT/Cargo.toml" -- checkpoint-payload > "$LOCAL"
 
 if [[ "$ACTION" == "verify" ]]; then
-  key="$(latest_key)"
-  [[ -n "$key" ]] || die "no external WORM checkpoint exists yet"
-  load_latest "$key" >/dev/null
+  anchor="$(latest_anchor)" || die "cannot determine latest external WORM checkpoint"
+  [[ -n "$anchor" ]] || die "no external WORM checkpoint exists yet"
+  IFS=
+  compare_state
+  echo "MIZAN_WORM_ANCHOR_VALID key=$key"
+  exit 0
+fi
+
+# Refuse to append a timestamp that is not strictly newer than the last anchor.
+current_ms="$(python3 - "$LOCAL" <<'PY'
+import json,pathlib,sys
+print(json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))["created_at_unix_ms"])
+PY
+)"
+previous_anchor="$(latest_anchor)" || die "cannot determine latest external WORM checkpoint"
+if [[ -n "$previous_anchor" ]]; then
+  IFS=
+  previous_ms="${previous_ms%%-*}"
+  [[ "$previous_ms" =~ ^[0-9]{20}$ ]] || die "latest remote key has an invalid monotonic timestamp"
+  (( current_ms > 10#$previous_ms )) || die "local checkpoint timestamp is not newer than the latest remote anchor"
+  load_latest "$previous_key" "$previous_version_id"
+  # Do not permit a new checkpoint to be signed from a rolled-back local ledger.
+  cargo run --locked --manifest-path "$ROOT/Cargo.toml" -- checkpoint-prefix-verify "$TMP/remote-payload.json" >/dev/null \
+    || die "local ledger is not an append-only extension of the latest WORM anchor"
+  remote_digest="$(python3 - "$TMP/remote-payload.json" <<'PY'
+import json,pathlib,sys
+print(json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))["database_sha256"])
+PY
+)"
+  local_digest="$(python3 - "$LOCAL" <<'PY'
+import json,pathlib,sys
+print(json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))["database_sha256"])
+PY
+)"
+  [[ "$remote_digest" != "$local_digest" ]] || die "ledger is unchanged since the latest WORM anchor; duplicate publish refused"
+fi
+
+signature="$(cargo run --locked --manifest-path "$ROOT/Cargo.toml" -- checkpoint-sign "$LOCAL" "$PRIVATE_KEY")"   || die "checkpoint signing failed"
+python3 - "$LOCAL" "$signature" "$ENVELOPE" <<'PY'
+import json,pathlib,sys
+checkpoint=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+json.dumps(checkpoint,separators=(",",":"),ensure_ascii=False).encode()
+pathlib.Path(sys.argv[3]).write_text(json.dumps({
+  "format":"MIZAN-S3-WORM-CHECKPOINT-v1",
+  "checkpoint":checkpoint,
+  "signature_hex":sys.argv[2]
+},separators=(",",":"),ensure_ascii=False),encoding="utf-8")
+PY
+decode_and_verify_envelope "$ENVELOPE" "$TMP/verify-payload.json"
+
+# Re-read the live ledger after signing to detect writes during export/signing.
+cargo run --locked --manifest-path "$ROOT/Cargo.toml" -- checkpoint-payload > "$TMP/recheck.json"
+python3 - "$LOCAL" "$TMP/recheck.json" <<'PY'
+import json,pathlib,sys
+a=json.loads(pathlib.Path(sys.argv[1]).read_text()); b=json.loads(pathlib.Path(sys.argv[2]).read_text())
+fields=("database_sha256","schema_objects","verification_runs","conjectures","proof_reports","human_decisions")
+if any(a[k]!=b[k] for k in fields):
+    raise SystemExit("ledger changed during checkpoint signing; refusing publication")
+PY
+
+digest="$(python3 - "$LOCAL" <<'PY'
+import json,pathlib,sys
+print(json.loads(pathlib.Path(sys.argv[1]).read_text())["database_sha256"])
+PY
+)"
+key="$PREFIX/$(printf '%020d' "$current_ms")-$digest.json"
+retain_until="$(date -u -d "+$RETENTION_DAYS days" '+%Y-%m-%dT%H:%M:%SZ')"
+put="$("$AWS_BIN" s3api put-object --bucket "$BUCKET" --key "$key" --body "$ENVELOPE"   --content-type application/json --object-lock-mode COMPLIANCE   --object-lock-retain-until-date "$retain_until" --if-none-match '*' --output json)"   || die "S3 rejected the immutable checkpoint write"
+version_id="$(python3 -c 'import json,sys; print(json.load(sys.stdin).get("VersionId",""))' <<<"$put")"
+[[ -n "$version_id" && "$version_id" != "None" ]] || die "S3 did not return an immutable object version ID"
+head="$("$AWS_BIN" s3api head-object --bucket "$BUCKET" --key "$key" --version-id "$version_id" --output json)"   || die "cannot verify stored WORM object"
+python3 -c 'import json,sys; d=json.load(sys.stdin); assert d.get("ObjectLockMode")=="COMPLIANCE" and d.get("ObjectLockRetainUntilDate")' <<<"$head"   || die "stored object does not report COMPLIANCE retention"
+actual_latest="$(latest_anchor)" || die "cannot determine latest external WORM checkpoint after publication"
+[[ "$actual_latest" == "$key"
+compare_state
+echo "MIZAN_WORM_ANCHOR_PUBLISHED key=$key version_id=$version_id retain_until=$retain_until"
+\\t' read -r key version_id <<<"$anchor"
+  load_latest "$key" "$version_id"
+  compare_state
+  echo "MIZAN_WORM_ANCHOR_VALID key=$key"
+  exit 0
+fi
+
+# Refuse to append a timestamp that is not strictly newer than the last anchor.
+current_ms="$(python3 - "$LOCAL" <<'PY'
+import json,pathlib,sys
+print(json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))["created_at_unix_ms"])
+PY
+)"
+previous_key="$(latest_key)"
+if [[ -n "$previous_key" ]]; then
+  previous_ms="${previous_key##*/}"
+  previous_ms="${previous_ms%%-*}"
+  [[ "$previous_ms" =~ ^[0-9]{20}$ ]] || die "latest remote key has an invalid monotonic timestamp"
+  (( current_ms > 10#$previous_ms )) || die "local checkpoint timestamp is not newer than the latest remote anchor"
+  load_latest "$previous_key" >/dev/null
+  # Do not permit a new checkpoint to be signed from a rolled-back local ledger.
+  cargo run --locked --manifest-path "$ROOT/Cargo.toml" -- checkpoint-prefix-verify "$TMP/remote-payload.json" >/dev/null \
+    || die "local ledger is not an append-only extension of the latest WORM anchor"
+  remote_digest="$(python3 - "$TMP/remote-payload.json" <<'PY'
+import json,pathlib,sys
+print(json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))["database_sha256"])
+PY
+)"
+  local_digest="$(python3 - "$LOCAL" <<'PY'
+import json,pathlib,sys
+print(json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))["database_sha256"])
+PY
+)"
+  [[ "$remote_digest" != "$local_digest" ]] || die "ledger is unchanged since the latest WORM anchor; duplicate publish refused"
+fi
+
+signature="$(cargo run --locked --manifest-path "$ROOT/Cargo.toml" -- checkpoint-sign "$LOCAL" "$PRIVATE_KEY")"   || die "checkpoint signing failed"
+python3 - "$LOCAL" "$signature" "$ENVELOPE" <<'PY'
+import json,pathlib,sys
+checkpoint=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+json.dumps(checkpoint,separators=(",",":"),ensure_ascii=False).encode()
+pathlib.Path(sys.argv[3]).write_text(json.dumps({
+  "format":"MIZAN-S3-WORM-CHECKPOINT-v1",
+  "checkpoint":checkpoint,
+  "signature_hex":sys.argv[2]
+},separators=(",",":"),ensure_ascii=False),encoding="utf-8")
+PY
+decode_and_verify_envelope "$ENVELOPE" "$TMP/verify-payload.json"
+
+# Re-read the live ledger after signing to detect writes during export/signing.
+cargo run --locked --manifest-path "$ROOT/Cargo.toml" -- checkpoint-payload > "$TMP/recheck.json"
+python3 - "$LOCAL" "$TMP/recheck.json" <<'PY'
+import json,pathlib,sys
+a=json.loads(pathlib.Path(sys.argv[1]).read_text()); b=json.loads(pathlib.Path(sys.argv[2]).read_text())
+fields=("database_sha256","schema_objects","verification_runs","conjectures","proof_reports","human_decisions")
+if any(a[k]!=b[k] for k in fields):
+    raise SystemExit("ledger changed during checkpoint signing; refusing publication")
+PY
+
+digest="$(python3 - "$LOCAL" <<'PY'
+import json,pathlib,sys
+print(json.loads(pathlib.Path(sys.argv[1]).read_text())["database_sha256"])
+PY
+)"
+key="$PREFIX/$(printf '%020d' "$current_ms")-$digest.json"
+retain_until="$(date -u -d "+$RETENTION_DAYS days" '+%Y-%m-%dT%H:%M:%SZ')"
+put="$("$AWS_BIN" s3api put-object --bucket "$BUCKET" --key "$key" --body "$ENVELOPE"   --content-type application/json --object-lock-mode COMPLIANCE   --object-lock-retain-until-date "$retain_until" --if-none-match '*' --output json)"   || die "S3 rejected the immutable checkpoint write"
+version_id="$(python3 -c 'import json,sys; print(json.load(sys.stdin).get("VersionId",""))' <<<"$put")"
+[[ -n "$version_id" && "$version_id" != "None" ]] || die "S3 did not return an immutable object version ID"
+head="$("$AWS_BIN" s3api head-object --bucket "$BUCKET" --key "$key" --version-id "$version_id" --output json)"   || die "cannot verify stored WORM object"
+python3 -c 'import json,sys; d=json.load(sys.stdin); assert d.get("ObjectLockMode")=="COMPLIANCE" and d.get("ObjectLockRetainUntilDate")' <<<"$head"   || die "stored object does not report COMPLIANCE retention"
+actual_latest="$(latest_key)"
+[[ "$actual_latest" == "$key" ]] || die "another checkpoint became the latest anchor during publication; inspect remote state and retry"
+load_latest "$actual_latest" >/dev/null
+compare_state
+echo "MIZAN_WORM_ANCHOR_PUBLISHED key=$key version_id=$version_id retain_until=$retain_until"
+\\t' read -r previous_key previous_version_id <<<"$previous_anchor"
+  previous_ms="${previous_key##*/}"
+  previous_ms="${previous_ms%%-*}"
+  [[ "$previous_ms" =~ ^[0-9]{20}$ ]] || die "latest remote key has an invalid monotonic timestamp"
+  (( current_ms > 10#$previous_ms )) || die "local checkpoint timestamp is not newer than the latest remote anchor"
+  load_latest "$previous_key" >/dev/null
+  # Do not permit a new checkpoint to be signed from a rolled-back local ledger.
+  cargo run --locked --manifest-path "$ROOT/Cargo.toml" -- checkpoint-prefix-verify "$TMP/remote-payload.json" >/dev/null \
+    || die "local ledger is not an append-only extension of the latest WORM anchor"
+  remote_digest="$(python3 - "$TMP/remote-payload.json" <<'PY'
+import json,pathlib,sys
+print(json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))["database_sha256"])
+PY
+)"
+  local_digest="$(python3 - "$LOCAL" <<'PY'
+import json,pathlib,sys
+print(json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))["database_sha256"])
+PY
+)"
+  [[ "$remote_digest" != "$local_digest" ]] || die "ledger is unchanged since the latest WORM anchor; duplicate publish refused"
+fi
+
+signature="$(cargo run --locked --manifest-path "$ROOT/Cargo.toml" -- checkpoint-sign "$LOCAL" "$PRIVATE_KEY")"   || die "checkpoint signing failed"
+python3 - "$LOCAL" "$signature" "$ENVELOPE" <<'PY'
+import json,pathlib,sys
+checkpoint=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+json.dumps(checkpoint,separators=(",",":"),ensure_ascii=False).encode()
+pathlib.Path(sys.argv[3]).write_text(json.dumps({
+  "format":"MIZAN-S3-WORM-CHECKPOINT-v1",
+  "checkpoint":checkpoint,
+  "signature_hex":sys.argv[2]
+},separators=(",",":"),ensure_ascii=False),encoding="utf-8")
+PY
+decode_and_verify_envelope "$ENVELOPE" "$TMP/verify-payload.json"
+
+# Re-read the live ledger after signing to detect writes during export/signing.
+cargo run --locked --manifest-path "$ROOT/Cargo.toml" -- checkpoint-payload > "$TMP/recheck.json"
+python3 - "$LOCAL" "$TMP/recheck.json" <<'PY'
+import json,pathlib,sys
+a=json.loads(pathlib.Path(sys.argv[1]).read_text()); b=json.loads(pathlib.Path(sys.argv[2]).read_text())
+fields=("database_sha256","schema_objects","verification_runs","conjectures","proof_reports","human_decisions")
+if any(a[k]!=b[k] for k in fields):
+    raise SystemExit("ledger changed during checkpoint signing; refusing publication")
+PY
+
+digest="$(python3 - "$LOCAL" <<'PY'
+import json,pathlib,sys
+print(json.loads(pathlib.Path(sys.argv[1]).read_text())["database_sha256"])
+PY
+)"
+key="$PREFIX/$(printf '%020d' "$current_ms")-$digest.json"
+retain_until="$(date -u -d "+$RETENTION_DAYS days" '+%Y-%m-%dT%H:%M:%SZ')"
+put="$("$AWS_BIN" s3api put-object --bucket "$BUCKET" --key "$key" --body "$ENVELOPE"   --content-type application/json --object-lock-mode COMPLIANCE   --object-lock-retain-until-date "$retain_until" --if-none-match '*' --output json)"   || die "S3 rejected the immutable checkpoint write"
+version_id="$(python3 -c 'import json,sys; print(json.load(sys.stdin).get("VersionId",""))' <<<"$put")"
+[[ -n "$version_id" && "$version_id" != "None" ]] || die "S3 did not return an immutable object version ID"
+head="$("$AWS_BIN" s3api head-object --bucket "$BUCKET" --key "$key" --version-id "$version_id" --output json)"   || die "cannot verify stored WORM object"
+python3 -c 'import json,sys; d=json.load(sys.stdin); assert d.get("ObjectLockMode")=="COMPLIANCE" and d.get("ObjectLockRetainUntilDate")' <<<"$head"   || die "stored object does not report COMPLIANCE retention"
+actual_latest="$(latest_key)"
+[[ "$actual_latest" == "$key" ]] || die "another checkpoint became the latest anchor during publication; inspect remote state and retry"
+load_latest "$actual_latest" >/dev/null
+compare_state
+echo "MIZAN_WORM_ANCHOR_PUBLISHED key=$key version_id=$version_id retain_until=$retain_until"
+\\t' read -r key version_id <<<"$anchor"
+  load_latest "$key" "$version_id"
+  compare_state
+  echo "MIZAN_WORM_ANCHOR_VALID key=$key"
+  exit 0
+fi
+
+# Refuse to append a timestamp that is not strictly newer than the last anchor.
+current_ms="$(python3 - "$LOCAL" <<'PY'
+import json,pathlib,sys
+print(json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))["created_at_unix_ms"])
+PY
+)"
+previous_key="$(latest_key)"
+if [[ -n "$previous_key" ]]; then
+  previous_ms="${previous_key##*/}"
+  previous_ms="${previous_ms%%-*}"
+  [[ "$previous_ms" =~ ^[0-9]{20}$ ]] || die "latest remote key has an invalid monotonic timestamp"
+  (( current_ms > 10#$previous_ms )) || die "local checkpoint timestamp is not newer than the latest remote anchor"
+  load_latest "$previous_key" >/dev/null
+  # Do not permit a new checkpoint to be signed from a rolled-back local ledger.
+  cargo run --locked --manifest-path "$ROOT/Cargo.toml" -- checkpoint-prefix-verify "$TMP/remote-payload.json" >/dev/null \
+    || die "local ledger is not an append-only extension of the latest WORM anchor"
+  remote_digest="$(python3 - "$TMP/remote-payload.json" <<'PY'
+import json,pathlib,sys
+print(json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))["database_sha256"])
+PY
+)"
+  local_digest="$(python3 - "$LOCAL" <<'PY'
+import json,pathlib,sys
+print(json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))["database_sha256"])
+PY
+)"
+  [[ "$remote_digest" != "$local_digest" ]] || die "ledger is unchanged since the latest WORM anchor; duplicate publish refused"
+fi
+
+signature="$(cargo run --locked --manifest-path "$ROOT/Cargo.toml" -- checkpoint-sign "$LOCAL" "$PRIVATE_KEY")"   || die "checkpoint signing failed"
+python3 - "$LOCAL" "$signature" "$ENVELOPE" <<'PY'
+import json,pathlib,sys
+checkpoint=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+json.dumps(checkpoint,separators=(",",":"),ensure_ascii=False).encode()
+pathlib.Path(sys.argv[3]).write_text(json.dumps({
+  "format":"MIZAN-S3-WORM-CHECKPOINT-v1",
+  "checkpoint":checkpoint,
+  "signature_hex":sys.argv[2]
+},separators=(",",":"),ensure_ascii=False),encoding="utf-8")
+PY
+decode_and_verify_envelope "$ENVELOPE" "$TMP/verify-payload.json"
+
+# Re-read the live ledger after signing to detect writes during export/signing.
+cargo run --locked --manifest-path "$ROOT/Cargo.toml" -- checkpoint-payload > "$TMP/recheck.json"
+python3 - "$LOCAL" "$TMP/recheck.json" <<'PY'
+import json,pathlib,sys
+a=json.loads(pathlib.Path(sys.argv[1]).read_text()); b=json.loads(pathlib.Path(sys.argv[2]).read_text())
+fields=("database_sha256","schema_objects","verification_runs","conjectures","proof_reports","human_decisions")
+if any(a[k]!=b[k] for k in fields):
+    raise SystemExit("ledger changed during checkpoint signing; refusing publication")
+PY
+
+digest="$(python3 - "$LOCAL" <<'PY'
+import json,pathlib,sys
+print(json.loads(pathlib.Path(sys.argv[1]).read_text())["database_sha256"])
+PY
+)"
+key="$PREFIX/$(printf '%020d' "$current_ms")-$digest.json"
+retain_until="$(date -u -d "+$RETENTION_DAYS days" '+%Y-%m-%dT%H:%M:%SZ')"
+put="$("$AWS_BIN" s3api put-object --bucket "$BUCKET" --key "$key" --body "$ENVELOPE"   --content-type application/json --object-lock-mode COMPLIANCE   --object-lock-retain-until-date "$retain_until" --if-none-match '*' --output json)"   || die "S3 rejected the immutable checkpoint write"
+version_id="$(python3 -c 'import json,sys; print(json.load(sys.stdin).get("VersionId",""))' <<<"$put")"
+[[ -n "$version_id" && "$version_id" != "None" ]] || die "S3 did not return an immutable object version ID"
+head="$("$AWS_BIN" s3api head-object --bucket "$BUCKET" --key "$key" --version-id "$version_id" --output json)"   || die "cannot verify stored WORM object"
+python3 -c 'import json,sys; d=json.load(sys.stdin); assert d.get("ObjectLockMode")=="COMPLIANCE" and d.get("ObjectLockRetainUntilDate")' <<<"$head"   || die "stored object does not report COMPLIANCE retention"
+actual_latest="$(latest_key)"
+[[ "$actual_latest" == "$key" ]] || die "another checkpoint became the latest anchor during publication; inspect remote state and retry"
+load_latest "$actual_latest" >/dev/null
+compare_state
+echo "MIZAN_WORM_ANCHOR_PUBLISHED key=$key version_id=$version_id retain_until=$retain_until"
+\\t'"$version_id" ]] || die "another checkpoint became the latest anchor during publication; inspect remote state and retry"
+load_latest "$key" "$version_id"
+compare_state
+echo "MIZAN_WORM_ANCHOR_PUBLISHED key=$key version_id=$version_id retain_until=$retain_until"
+\\t' read -r key version_id <<<"$anchor"
+  load_latest "$key" "$version_id"
+  compare_state
+  echo "MIZAN_WORM_ANCHOR_VALID key=$key"
+  exit 0
+fi
+
+# Refuse to append a timestamp that is not strictly newer than the last anchor.
+current_ms="$(python3 - "$LOCAL" <<'PY'
+import json,pathlib,sys
+print(json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))["created_at_unix_ms"])
+PY
+)"
+previous_key="$(latest_key)"
+if [[ -n "$previous_key" ]]; then
+  previous_ms="${previous_key##*/}"
+  previous_ms="${previous_ms%%-*}"
+  [[ "$previous_ms" =~ ^[0-9]{20}$ ]] || die "latest remote key has an invalid monotonic timestamp"
+  (( current_ms > 10#$previous_ms )) || die "local checkpoint timestamp is not newer than the latest remote anchor"
+  load_latest "$previous_key" >/dev/null
+  # Do not permit a new checkpoint to be signed from a rolled-back local ledger.
+  cargo run --locked --manifest-path "$ROOT/Cargo.toml" -- checkpoint-prefix-verify "$TMP/remote-payload.json" >/dev/null \
+    || die "local ledger is not an append-only extension of the latest WORM anchor"
+  remote_digest="$(python3 - "$TMP/remote-payload.json" <<'PY'
+import json,pathlib,sys
+print(json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))["database_sha256"])
+PY
+)"
+  local_digest="$(python3 - "$LOCAL" <<'PY'
+import json,pathlib,sys
+print(json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))["database_sha256"])
+PY
+)"
+  [[ "$remote_digest" != "$local_digest" ]] || die "ledger is unchanged since the latest WORM anchor; duplicate publish refused"
+fi
+
+signature="$(cargo run --locked --manifest-path "$ROOT/Cargo.toml" -- checkpoint-sign "$LOCAL" "$PRIVATE_KEY")"   || die "checkpoint signing failed"
+python3 - "$LOCAL" "$signature" "$ENVELOPE" <<'PY'
+import json,pathlib,sys
+checkpoint=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+json.dumps(checkpoint,separators=(",",":"),ensure_ascii=False).encode()
+pathlib.Path(sys.argv[3]).write_text(json.dumps({
+  "format":"MIZAN-S3-WORM-CHECKPOINT-v1",
+  "checkpoint":checkpoint,
+  "signature_hex":sys.argv[2]
+},separators=(",",":"),ensure_ascii=False),encoding="utf-8")
+PY
+decode_and_verify_envelope "$ENVELOPE" "$TMP/verify-payload.json"
+
+# Re-read the live ledger after signing to detect writes during export/signing.
+cargo run --locked --manifest-path "$ROOT/Cargo.toml" -- checkpoint-payload > "$TMP/recheck.json"
+python3 - "$LOCAL" "$TMP/recheck.json" <<'PY'
+import json,pathlib,sys
+a=json.loads(pathlib.Path(sys.argv[1]).read_text()); b=json.loads(pathlib.Path(sys.argv[2]).read_text())
+fields=("database_sha256","schema_objects","verification_runs","conjectures","proof_reports","human_decisions")
+if any(a[k]!=b[k] for k in fields):
+    raise SystemExit("ledger changed during checkpoint signing; refusing publication")
+PY
+
+digest="$(python3 - "$LOCAL" <<'PY'
+import json,pathlib,sys
+print(json.loads(pathlib.Path(sys.argv[1]).read_text())["database_sha256"])
+PY
+)"
+key="$PREFIX/$(printf '%020d' "$current_ms")-$digest.json"
+retain_until="$(date -u -d "+$RETENTION_DAYS days" '+%Y-%m-%dT%H:%M:%SZ')"
+put="$("$AWS_BIN" s3api put-object --bucket "$BUCKET" --key "$key" --body "$ENVELOPE"   --content-type application/json --object-lock-mode COMPLIANCE   --object-lock-retain-until-date "$retain_until" --if-none-match '*' --output json)"   || die "S3 rejected the immutable checkpoint write"
+version_id="$(python3 -c 'import json,sys; print(json.load(sys.stdin).get("VersionId",""))' <<<"$put")"
+[[ -n "$version_id" && "$version_id" != "None" ]] || die "S3 did not return an immutable object version ID"
+head="$("$AWS_BIN" s3api head-object --bucket "$BUCKET" --key "$key" --version-id "$version_id" --output json)"   || die "cannot verify stored WORM object"
+python3 -c 'import json,sys; d=json.load(sys.stdin); assert d.get("ObjectLockMode")=="COMPLIANCE" and d.get("ObjectLockRetainUntilDate")' <<<"$head"   || die "stored object does not report COMPLIANCE retention"
+actual_latest="$(latest_key)"
+[[ "$actual_latest" == "$key" ]] || die "another checkpoint became the latest anchor during publication; inspect remote state and retry"
+load_latest "$actual_latest" >/dev/null
+compare_state
+echo "MIZAN_WORM_ANCHOR_PUBLISHED key=$key version_id=$version_id retain_until=$retain_until"
+\\t' read -r previous_key previous_version_id <<<"$previous_anchor"
+  previous_ms="${previous_key##*/}"
+  previous_ms="${previous_ms%%-*}"
+  [[ "$previous_ms" =~ ^[0-9]{20}$ ]] || die "latest remote key has an invalid monotonic timestamp"
+  (( current_ms > 10#$previous_ms )) || die "local checkpoint timestamp is not newer than the latest remote anchor"
+  load_latest "$previous_key" >/dev/null
+  # Do not permit a new checkpoint to be signed from a rolled-back local ledger.
+  cargo run --locked --manifest-path "$ROOT/Cargo.toml" -- checkpoint-prefix-verify "$TMP/remote-payload.json" >/dev/null \
+    || die "local ledger is not an append-only extension of the latest WORM anchor"
+  remote_digest="$(python3 - "$TMP/remote-payload.json" <<'PY'
+import json,pathlib,sys
+print(json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))["database_sha256"])
+PY
+)"
+  local_digest="$(python3 - "$LOCAL" <<'PY'
+import json,pathlib,sys
+print(json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))["database_sha256"])
+PY
+)"
+  [[ "$remote_digest" != "$local_digest" ]] || die "ledger is unchanged since the latest WORM anchor; duplicate publish refused"
+fi
+
+signature="$(cargo run --locked --manifest-path "$ROOT/Cargo.toml" -- checkpoint-sign "$LOCAL" "$PRIVATE_KEY")"   || die "checkpoint signing failed"
+python3 - "$LOCAL" "$signature" "$ENVELOPE" <<'PY'
+import json,pathlib,sys
+checkpoint=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+json.dumps(checkpoint,separators=(",",":"),ensure_ascii=False).encode()
+pathlib.Path(sys.argv[3]).write_text(json.dumps({
+  "format":"MIZAN-S3-WORM-CHECKPOINT-v1",
+  "checkpoint":checkpoint,
+  "signature_hex":sys.argv[2]
+},separators=(",",":"),ensure_ascii=False),encoding="utf-8")
+PY
+decode_and_verify_envelope "$ENVELOPE" "$TMP/verify-payload.json"
+
+# Re-read the live ledger after signing to detect writes during export/signing.
+cargo run --locked --manifest-path "$ROOT/Cargo.toml" -- checkpoint-payload > "$TMP/recheck.json"
+python3 - "$LOCAL" "$TMP/recheck.json" <<'PY'
+import json,pathlib,sys
+a=json.loads(pathlib.Path(sys.argv[1]).read_text()); b=json.loads(pathlib.Path(sys.argv[2]).read_text())
+fields=("database_sha256","schema_objects","verification_runs","conjectures","proof_reports","human_decisions")
+if any(a[k]!=b[k] for k in fields):
+    raise SystemExit("ledger changed during checkpoint signing; refusing publication")
+PY
+
+digest="$(python3 - "$LOCAL" <<'PY'
+import json,pathlib,sys
+print(json.loads(pathlib.Path(sys.argv[1]).read_text())["database_sha256"])
+PY
+)"
+key="$PREFIX/$(printf '%020d' "$current_ms")-$digest.json"
+retain_until="$(date -u -d "+$RETENTION_DAYS days" '+%Y-%m-%dT%H:%M:%SZ')"
+put="$("$AWS_BIN" s3api put-object --bucket "$BUCKET" --key "$key" --body "$ENVELOPE"   --content-type application/json --object-lock-mode COMPLIANCE   --object-lock-retain-until-date "$retain_until" --if-none-match '*' --output json)"   || die "S3 rejected the immutable checkpoint write"
+version_id="$(python3 -c 'import json,sys; print(json.load(sys.stdin).get("VersionId",""))' <<<"$put")"
+[[ -n "$version_id" && "$version_id" != "None" ]] || die "S3 did not return an immutable object version ID"
+head="$("$AWS_BIN" s3api head-object --bucket "$BUCKET" --key "$key" --version-id "$version_id" --output json)"   || die "cannot verify stored WORM object"
+python3 -c 'import json,sys; d=json.load(sys.stdin); assert d.get("ObjectLockMode")=="COMPLIANCE" and d.get("ObjectLockRetainUntilDate")' <<<"$head"   || die "stored object does not report COMPLIANCE retention"
+actual_latest="$(latest_key)"
+[[ "$actual_latest" == "$key" ]] || die "another checkpoint became the latest anchor during publication; inspect remote state and retry"
+load_latest "$actual_latest" >/dev/null
+compare_state
+echo "MIZAN_WORM_ANCHOR_PUBLISHED key=$key version_id=$version_id retain_until=$retain_until"
+\\t' read -r key version_id <<<"$anchor"
+  load_latest "$key" "$version_id"
   compare_state
   echo "MIZAN_WORM_ANCHOR_VALID key=$key"
   exit 0
