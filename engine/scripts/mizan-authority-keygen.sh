@@ -22,6 +22,7 @@ chmod 700 "$DEST"
 
 if [[ -n "${MIZAN_KEY_PASSPHRASE:-}" ]]; then
   PASSPHRASE="$MIZAN_KEY_PASSPHRASE"
+  unset MIZAN_KEY_PASSPHRASE
 else
   read -r -s -p "Enter a strong passphrase for the MIZAN private key: " PASSPHRASE
   printf '\n'
@@ -47,5 +48,8 @@ unset PASSPHRASE
 
 echo "MIZAN Ed25519 authority keypair created."
 echo "PRIVATE KEY (encrypted; keep offline; never upload/share): $PRIVATE"
-echo "PUBLIC KEY (safe to provide to MIZAN owner for pinning): $PUBLIC"
+echo "PUBLIC KEY (safe to share and pin in MIZAN): $PUBLIC"
+printf '\n--- PUBLIC KEY PEM BEGIN ---\n'
+cat "$PUBLIC"
+printf '\n--- PUBLIC KEY PEM END ---\n'
 "$OPENSSL" pkey -pubin -in "$PUBLIC" -outform DER | "$OPENSSL" dgst -sha256

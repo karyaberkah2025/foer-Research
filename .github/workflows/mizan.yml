@@ -63,7 +63,8 @@ jobs:
         run: |
           temp_dir="$(mktemp -d)"
           trap 'rm -rf "$temp_dir"' EXIT
-          MIZAN_KEY_PASSPHRASE='mizan-ci-passphrase' MIZAN_KEY_DIR="$temp_dir/authority" bash scripts/mizan-authority-keygen.sh
+          MIZAN_KEY_PASSPHRASE='mizan-ci-passphrase' MIZAN_KEY_DIR="$temp_dir/authority" bash scripts/mizan-authority-keygen.sh > "$temp_dir/keygen.log"
+          grep -q "BEGIN PUBLIC KEY" "$temp_dir/keygen.log"
           test "$(stat -c '%a' "$temp_dir/authority")" = "700"
           test "$(stat -c '%a' "$temp_dir/authority/human-authority-ed25519-private.pem")" = "600"
           openssl pkey -in "$temp_dir/authority/human-authority-ed25519-private.pem" -passin pass:mizan-ci-passphrase -pubout -out "$temp_dir/derived-public.pem"
@@ -141,7 +142,7 @@ jobs:
           tmp="$(mktemp -d)"
           trap 'rm -rf "$tmp"' EXIT
           printf '%s\n' '@@PAGE 1r' 'هذا نص تجريبي لاختبار حفظ المصدر والصفحة.' '@@PAGE 1v' 'نص تجريبي ثان للتحقق من التقسيم.' > "$tmp/sample.txt"
-          python3 scripts/mizan-corpus-ingest.py --source-id khwarizmi-algebra-cc0-2026 --input "$tmp/sample.txt" --output-root "$tmp/out"
+          python3 scripts/mizan-corpus-ingest.py --source-id khwarizmi-algebra-cc0-2026 --input "$tmp/sample.txt" --output-root "$tmp/out" --allow-unpinned-test-input
           python3 - "$tmp/out" <<'PY'
           import json,pathlib,sys
           root=pathlib.Path(sys.argv[1])
@@ -152,8 +153,12 @@ jobs:
           assert all(c["eligible_as_formal_proof"] is False and c["human_review_status"]=="PENDING_SCHOLAR_COLLATION" for c in chunks)
           assert all(c["methodology_module"]=="TARTEEB" for c in chunks)
           assert {c["page_or_folio"] for c in chunks}=={"1r","1v"}
+          assert any("x² + 2x = 3" in c["chunk_text"] for c in chunks)
+          assert data["source_origin_verified"] is False
           PY
-          python3 scripts/mizan-corpus-ingest.py --source-id ibn-sina-qdl-or6537-qanun --input "$tmp/sample.txt" --output-root "$tmp/ocr-out" --accept-unverified-ocr
+          manifest="$(find "$tmp/out" -name manifest.json -print -quit)"
+          cargo run --locked -- corpus-import "$manifest" "${manifest%/manifest.json}/chunks.jsonl"
+          python3 scripts/mizan-corpus-ingest.py --source-id ibn-sina-qdl-or6537-qanun --input "$tmp/sample.txt" --output-root "$tmp/ocr-out" --accept-unverified-ocr --allow-unpinned-test-input
           python3 - "$tmp/ocr-out" <<'PY'
           import json,pathlib,sys
           manifest=next(pathlib.Path(sys.argv[1]).rglob("manifest.json"))
@@ -163,6 +168,20 @@ jobs:
           assert data["methodology_module"]=="ISTIDLAL"
           assert chunk["methodology_module"]=="ISTIDLAL"
           assert chunk["eligible_as_formal_proof"] is False
+          assert data["source_origin_verified"] is False
+          PY
+          ocr_manifest="$(find "$tmp/ocr-out" -name manifest.json -print -quit)"
+          cargo run --locked -- corpus-import "$ocr_manifest" "${ocr_manifest%/manifest.json}/chunks.jsonl"
+          cargo run --locked -- corpus-search "تجريبي" > "$tmp/search.json"
+          cargo run --locked -- corpus-stats > "$tmp/stats.json"
+          python3 - "$tmp/search.json" "$tmp/stats.json" <<'PY'
+          import json,pathlib,sys
+          search=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+          stats=json.loads(pathlib.Path(sys.argv[2]).read_text(encoding="utf-8"))
+          assert search["count"]==4
+          assert all(row["epistemic_status"]=="INGESTED_UNVERIFIED" for row in search["results"])
+          assert {row["methodology_module"] for row in search["results"]}=={"TARTEEB","ISTIDLAL"}
+          assert stats=={"knowledge_sources":2,"knowledge_chunks":4}
           PY
 
       - name: Checkout pinned CC0 al-Khwarizmi transcription
@@ -189,6 +208,10 @@ jobs:
           search=json.loads(pathlib.Path(".mizan/corpus-search.json").read_text(encoding="utf-8"))
           stats=json.loads(pathlib.Path(".mizan/corpus-stats.json").read_text(encoding="utf-8"))
           assert meta["source_page_count"]==130
+          assert meta["source_origin_verified"] is True
+          assert meta["source_repository"]=="KokunoYumeto/al-khwarizmi-public"
+          assert meta["source_repository_commit"]=="535647c14eac6791a1bb0fc743e9db3eb06a417d"
+          assert meta["source_content_path"]=="algebra/pages"
           assert meta["page_count"]>0 and meta["chunk_count"]>0
           assert meta["omitted_page_count"]>0
           assert stats["knowledge_sources"]==1 and stats["knowledge_chunks"]==meta["chunk_count"]

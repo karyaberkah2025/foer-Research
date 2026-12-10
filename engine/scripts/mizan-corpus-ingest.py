@@ -7,6 +7,7 @@ import hashlib
 import json
 import re
 import sys
+import subprocess
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
@@ -18,6 +19,7 @@ PAGE_MARKER = re.compile(r"^@@PAGE\s+(.+?)\s*$", re.MULTILINE)
 ARABIC = re.compile(r"[\u0600-\u06ff\u0750-\u077f\u08a0-\u08ff]")
 MAX_CHARS = 1400
 OVERLAP = 120
+MATH_ONLY = re.compile(r"^[0-9٠-٩۰-۹\\s.,;:+\\-*/=(){}\\[\\]×÷√<>|²³]+$")
 MODULE_BY_SCHOLAR = {
     "Muhammad ibn Musa al-Khwarizmi": "TARTEEB",
     "Ibn Sina (Avicenna)": "ISTIDLAL",
@@ -47,11 +49,67 @@ def clean_transcription(body: str) -> str:
     lines = []
     for line in body.splitlines():
         stripped = line.strip()
-        if not stripped or stripped.startswith("@") or stripped.startswith("%"):
+        if not stripped or stripped.startswith("%"):
             continue
-        if ARABIC.search(stripped):
+        # @c is source text in this transcription format, not editorial metadata.
+        if stripped.startswith("@c "):
+            content = stripped[3:].strip()
+            if content:
+                lines.append(content)
+            continue
+        # Keep mathematical-only lines alongside Arabic prose.
+        if stripped.startswith("@"):
+            continue
+        if ARABIC.search(stripped) or MATH_ONLY.fullmatch(stripped):
             lines.append(stripped)
     return "\n".join(lines).strip()
+
+
+def verify_git_source_pin(input_dir: Path, source: dict) -> dict:
+    repository = source.get("repository")
+    expected_commit = source.get("repository_commit")
+    expected_path = source.get("content_path")
+    if not repository or not expected_commit or not expected_path:
+        raise ValueError("directory ingestion requires a pinned repository, commit, and content_path in the source registry")
+    try:
+        root_text = subprocess.check_output(
+            ["git", "-C", str(input_dir), "rev-parse", "--show-toplevel"],
+            text=True, stderr=subprocess.PIPE,
+        ).strip()
+        root = Path(root_text).resolve()
+        actual_commit = subprocess.check_output(
+            ["git", "-C", str(root), "rev-parse", "HEAD"],
+            text=True, stderr=subprocess.PIPE,
+        ).strip()
+        actual_origin = subprocess.check_output(
+            ["git", "-C", str(root), "remote", "get-url", "origin"],
+            text=True, stderr=subprocess.PIPE,
+        ).strip()
+    except (OSError, subprocess.CalledProcessError) as exc:
+        raise ValueError(f"cannot verify pinned source checkout: {exc}") from exc
+
+    if actual_origin.startswith("git@github.com:"):
+        actual_origin = "https://github.com/" + actual_origin.split(":", 1)[1]
+    elif actual_origin.startswith("ssh://git@github.com/"):
+        actual_origin = "https://github.com/" + actual_origin.split("github.com/", 1)[1]
+    actual_origin = actual_origin.removesuffix(".git").rstrip("/").lower()
+    expected_origin = ("https://github.com/" + repository).lower()
+    if actual_origin != expected_origin:
+        raise ValueError(f"source repository origin mismatch: expected {expected_origin}, found {actual_origin}")
+    if actual_commit.lower() != expected_commit.lower():
+        raise ValueError(f"source commit mismatch: expected {expected_commit}, found {actual_commit}")
+    try:
+        actual_path = input_dir.resolve().relative_to(root).as_posix()
+    except ValueError as exc:
+        raise ValueError("source content directory is outside the pinned repository checkout") from exc
+    if actual_path != expected_path.strip("/"):
+        raise ValueError(f"source content path mismatch: expected {expected_path}, found {actual_path}")
+    return {
+        "repository": repository,
+        "repository_commit": actual_commit,
+        "content_path": actual_path,
+        "git_origin": actual_origin,
+    }
 
 
 def parse_pages(text: str) -> tuple[list[tuple[str, str]], list[str], int]:
@@ -101,6 +159,7 @@ def main() -> int:
     parser.add_argument("--input", required=True, type=Path)
     parser.add_argument("--output-root", type=Path, default=ENGINE_DIR / ".mizan" / "corpus")
     parser.add_argument("--accept-unverified-ocr", action="store_true")
+    parser.add_argument("--allow-unpinned-test-input", action="store_true", help="allow a single-file fixture without a pinned Git source; test use only")
     args = parser.parse_args()
 
     source = load_source(args.source_id)
@@ -110,8 +169,10 @@ def main() -> int:
         if not args.accept_unverified_ocr:
             raise ValueError("this source requires --accept-unverified-ocr; OCR chunks remain quarantined from verified knowledge")
 
+    source_provenance = None
     if args.input.is_dir():
-        page_files = sorted(p for p in args.input.iterdir() if p.is_file() and p.suffix.lower() in {".txt", ".md"})
+        source_provenance = verify_git_source_pin(args.input, source)
+        page_files = sorted(p for p in args.input.iterdir() if p.is_file() and not p.is_symlink() and p.suffix.lower() in {".txt", ".md"})
         if not page_files:
             raise ValueError("input directory contains no .txt or .md page files")
         pieces = []
@@ -134,6 +195,8 @@ def main() -> int:
         raw = b"".join(raw_parts)
         text = b"\n".join(pieces).decode("utf-8")
     else:
+        if not args.allow_unpinned_test_input:
+            raise ValueError("single-file inputs are unpinned fixtures; use a pinned source directory for ingestion")
         raw = args.input.read_bytes()
         text = raw.decode("utf-8")
         source_page_count = None
@@ -191,6 +254,11 @@ def main() -> int:
         "language": source["language"],
         "source_url": source["source_url"],
         "license": source["license"],
+        "source_repository": source_provenance["repository"] if source_provenance else None,
+        "source_repository_commit": source_provenance["repository_commit"] if source_provenance else None,
+        "source_content_path": source_provenance["content_path"] if source_provenance else None,
+        "source_git_origin": source_provenance["git_origin"] if source_provenance else None,
+        "source_origin_verified": source_provenance is not None,
         "source_sha256": source_digest,
         "page_count": len(pages),
         "source_page_count": source_page_count,

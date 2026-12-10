@@ -1,13 +1,15 @@
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use crate::model::VerificationReport;
-use std::{process::Command, time::{SystemTime, UNIX_EPOCH}};
+use std::{ffi::OsString, process::Command, time::{SystemTime, UNIX_EPOCH}};
 
 // The operator must replace this with the PEM public key whose private key is
 // held outside the MIZAN process and repository. Empty means fail closed.
 pub const TRUSTED_PUBLIC_KEY_PEM: &str = "";
 pub const AUTHORITY_KEY_ID: &str = "human-authority-1";
-const OPENSSL_BINARY: &str = "/usr/bin/openssl";
+fn openssl_binary() -> OsString {
+    std::env::var_os("MIZAN_OPENSSL_BIN").unwrap_or_else(|| OsString::from("openssl"))
+}
 
 #[derive(Debug, Serialize)]
 pub struct DecisionPayload<'a> {
@@ -77,7 +79,7 @@ pub fn sign_payload_with_private_key(payload: &[u8], private_key_path: &std::pat
     let signature_path = dir.join("checkpoint.sig");
     let result = (|| {
         std::fs::write(&payload_path, payload).map_err(|e| format!("cannot write checkpoint payload: {e}"))?;
-        let status = Command::new(OPENSSL_BINARY)
+        let status = Command::new(openssl_binary())
             .args(["pkeyutl", "-sign", "-inkey"])
             .arg(private_key_path)
             .args(["-rawin", "-in"])
@@ -116,7 +118,7 @@ fn verify_signature_with_key(payload: &[u8], signature_hex: &str, public_key_pem
         std::fs::write(&key_path, public_key_pem).map_err(|e| e.to_string())?;
         std::fs::write(&payload_path, payload).map_err(|e| e.to_string())?;
         std::fs::write(&signature_path, signature).map_err(|e| e.to_string())?;
-        let output = Command::new(OPENSSL_BINARY)
+        let output = Command::new(openssl_binary())
             .args(["pkeyutl", "-verify", "-pubin", "-inkey"])
             .arg(&key_path)
             .args(["-rawin", "-in"])
@@ -146,15 +148,15 @@ mod tests {
         let public = dir.join("public.pem");
         let payload_file = dir.join("payload");
         let signature_file = dir.join("signature");
-        let generated = Command::new(OPENSSL_BINARY).args(["genpkey", "-algorithm", "ED25519", "-out"])
+        let generated = Command::new(openssl_binary()).args(["genpkey", "-algorithm", "ED25519", "-out"])
             .arg(&private).output().unwrap();
         assert!(generated.status.success(), "{}", String::from_utf8_lossy(&generated.stderr));
-        let exported = Command::new(OPENSSL_BINARY).arg("pkey").arg("-in").arg(&private)
+        let exported = Command::new(openssl_binary()).arg("pkey").arg("-in").arg(&private)
             .args(["-pubout", "-out"]).arg(&public).output().unwrap();
         assert!(exported.status.success(), "{}", String::from_utf8_lossy(&exported.stderr));
         let message = b"MIZAN decision test payload";
         std::fs::write(&payload_file, message).unwrap();
-        let signed = Command::new(OPENSSL_BINARY).args(["pkeyutl", "-sign", "-inkey"])
+        let signed = Command::new(openssl_binary()).args(["pkeyutl", "-sign", "-inkey"])
             .arg(&private).args(["-rawin", "-in"]).arg(&payload_file)
             .arg("-out").arg(&signature_file).output().unwrap();
         assert!(signed.status.success(), "{}", String::from_utf8_lossy(&signed.stderr));
@@ -173,10 +175,10 @@ mod tests {
         std::fs::create_dir(&dir).unwrap();
         let private = dir.join("private.pem");
         let public = dir.join("public.pem");
-        let generated = Command::new(OPENSSL_BINARY).args(["genpkey", "-algorithm", "ED25519", "-out"])
+        let generated = Command::new(openssl_binary()).args(["genpkey", "-algorithm", "ED25519", "-out"])
             .arg(&private).output().unwrap();
         assert!(generated.status.success(), "{}", String::from_utf8_lossy(&generated.stderr));
-        let exported = Command::new(OPENSSL_BINARY).arg("pkey").arg("-in").arg(&private)
+        let exported = Command::new(openssl_binary()).arg("pkey").arg("-in").arg(&private)
             .args(["-pubout", "-out"]).arg(&public).output().unwrap();
         assert!(exported.status.success(), "{}", String::from_utf8_lossy(&exported.stderr));
         #[cfg(unix)] {
