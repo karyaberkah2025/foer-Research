@@ -193,5 +193,5 @@ jobs:
       - name: Generate and validate canonical ledger checkpoint payload
         run: |
           cargo run --locked -- checkpoint-payload > .mizan/ci-checkpoint.json
-          python3 -c 'import json,pathlib; p=pathlib.Path(".mizan/ci-checkpoint.json").read_bytes(); d=json.loads(p); assert json.dumps(d,separators=(",",":")).encode()==p; assert d["domain"]=="MIZAN-LEDGER-CHECKPOINT-v2" and d["schema_version"]==2; assert d["schema_objects"] > 0; assert d["database_sha256"] and len(d["database_sha256"])==64; print("canonical ledger checkpoint payload validated")'
+          python3 -c 'import json,pathlib; p=pathlib.Path(".mizan/ci-checkpoint.json").read_bytes(); d=json.loads(p); assert json.dumps(d,separators=(",",":")).encode()==p; assert d["domain"]=="MIZAN-LEDGER-CHECKPOINT-v3" and d["schema_version"]==3; assert d["schema_objects"] > 0; assert d["database_sha256"] and len(d["database_sha256"])==64; print("canonical ledger checkpoint payload validated")'
           cargo run --locked -- checkpoint-prefix-verify .mizan/ci-checkpoint.json
