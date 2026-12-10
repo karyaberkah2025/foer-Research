@@ -150,9 +150,7 @@ pub fn prove_sequence_candidate(
              n + n * (n - 1) / 2 = n * (n - 1) / 2 + n := Nat.add_comm _ _\n\
              _ = (n + 1) * ((n + 1) - 1) / 2 := (Nat.triangle_succ n).symm\n\
              _ = n * (n + 1) / 2 := by\n\
-               congr 1\n\
-               simp\n\
-               exact Nat.mul_comm _ _\n\n\
+               simpa using congrArg (fun value : Nat => value / 2) (Nat.mul_comm (n + 1) n)\n\n\
          theorem {identity_name} :\n\
              ∀ n : Nat, {model_name} n = (Finset.range (n + 1)).sum id := by\n\
            intro n\n\
@@ -310,7 +308,7 @@ mod tests {
 
     #[test]
     fn rejects_candidates_outside_the_registered_formalization_domain() {
-        let candidate = discover_sequence(&[1, 2, 4, 8, 16]).unwrap();
+        let candidate = discover_sequence(&[1, 4, 9, 16, 25]).unwrap();
         assert!(validate_triangular_candidate(&candidate).is_err());
     }
 
