@@ -115,6 +115,16 @@ jobs:
           set -e
           test "$status" -eq 2
 
+      - name: Validate dedicated S3 WORM bucket provisioner
+        shell: bash
+        run: |
+          bash -n scripts/mizan-create-s3-worm-bucket.sh
+          set +e
+          env -u MIZAN_WORM_BUCKET -u AWS_REGION -u MIZAN_WORM_RETENTION_DAYS bash scripts/mizan-create-s3-worm-bucket.sh
+          status=$?
+          set -e
+          test "$status" -eq 2
+
       - name: Validate main-only GitHub ruleset installer
         shell: bash
         run: |
