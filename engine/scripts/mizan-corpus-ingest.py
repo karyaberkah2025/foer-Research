@@ -94,8 +94,8 @@ def main() -> int:
             raise ValueError("input directory contains no .txt or .md page files")
         pieces = []
         for page_file in page_files:
-            pieces.append(f"@@PAGE {page_file.stem}\\n".encode("utf-8") + page_file.read_bytes())
-        raw = b"\\n".join(pieces)
+            pieces.append(f"@@PAGE {page_file.stem}\n".encode("utf-8") + page_file.read_bytes())
+        raw = b"\n".join(pieces)
     else:
         raw = args.input.read_bytes()
     text = raw.decode("utf-8")
