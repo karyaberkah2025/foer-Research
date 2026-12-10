@@ -82,9 +82,6 @@ fn run_cli() -> i32 {
             let report = match ledger.report(&args[1]) { Ok(r) => r, Err(e) => { eprintln!("{e}"); return 1; } };
             let current = match artifact_digest(&engine_dir) { Ok(v) => v, Err(e) => { eprintln!("{e}"); return 1; } };
             if current != report.source_sha256 { eprintln!("current artifact differs from verified run; decision rejected"); return 1; }
-            let payload = match payload_bytes(&args[1], decision, &rationale, timestamp, &report.source_sha256, &report.config_sha256, &report.statement_sha256) {
-                Ok(v) => v, Err(e) => { eprintln!("{e}"); return 1; }
-            };
             let human_decision = HumanDecision { run_id: args[1].clone(), decision: decision.into(),
                 actor: AUTHORITY_KEY_ID.into(), rationale, created_at_unix_ms: timestamp,
                 source_sha256: report.source_sha256, statement_sha256: report.statement_sha256, signature_hex: args[3].clone() };

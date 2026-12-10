@@ -97,6 +97,18 @@ impl Ledger {
         }
         if decision.rationale.trim().is_empty() { return Err("decision rationale is mandatory".into()); }
         let report = self.report(&decision.run_id)?;
+        if decision.decision == "ACCEPTED" && !report.status.is_proven() {
+            return Err("only FORMALLY_PROVEN runs can be accepted".into());
+        }
+        if decision.decision != "ACCEPTED" && decision.decision != "REJECTED" {
+            return Err("decision must be ACCEPTED or REJECTED".into());
+        }
+        if current_artifact_sha256 != report.source_sha256 || decision.source_sha256 != report.source_sha256 {
+            return Err("current artifact digest differs from the verified run; decision rejected".into());
+        }
+        if decision.statement_sha256 != report.statement_sha256 {
+            return Err("decision statement digest differs from the verified run".into());
+        }
         let payload = authority::payload_bytes(&decision.run_id, &decision.decision, &decision.rationale,
             decision.created_at_unix_ms, &report.source_sha256, &report.config_sha256, &report.statement_sha256)?;
         authority::verify_signature(&payload, &decision.signature_hex)?;
@@ -171,6 +183,8 @@ mod tests {
         let error = ledger.decide_signed(&decision, "artifact").unwrap_err();
         assert!(error.contains("disabled") || error.contains("invalid"));
         assert_eq!(ledger.connection.query_row("SELECT COUNT(*) FROM human_decisions", [], |row| row.get::<_, i64>(0)).unwrap(), 0);
+        ledger.connection.execute("INSERT INTO human_decisions (run_id, decision, actor, rationale, created_at_unix_ms) VALUES ('run-test', 'REJECTED', 'legacy', 'legacy row', 3)", []).unwrap();
+        assert!(ledger.connection.execute("UPDATE human_decisions SET rationale='forged' WHERE run_id='run-test'", []).is_err());
         drop(ledger); let _ = std::fs::remove_file(path);
     }
 
