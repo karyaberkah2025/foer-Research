@@ -117,7 +117,17 @@ Kelulusan holdout tidak boleh menaikkan conjecture menjadi FORMALLY_PROVEN. Pemb
 - **P0-A — Statement binding:** theorem pengganti yang valid tetapi memiliki pernyataan berbeda harus ditolak.  
   **Status: SELESAI dan diuji.**
 - **P0-B — Artifact immutability dan provenance:** keputusan terikat pada digest artefak, konfigurasi, statement, dan laporan; perubahan artefak menyebabkan keputusan ditolak.  
-  **Status: MEKANISME SIGNED CHECKPOINT SELESAI DAN LULUS CI; OPERASIONAL EKSTERNAL MENUNGGU KEY PEMILIK.** SQLite triggers memberi append-only behavior pada jalur normal. Kini `checkpoint-payload` menghasilkan snapshot kanonis, `checkpoint-sign <private-key-file>` menandatangani snapshot dengan Ed25519 private key lokal, dan `checkpoint-verify <checkpoint-json> <signature-hex>` memeriksa signature serta kecocokan snapshot dengan ledger aktif setelah public key dipasang. Uji sign/verify menggunakan key sementara lulus. Snapshot dan signature harus disimpan di media/layanan terpisah dari SQLite dan repository. Ini mendeteksi perubahan relatif terhadap checkpoint yang dipertahankan, tetapi tidak mencegah rollback jika penyerang juga dapat mengganti checkpoint eksternal terbaru; untuk itu dibutuhkan penyimpanan eksternal append-only/WORM atau trusted timestamp/monotonic anchor.
+  **Status: MEKANISME SIGNED CHECKPOINT SELESAI DAN LULUS CI; OPERASIONAL EKSTERNAL MENUNGGU KEY PEMILIK.**
+ 
+**Prosedur checkpoint operasional setelah public key dipasang:**
+```bash
+cd engine
+cargo run --locked -- checkpoint-payload > /media/offline/mizan-ledger-checkpoint.json
+cargo run --locked -- checkpoint-sign /media/offline/mizan-ledger-checkpoint.json "$HOME/.config/mizan/authority/human-authority-ed25519-private.pem" > /media/offline/mizan-ledger-checkpoint.sig
+cargo run --locked -- checkpoint-verify /media/offline/mizan-ledger-checkpoint.json "$(cat /media/offline/mizan-ledger-checkpoint.sig)"
+```
+Perintah signing menandatangani byte payload kanonis dari file yang sama, bukan mengambil ulang database, sehingga tidak ada race antara export dan sign. Simpan kedua file di media terpisah yang mempertahankan checkpoint terbaru. Ganti `/media/offline` dengan media eksternal yang benar-benar terpisah.
+ SQLite triggers memberi append-only behavior pada jalur normal. Kini `checkpoint-payload` menghasilkan snapshot kanonis, `checkpoint-sign <private-key-file>` menandatangani snapshot dengan Ed25519 private key lokal, dan `checkpoint-verify <checkpoint-json> <signature-hex>` memeriksa signature serta kecocokan snapshot dengan ledger aktif setelah public key dipasang. Uji sign/verify menggunakan key sementara lulus. Snapshot dan signature harus disimpan di media/layanan terpisah dari SQLite dan repository. Ini mendeteksi perubahan relatif terhadap checkpoint yang dipertahankan, tetapi tidak mencegah rollback jika penyerang juga dapat mengganti checkpoint eksternal terbaru; untuk itu dibutuhkan penyimpanan eksternal append-only/WORM atau trusted timestamp/monotonic anchor.
 - **P0-C — Human authorization:** keputusan tidak boleh dianggap sebagai keputusan manusia tanpa signature kriptografis yang valid.  
   **Status: MEKANISME SELESAI, AKTIVASI PEMILIK TERTUNDA.** Ed25519 verification fail-closed sudah dibuat dan diuji. `engine/scripts/mizan-authority-keygen.sh` membuat key pair Ed25519 dengan private key terenkripsi passphrase, private file mode 0600 dan public file terpisah. TRUSTED_PUBLIC_KEY_PEM masih kosong. Pemilik menjalankan script di perangkatnya, lalu memberikan hanya isi public PEM untuk dipasang sebagai trust anchor. Private key dan passphrase tidak boleh dikirim ke chat, repository, atau provider AI.
 
@@ -279,3 +289,7 @@ Candidate --> Formalizer --> Lean Kernel --> Axiom Audit
 - Dua iterasi gagal dicatat: run 48596285423 gagal karena finite-sum observations belum di-expand; run 48596950071 gagal karena Nat.choose 4 2 belum dinormalisasi. Perbaikan Finset.sum_range_succ dan Nat.choose_two_right membuat proof lulus; kegagalan tidak disembunyikan.
 - CI run final 48597540389 pada commit d52b5a461cf0bed638579316a17bbb66cbd17b3c: SUCCESS, 27/27 tests; semua workflow steps lulus, termasuk live general quadratic discovery → formalization → Lean → axiom audit → ledger → readback dan signed checkpoint payload validation.
 - Batas domain yang masih tersisa: koefisien negatif/rational, degree >16, recurrence, sequence non-polynomial, dan multi-domain scientific formalization.
+ 
+### 10 Desember 2026 — Atomic checkpoint payload signing semantics
+- Mengubah `checkpoint-sign` agar menerima file JSON checkpoint yang sudah diekspor dan menandatangani byte kanonis dari file tersebut; menolak JSON non-kanonis. Ini menutup race antara `checkpoint-payload` dan signing ketika database berubah di antaranya.
+- Prosedur operasional export → sign → verify ditambahkan ke master spec. Signature dan snapshot wajib disimpan di lokasi eksternal yang terpisah dari SQLite.

@@ -103,10 +103,14 @@ fn run_cli() -> i32 {
             }
         }
         "checkpoint-sign" => {
-            if args.len() != 2 { eprintln!("checkpoint-sign syntax: checkpoint-sign <encrypted-private-key-file>"); return 2; }
-            let checkpoint = match ledger.checkpoint() { Ok(value) => value, Err(e) => { eprintln!("ledger checkpoint failed: {e}"); return 2; } };
-            let canonical = match checkpoint.canonical_bytes() { Ok(value) => value, Err(e) => { eprintln!("{e}"); return 2; } };
-            match authority::sign_payload_with_private_key(&canonical, &PathBuf::from(&args[1])) {
+            if args.len() != 3 { eprintln!("checkpoint-sign syntax: checkpoint-sign <checkpoint-json-file> <encrypted-private-key-file>"); return 2; }
+            let raw = match std::fs::read(&args[1]) { Ok(v) => v, Err(e) => { eprintln!("cannot read checkpoint payload: {e}"); return 2; } };
+            let checkpoint: LedgerCheckpoint = match serde_json::from_slice(&raw) {
+                Ok(v) => v, Err(e) => { eprintln!("invalid checkpoint payload: {e}"); return 1; }
+            };
+            let canonical = match checkpoint.canonical_bytes() { Ok(v) => v, Err(e) => { eprintln!("{e}"); return 1; } };
+            if canonical != raw { eprintln!("checkpoint payload is not canonical; signing refused"); return 1; }
+            match authority::sign_payload_with_private_key(&canonical, &PathBuf::from(&args[2])) {
                 Ok(signature_hex) => {
                     println!("{signature_hex}");
                     0
@@ -228,7 +232,7 @@ fn print_usage() {
         mizan candidates [1..100]\n\
         mizan proofs [1..100]\n\
         mizan checkpoint-payload\n\\
-        mizan checkpoint-sign ENCRYPTED_PRIVATE_KEY_FILE\n\\
+        mizan checkpoint-sign CHECKPOINT_JSON_FILE ENCRYPTED_PRIVATE_KEY_FILE\n\\
         mizan checkpoint-verify CHECKPOINT_JSON_FILE SIGNATURE_HEX\n\\
         mizan decision-payload RUN_ID accept|reject RATIONALE...\n\
         mizan accept RUN_ID TIMESTAMP_MS SIGNATURE_HEX RATIONALE...\n\
