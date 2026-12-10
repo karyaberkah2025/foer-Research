@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import os
 import re
 import sys
 import tempfile
@@ -78,18 +77,27 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source-id", required=True)
     parser.add_argument("--input", required=True, type=Path)
-    parser.add_argument("--output-root", type=Path, default=Path(".mizan/corpus"))
+    parser.add_argument("--output-root", type=Path, default=ENGINE_DIR / ".mizan" / "corpus")
     parser.add_argument("--accept-unverified-ocr", action="store_true")
     args = parser.parse_args()
 
     source = load_source(args.source_id)
-    if not args.input.is_file():
-        raise ValueError(f"input file does not exist: {args.input}")
+    if not args.input.exists():
+        raise ValueError(f"input path does not exist: {args.input}")
     if "IMAGE_ONLY" in source.get("content_status", "") or "OCR_NOT_VALIDATED" in source.get("content_status", ""):
         if not args.accept_unverified_ocr:
             raise ValueError("this source requires --accept-unverified-ocr; OCR chunks remain quarantined from verified knowledge")
 
-    raw = args.input.read_bytes()
+    if args.input.is_dir():
+        page_files = sorted(p for p in args.input.iterdir() if p.is_file() and p.suffix.lower() in {".txt", ".md"})
+        if not page_files:
+            raise ValueError("input directory contains no .txt or .md page files")
+        pieces = []
+        for page_file in page_files:
+            pieces.append(f"@@PAGE {page_file.stem}\\n".encode("utf-8") + page_file.read_bytes())
+        raw = b"\\n".join(pieces)
+    else:
+        raw = args.input.read_bytes()
     text = raw.decode("utf-8")
     if source.get("language") == "Arabic" and not ARABIC.search(text):
         raise ValueError("Arabic source input contains no Arabic-script characters")
