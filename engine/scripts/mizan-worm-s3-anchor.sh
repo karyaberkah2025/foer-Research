@@ -61,6 +61,17 @@ PY
     || die "cannot read bucket versioning"
   python3 -c 'import json,sys; assert json.load(sys.stdin).get("Status")=="Enabled"' <<<"$version" \
     || die "bucket versioning must be Enabled"
+  local policy
+  policy="$("$AWS_BIN" s3api get-bucket-policy --bucket "$BUCKET" --query Policy --output text)" \
+    || die "cannot read WORM bucket policy"
+  python3 - "$policy" <<'PY'
+import json,sys
+policy=json.loads(sys.argv[1])
+statements=policy.get("Statement",[])
+assert any(s.get("Effect")=="Deny" and set(s.get("Action",[])) >= {"s3:DeleteObject","s3:DeleteObjectVersion"} for s in statements)
+assert any(s.get("Effect")=="Deny" and s.get("Condition",{}).get("Bool",{}).get("aws:SecureTransport")=="false" for s in statements)
+PY
+  [[ $? -eq 0 ]] || die "bucket policy must deny object/version deletion and insecure transport"
 }
 
 # List versions, not just visible objects: a delete marker is an integrity failure.
