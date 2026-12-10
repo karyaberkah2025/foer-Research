@@ -56,7 +56,7 @@ impl MizanConfig {
             || self.lean.theorem != EXPECTED_THEOREM
             || self.lean.expected_statement != EXPECTED_STATEMENT
             || self.lean.allowed_axioms.iter().map(String::as_str).collect::<Vec<_>>()
-                != EXPECTED_ALLOWED_AXIOMS
+                != EXPECTED_ALLOWED_AXIOMS.to_vec()
         {
             return Err("trusted Lean target/statement/axiom policy differs from the compiled MIZAN trust root".into());
         }

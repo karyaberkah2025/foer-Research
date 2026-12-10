@@ -233,9 +233,20 @@ mod tests {
     #[test]
     fn artifact_digest_changes_when_a_trusted_input_changes() {
         let engine = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-        let first = artifact_digest(&engine).unwrap();
         let config = MizanConfig::load(&engine.join("mizan.toml")).unwrap();
         assert_eq!(config.lean.expected_statement, crate::config::EXPECTED_STATEMENT);
-        assert_eq!(first, artifact_digest(&engine).unwrap());
+        let root = std::env::temp_dir().join(format!("mizan-digest-test-{}", now_unix_ms()));
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        std::fs::create_dir_all(root.join("lean")).unwrap();
+        for name in ["mizan.toml", "Cargo.toml", "Cargo.lock"] {
+            std::fs::write(root.join(name), "locked-input").unwrap();
+        }
+        std::fs::write(root.join("src/main.rs"), "fn main() {}").unwrap();
+        std::fs::write(root.join("lean/Main.lean"), "theorem t : True := trivial").unwrap();
+        let first = artifact_digest(&root).unwrap();
+        std::fs::write(root.join("src/main.rs"), "fn main() { panic!() }").unwrap();
+        let second = artifact_digest(&root).unwrap();
+        assert_ne!(first, second);
+        let _ = std::fs::remove_dir_all(root);
     }
 }

@@ -109,6 +109,7 @@ impl Ledger {
         if decision.statement_sha256 != report.statement_sha256 {
             return Err("decision statement digest differs from the verified run".into());
         }
+        let signed_config_sha256 = report.config_sha256.clone();
         let payload = authority::payload_bytes(&decision.run_id, &decision.decision, &decision.rationale,
             decision.created_at_unix_ms, &report.source_sha256, &report.config_sha256, &report.statement_sha256)?;
         authority::verify_signature(&payload, &decision.signature_hex)?;
@@ -126,8 +127,8 @@ impl Ledger {
         if current_artifact_sha256 != report.source_sha256 || decision.source_sha256 != report.source_sha256 {
             return Err("current artifact digest differs from the verified run; decision rejected".into());
         }
-        if decision.statement_sha256 != report.statement_sha256 {
-            return Err("decision statement digest differs from the verified run".into());
+        if decision.statement_sha256 != report.statement_sha256 || report.config_sha256 != signed_config_sha256 {
+            return Err("decision provenance differs from the signed verification run".into());
         }
         tx.execute(
             "INSERT INTO human_decisions (run_id, decision, actor, rationale, created_at_unix_ms, source_sha256, statement_sha256, signature_hex)
@@ -144,6 +145,7 @@ fn ensure_column(connection: &Connection, table: &str, column: &str, definition:
     let mut statement = connection.prepare(&format!("PRAGMA table_info({table})")).map_err(|e| e.to_string())?;
     let names = statement.query_map([], |row| row.get::<_, String>(1)).map_err(|e| e.to_string())?
         .collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?;
+    drop(statement);
     if !names.iter().any(|name| name == column) {
         connection.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} {definition}"))
             .map_err(|e| format!("cannot migrate ledger column {column}: {e}"))?;
