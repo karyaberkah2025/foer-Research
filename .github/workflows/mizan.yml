@@ -103,6 +103,16 @@ jobs:
           set -e
           test "$status" -eq 2
 
+      - name: Validate main-only GitHub ruleset installer
+        shell: bash
+        run: |
+          bash -n scripts/mizan-enable-main-ruleset.sh
+          set +e
+          env -u GH_TOKEN -u GITHUB_TOKEN bash scripts/mizan-enable-main-ruleset.sh
+          status=$?
+          set -e
+          test "$status" -eq 2
+
       - name: Run unit and live Lean adversarial tests
         run: cargo test --locked
 
