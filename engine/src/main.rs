@@ -102,6 +102,23 @@ fn run_cli() -> i32 {
                 Err(e) => { eprintln!("ledger checkpoint failed: {e}"); 2 }
             }
         }
+        "checkpoint-sign" => {
+            if args.len() != 2 { eprintln!("checkpoint-sign syntax: checkpoint-sign <encrypted-private-key-file>"); return 2; }
+            let checkpoint = match ledger.checkpoint() { Ok(value) => value, Err(e) => { eprintln!("ledger checkpoint failed: {e}"); return 2; } };
+            let canonical = match checkpoint.canonical_bytes() { Ok(value) => value, Err(e) => { eprintln!("{e}"); return 2; } };
+            match authority::sign_payload_with_private_key(&canonical, &PathBuf::from(&args[1])) {
+                Ok(signature_hex) => {
+                    println!("{}", serde_json::to_string_pretty(&serde_json::json!({
+                        "checkpoint": checkpoint,
+                        "signature_hex": signature_hex,
+                        "key_id": AUTHORITY_KEY_ID,
+                        "storage_instruction": "Store checkpoint JSON and signature outside the MIZAN database and repository."
+                    })).unwrap());
+                    0
+                }
+                Err(e) => { eprintln!("checkpoint signing failed: {e}"); 1 }
+            }
+        }
         "checkpoint-verify" => {
             if args.len() != 3 { eprintln!("checkpoint-verify syntax: checkpoint-verify <checkpoint-json-file> <signature-hex>"); return 2; }
             let raw = match std::fs::read(&args[1]) { Ok(v) => v, Err(e) => { eprintln!("cannot read checkpoint payload: {e}"); return 2; } };

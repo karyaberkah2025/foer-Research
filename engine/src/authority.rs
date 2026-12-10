@@ -57,6 +57,46 @@ fn hex_decode(value: &str) -> Result<Vec<u8>, String> {
     }).collect()
 }
 
+pub fn sign_payload_with_private_key(payload: &[u8], private_key_path: &std::path::Path) -> Result<String, String> {
+    let metadata = std::fs::symlink_metadata(private_key_path)
+        .map_err(|e| format!("cannot inspect private key file: {e}"))?;
+    if !metadata.file_type().is_file() {
+        return Err("private key path must be a regular file, not a symlink or special file".into());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if metadata.permissions().mode() & 0o077 != 0 {
+            return Err("private key permissions are too broad; set mode 0600 before signing".into());
+        }
+    }
+    let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
+    let dir = std::env::temp_dir().join(format!("mizan-checkpoint-sign-{}-{nonce}", std::process::id()));
+    std::fs::create_dir(&dir).map_err(|e| format!("cannot create exclusive checkpoint signing workspace: {e}"))?;
+    let payload_path = dir.join("checkpoint.payload");
+    let signature_path = dir.join("checkpoint.sig");
+    let result = (|| {
+        std::fs::write(&payload_path, payload).map_err(|e| format!("cannot write checkpoint payload: {e}"))?;
+        let status = Command::new(OPENSSL_BINARY)
+            .args(["pkeyutl", "-sign", "-inkey"])
+            .arg(private_key_path)
+            .args(["-rawin", "-in"])
+            .arg(&payload_path)
+            .arg("-out")
+            .arg(&signature_path)
+            .status()
+            .map_err(|e| format!("cannot execute OpenSSL Ed25519 signer: {e}"))?;
+        if !status.success() {
+            return Err("OpenSSL refused to sign the checkpoint; confirm the encrypted private-key passphrase and key format".into());
+        }
+        let signature = std::fs::read(&signature_path)
+            .map_err(|e| format!("cannot read generated checkpoint signature: {e}"))?;
+        Ok(hex_encode(&signature))
+    })();
+    let _ = std::fs::remove_dir_all(&dir);
+    result
+}
+
 pub fn verify_signature(payload: &[u8], signature_hex: &str) -> Result<(), String> {
     verify_signature_with_key(payload, signature_hex, TRUSTED_PUBLIC_KEY_PEM)
 }
