@@ -8,7 +8,7 @@ mod model;
 mod verifier;
 
 use crate::{authority::{AUTHORITY_KEY_ID, hex_encode, now_unix_ms, payload_bytes, report_sha256},
-    config::MizanConfig, discovery::discover_sequence, formalization::{prove_sequence_candidate, SequenceProofReport}, ledger::{Ledger, LedgerCheckpoint}, model::HumanDecision, verifier::{artifact_digest, verify}};
+    config::MizanConfig, discovery::discover_sequence, formalization::{prove_sequence_candidate, SequenceProofReport}, ledger::{CorpusChunk, CorpusManifest, Ledger, LedgerCheckpoint}, model::HumanDecision, verifier::{artifact_digest, verify}};
 use serde::Serialize;
 use std::{env, path::PathBuf, process};
 
@@ -94,6 +94,81 @@ fn run_cli() -> i32 {
             } else {
                 match ledger.sequence_proofs(limit) { Ok(proofs) => { println!("{}", serde_json::to_string_pretty(&SequenceProofOutput { count: proofs.len(), proofs }).unwrap()); 0 },
                     Err(e) => { eprintln!("sequence proof query failed: {e}"); 2 } }
+            }
+        }
+        "corpus-import" => {
+            if args.len() != 3 {
+                eprintln!("corpus-import syntax: corpus-import <manifest.json> <chunks.jsonl>");
+                return 2;
+            }
+            let manifest_raw = match std::fs::read(&args[1]) {
+                Ok(v) => v, Err(e) => { eprintln!("cannot read corpus manifest: {e}"); return 2; }
+            };
+            let manifest: CorpusManifest = match serde_json::from_slice(&manifest_raw) {
+                Ok(v) => v, Err(e) => { eprintln!("invalid corpus manifest: {e}"); return 2; }
+            };
+            let chunks_raw = match std::fs::read_to_string(&args[2]) {
+                Ok(v) => v, Err(e) => { eprintln!("cannot read corpus chunks: {e}"); return 2; }
+            };
+            let mut chunks = Vec::new();
+            for (index, line) in chunks_raw.lines().enumerate() {
+                if line.trim().is_empty() { continue; }
+                match serde_json::from_str::<CorpusChunk>(line) {
+                    Ok(chunk) => chunks.push(chunk),
+                    Err(e) => { eprintln!("invalid corpus chunk at line {}: {e}", index + 1); return 2; }
+                }
+            }
+            match ledger.import_knowledge(&manifest, &chunks) {
+                Ok(inserted) => {
+                    let (sources, total_chunks) = match ledger.knowledge_counts() {
+                        Ok(counts) => counts, Err(e) => { eprintln!("{e}"); return 2; }
+                    };
+                    println!("{}", serde_json::to_string_pretty(&serde_json::json!({
+                        "status":"INGESTED_UNVERIFIED",
+                        "source_id":manifest.source_id,
+                        "source_sha256":manifest.source_sha256,
+                        "methodology_module":manifest.methodology_module,
+                        "inserted_chunks":inserted,
+                        "knowledge_sources":sources,
+                        "knowledge_chunks":total_chunks,
+                        "eligible_as_formal_proof":false
+                    })).expect("serialize corpus import result"));
+                    0
+                }
+                Err(e) => { eprintln!("corpus import refused: {e}"); 1 }
+            }
+        }
+        "corpus-search" => {
+            if !(2..=3).contains(&args.len()) {
+                eprintln!("corpus-search syntax: corpus-search <text-query> [limit]");
+                return 2;
+            }
+            let limit = match args.get(2).map(|v| v.parse::<usize>()) {
+                None => 10, Some(Ok(n)) if (1..=100).contains(&n) => n,
+                _ => { eprintln!("corpus-search limit must be from 1 to 100"); return 2; }
+            };
+            match ledger.search_knowledge(&args[1], limit) {
+                Ok(results) => {
+                    println!("{}", serde_json::to_string_pretty(&serde_json::json!({
+                        "count":results.len(),
+                        "results":results,
+                        "warning":"Corpus chunks are unverified source material and are not formal proof."
+                    })).expect("serialize corpus search"));
+                    0
+                }
+                Err(e) => { eprintln!("corpus search failed: {e}"); 2 }
+            }
+        }
+        "corpus-stats" => {
+            if args.len() != 1 { eprintln!("corpus-stats accepts no arguments"); return 2; }
+            match ledger.knowledge_counts() {
+                Ok((sources, chunks)) => {
+                    println!("{}", serde_json::to_string_pretty(&serde_json::json!({
+                        "knowledge_sources":sources,"knowledge_chunks":chunks
+                    })).expect("serialize corpus stats"));
+                    0
+                }
+                Err(e) => { eprintln!("corpus stats failed: {e}"); 2 }
             }
         }
         "checkpoint-payload" => {
