@@ -204,7 +204,7 @@ impl Ledger {
     }
 
     pub fn matches_checkpoint(&self, checkpoint: &LedgerCheckpoint) -> Result<bool, String> {
-        validate_checkpoint_v2(checkpoint)?;
+        validate_checkpoint_v3(checkpoint)?;
         let current = self.checkpoint()?;
         Ok(current.database_sha256 == checkpoint.database_sha256
             && current.schema_objects == checkpoint.schema_objects
@@ -216,7 +216,11 @@ impl Ledger {
             && current.proof_reports == checkpoint.proof_reports
             && current.proof_reports_sha256 == checkpoint.proof_reports_sha256
             && current.human_decisions == checkpoint.human_decisions
-            && current.human_decisions_sha256 == checkpoint.human_decisions_sha256)
+            && current.human_decisions_sha256 == checkpoint.human_decisions_sha256
+            && current.knowledge_sources == checkpoint.knowledge_sources
+            && current.knowledge_sources_sha256 == checkpoint.knowledge_sources_sha256
+            && current.knowledge_chunks == checkpoint.knowledge_chunks
+            && current.knowledge_chunks_sha256 == checkpoint.knowledge_chunks_sha256)
     }
 
     /// True only when the current ledger is an append-only extension of the signed checkpoint.
@@ -225,10 +229,12 @@ impl Ledger {
         validate_checkpoint_v2(checkpoint)?;
         let tables = checkpoint_queries();
         let expected_counts = [checkpoint.schema_objects, checkpoint.verification_runs,
-            checkpoint.conjectures, checkpoint.proof_reports, checkpoint.human_decisions];
+            checkpoint.conjectures, checkpoint.proof_reports, checkpoint.human_decisions,
+            checkpoint.knowledge_sources, checkpoint.knowledge_chunks];
         let expected_digests = [&checkpoint.schema_sha256, &checkpoint.verification_runs_sha256,
             &checkpoint.conjectures_sha256, &checkpoint.proof_reports_sha256,
-            &checkpoint.human_decisions_sha256];
+            &checkpoint.human_decisions_sha256, &checkpoint.knowledge_sources_sha256,
+            &checkpoint.knowledge_chunks_sha256];
         for (index, (name, sql)) in tables.iter().enumerate() {
             let (count, digest) = if index == 0 {
                 digest_query(&self.connection, name, sql)?
@@ -381,18 +387,20 @@ impl Ledger {
     }
 }
 
-fn checkpoint_queries() -> [(&'static str, &'static str); 5] {
+fn checkpoint_queries() -> [(&'static str, &'static str); 7] {
     [
         ("schema_objects", "SELECT type, name, tbl_name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND type IN ('table', 'index', 'trigger') ORDER BY type, name"),
         ("verification_runs", "SELECT run_id, created_at_unix_ms, project, module_name, theorem_name, status, source_sha256, report_json FROM verification_runs ORDER BY rowid"),
         ("sequence_conjectures", "SELECT conjecture_id, created_at_unix_ms, status, method, conjecture_json FROM sequence_conjectures ORDER BY rowid"),
         ("sequence_proof_reports", "SELECT proof_id, conjecture_id, created_at_unix_ms, status, report_json FROM sequence_proof_reports ORDER BY rowid"),
         ("human_decisions", "SELECT decision_id, run_id, decision, actor, rationale, created_at_unix_ms, source_sha256, statement_sha256, report_sha256, signature_hex FROM human_decisions ORDER BY rowid"),
+        ("knowledge_sources", "SELECT source_id, source_sha256, scholar, methodology_module, work, source_url, license, evidence_type, epistemic_status, human_review_status, page_count, chunk_count, ingested_at_utc FROM knowledge_sources ORDER BY rowid"),
+        ("knowledge_chunks", "SELECT chunk_id, source_id, source_sha256, scholar, methodology_module, work, domain_json, language, page_or_folio, chunk_index_on_page, chunk_text, chunk_sha256, license, source_url, evidence_type, epistemic_status, human_review_status, eligible_as_formal_proof, ingested_at_utc FROM knowledge_chunks ORDER BY rowid"),
     ]
 }
 
-fn validate_checkpoint_v2(checkpoint: &LedgerCheckpoint) -> Result<(), String> {
-    if checkpoint.domain != "MIZAN-LEDGER-CHECKPOINT-v2" || checkpoint.schema_version != 2 {
+fn validate_checkpoint_v3(checkpoint: &LedgerCheckpoint) -> Result<(), String> {
+    if checkpoint.domain != "MIZAN-LEDGER-CHECKPOINT-v3" || checkpoint.schema_version != 3 {
         return Err("unsupported or invalid MIZAN ledger checkpoint domain/version".into());
     }
     Ok(())
