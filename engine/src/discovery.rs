@@ -1,3 +1,4 @@
+use crate::methodology::{self, MethodologyStep};
 use serde::{Deserialize, Serialize};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -21,56 +22,22 @@ pub struct SequenceConjecture {
     pub next_index: usize,
     pub next_prediction: i128,
     pub limitation: String,
+    pub methodology_trace: Vec<MethodologyStep>,
 }
 
 pub fn discover_sequence(values: &[i128]) -> Result<SequenceConjecture, String> {
-    if values.len() < 4 {
-        return Err("at least four terms are required: three for fitting and one held-out term".into());
-    }
-    if values.len() > 128 {
-        return Err("sequence input is capped at 128 terms to bound exact arithmetic".into());
-    }
+    // TARTEEB: retain the original order and reserve the final observation as a holdout.
+    let (training, holdout_observation) = methodology::tarteeb::partition_observations(values)?;
 
-    // Reserve the final observation as a genuine one-step holdout. The
-    // polynomial is fitted only to the preceding prefix.
-    let training = &values[..values.len() - 1];
-    let mut table = vec![training.to_vec()];
-    while table.last().expect("initial row exists").len() > 1 {
-        let previous = table.last().expect("previous row exists");
-        let mut next = Vec::with_capacity(previous.len() - 1);
-        for pair in previous.windows(2) {
-            next.push(
-                pair[1]
-                    .checked_sub(pair[0])
-                    .ok_or_else(|| "finite-difference arithmetic overflowed i128".to_string())?,
-            );
-        }
-        table.push(next);
-    }
+    // ISTIDLAL: derive an explicit model from the training prefix only.
+    let inference = methodology::istidlal::derive_newton_model(training)?;
+    let degree = inference.degree;
+    let coefficients = inference.coefficients;
 
-    let degree = table
-        .iter()
-        .enumerate()
-        .find(|(_, row)| row.len() >= 2 && row.iter().all(|value| value == &row[0]))
-        .map(|(degree, _)| degree)
-        .ok_or_else(|| {
-            "no stable finite-difference row found in training prefix; no polynomial conjecture emitted".to_string()
-        })?;
-
-    let coefficients = table
-        .iter()
-        .take(degree + 1)
-        .map(|row| row[0])
-        .collect::<Vec<_>>();
-
+    // TAHAQQIQ: challenge the inferred model with the withheld observation.
     let holdout_index = training.len();
     let holdout_prediction = evaluate_newton(&coefficients, holdout_index)?;
-    let holdout_observation = values[holdout_index];
-    if holdout_prediction != holdout_observation {
-        return Err(format!(
-            "candidate rejected by one-step holdout: predicted {holdout_prediction}, observed {holdout_observation}"
-        ));
-    }
+    methodology::tahaqqiq::require_holdout_match(holdout_prediction, holdout_observation)?;
 
     let next_index = values.len();
     let next_prediction = evaluate_newton(&coefficients, next_index)?;
@@ -88,6 +55,8 @@ pub fn discover_sequence(values: &[i128]) -> Result<SequenceConjecture, String> 
             .unwrap_or_default()
             .as_nanos()
     );
+    let limitation = methodology::umran::scope_limit(values.len(), degree);
+    let methodology_trace = methodology::trace(values.len(), training.len(), degree);
 
     Ok(SequenceConjecture {
         conjecture_id,
@@ -99,7 +68,7 @@ pub fn discover_sequence(values: &[i128]) -> Result<SequenceConjecture, String> 
         observed_count: values.len(),
         polynomial_degree: degree,
         newton_coefficients: coefficients,
-        finite_difference_table: table.into_iter().take(degree + 1).collect(),
+        finite_difference_table: inference.finite_difference_table,
         formula,
         holdout_index,
         holdout_prediction,
@@ -107,7 +76,8 @@ pub fn discover_sequence(values: &[i128]) -> Result<SequenceConjecture, String> 
         holdout_match: true,
         next_index,
         next_prediction,
-        limitation: "The candidate passed one held-out observation, but finite data still do not prove a universal sequence law. Independent formal proof or broader counterexample search is required.".into(),
+        limitation,
+        methodology_trace,
     })
 }
 
@@ -186,7 +156,11 @@ mod tests {
         assert_eq!(conjecture.next_index, 6);
         assert_eq!(conjecture.next_prediction, 21);
         assert_eq!(conjecture.status, "UNPROVEN_CONJECTURE");
-        assert!(conjecture.limitation.contains("do not prove"));
+        assert!(conjecture.limitation.contains("does not prove uniqueness"));
+        assert_eq!(conjecture.methodology_trace.iter().map(|step| step.module_id.as_str()).collect::<Vec<_>>(),
+            vec!["TARTEEB", "ISTIDLAL", "TAHAQQIQ", "UMRAN"]);
+        assert_eq!(conjecture.methodology_trace[2].status, "HOLDOUT_PASSED");
+        assert_eq!(conjecture.methodology_trace[3].status, "SCOPE_LIMITED");
     }
 
     #[test]
