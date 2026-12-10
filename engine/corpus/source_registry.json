@@ -1,0 +1,121 @@
+{
+  "schema_version": 1,
+  "registry_id": "MIZAN-FOUR-SCHOLARS-SOURCE-REGISTRY-v1",
+  "created_at": "2026-12-10",
+  "policy": {
+    "text_copies_stored_in_repository": false,
+    "default_ingestion_status": "REGISTERED_NOT_INGESTED",
+    "license": "CC-BY-NC-SA-4.0",
+    "license_scope": "OpenITI digital corpus/transcriptions; underlying historical works may be public domain, but digital corpus rights and edition provenance remain separate.",
+    "commercial_use": "NOT_CLEARED",
+    "rule": "Do not ingest or deploy these transcriptions in a commercial product without separate rights review/permission. Preserve author, editor/transcriber, repository commit, version URI, blob hash, and license attribution."
+  },
+  "sources": [
+    {
+      "source_id": "khwarizmi-al-jabr-alcorpus00037-ara1",
+      "scholar": "Muhammad ibn Musa al-Khwarizmi",
+      "work_ar": "الكتاب المختصر في حساب الجبر والمقابلة",
+      "work_latin": "al-Kitāb al-muḫtaṣar fī ḥisāb al-jabr wa-al-muqābala",
+      "domain": [
+        "mathematics",
+        "algebra"
+      ],
+      "language": "Arabic",
+      "source_kind": "primary_text_transcription",
+      "version_uri": "0232Khwarizmi.JabrWaMuqabala.ALCorpus00037-ara1",
+      "word_count": 8534,
+      "repository": "OpenITI/0250AH",
+      "repository_commit": "f696aad3d7ebc3c4fcaf0ef9f8fd6d17df736797",
+      "text_path": "data/0232Khwarizmi/0232Khwarizmi.JabrWaMuqabala/0232Khwarizmi.JabrWaMuqabala.ALCorpus00037-ara1",
+      "text_git_blob_sha1": "7493436e7ce1297325d7a3a196d78057d343fb58",
+      "metadata_path": "data/0232Khwarizmi/0232Khwarizmi.JabrWaMuqabala/0232Khwarizmi.JabrWaMuqabala.ALCorpus00037-ara1.yml",
+      "metadata_git_blob_sha1": "a355b85f93fe68a10e427752b9ceb14d0d800590",
+      "raw_url": "https://raw.githubusercontent.com/OpenITI/0250AH/f696aad3d7ebc3c4fcaf0ef9f8fd6d17df736797/data/0232Khwarizmi/0232Khwarizmi.JabrWaMuqabala/0232Khwarizmi.JabrWaMuqabala.ALCorpus00037-ara1",
+      "transcriber": "Kaddour Alkassem",
+      "digitization": "Arabic and Latin Corpus, University of Würzburg; converted to OpenITI mARkdown",
+      "quality_status": "REGISTERED_REQUIRES_EDITION_COLLATION",
+      "ingestion_status": "REGISTERED_NOT_INGESTED"
+    },
+    {
+      "source_id": "ibn-al-haytham-kitāb-al-manazir-alcorpus00006-ara2",
+      "scholar": "Ibn al-Haytham",
+      "work_ar": "كتاب المناظر",
+      "work_latin": "Kitāb al-Manāẓir",
+      "domain": [
+        "optics",
+        "mathematics",
+        "experimental-method"
+      ],
+      "language": "Arabic",
+      "source_kind": "primary_text_transcription",
+      "version_uri": "0430IbnHaytham.Manazir.ALCorpus00006-ara2",
+      "word_count": 136044,
+      "repository": "OpenITI/0450AH",
+      "repository_commit": "00b7d8db5f29520b8041900c25daa218cd48b8bd",
+      "text_path": "data/0430IbnHaytham/0430IbnHaytham.Manazir/0430IbnHaytham.Manazir.ALCorpus00006-ara2",
+      "text_git_blob_sha1": "89cbe26f6f6f17b65c10f33ca1fac288c7d9d58f",
+      "metadata_path": "data/0430IbnHaytham/0430IbnHaytham.Manazir/0430IbnHaytham.Manazir.ALCorpus00006-ara2.yml",
+      "metadata_git_blob_sha1": "14b8911bd910a22cfbdaaaea9cd8dfcce207dfba",
+      "raw_url": "https://raw.githubusercontent.com/OpenITI/0450AH/00b7d8db5f29520b8041900c25daa218cd48b8bd/data/0430IbnHaytham/0430IbnHaytham.Manazir/0430IbnHaytham.Manazir.ALCorpus00006-ara2",
+      "transcribers": [
+        "Azzam Hasan",
+        "Kaddour Alkassem",
+        "Samer Alsaj"
+      ],
+      "digitization": "Arabic and Latin Corpus, University of Würzburg; paratext removed in OpenITI clean operation (2023)",
+      "quality_status": "REGISTERED_CLEANED_TEXT_REQUIRES_MANUSCRIPT_COLLATION",
+      "ingestion_status": "REGISTERED_NOT_INGESTED"
+    },
+    {
+      "source_id": "ibn-sina-al-qanun-shamela0010706-ara1",
+      "scholar": "Ibn Sina (Avicenna)",
+      "work_ar": "القانون في الطب",
+      "work_latin": "al-Qānūn fī al-ṭibb",
+      "domain": [
+        "medicine",
+        "logic-of-science",
+        "natural-philosophy"
+      ],
+      "language": "Arabic",
+      "source_kind": "primary_text_transcription",
+      "version_uri": "0428IbnSina.QanunFiTibb.Shamela0010706-ara1",
+      "word_count": 703667,
+      "repository": "OpenITI/0450AH",
+      "repository_commit": "a4a01ae6c957a97ad48e0c9b1af56d529fd1d351",
+      "text_path": "data/0428IbnSina/0428IbnSina.QanunFiTibb/0428IbnSina.QanunFiTibb.Shamela0010706-ara1.completed",
+      "text_git_blob_sha1": "39019e2c5b45b1e3a6b8d06640c6aaed4ab37b78",
+      "metadata_path": "data/0428IbnSina/0428IbnSina.QanunFiTibb/0428IbnSina.QanunFiTibb.Shamela0010706-ara1.yml",
+      "metadata_git_blob_sha1": "11b0f181b253f2b5a9a87ab07964a42f2501ceef",
+      "raw_url": "https://raw.githubusercontent.com/OpenITI/0450AH/a4a01ae6c957a97ad48e0c9b1af56d529fd1d351/data/0428IbnSina/0428IbnSina.QanunFiTibb/0428IbnSina.QanunFiTibb.Shamela0010706-ara1.completed",
+      "quality_status": "QUARANTINED_MANY_TYPOS_MISSING_PARTS_PAGINATION_ERRORS",
+      "quality_notes": "OpenITI metadata explicitly reports incomplete sentences, missing lines/parts, and misplaced or incorrect page numbers. Do not use as a verified source for claim extraction until collated against a reliable edition.",
+      "ingestion_status": "QUARANTINED_NOT_INGESTED"
+    },
+    {
+      "source_id": "ibn-khaldun-kitab-al-ibar-shamela0012320-ara1",
+      "scholar": "Ibn Khaldun",
+      "work_ar": "كتاب العبر وديوان المبتدأ والخبر",
+      "work_latin": "Kitāb al-ʿIbar wa-Dīwān al-Mubtadaʾ wa-al-Khabar",
+      "domain": [
+        "historiography",
+        "social-science",
+        "political-economy",
+        "causal-analysis"
+      ],
+      "language": "Arabic",
+      "source_kind": "primary_text_transcription",
+      "version_uri": "0808IbnKhaldun.Tarikh.Shamela0012320-ara1",
+      "word_count": 1380889,
+      "repository": "OpenITI/0825AH",
+      "repository_commit": "bae1fba53712c020fe43e3e60b37dfe61f2b64a8",
+      "text_path": "data/0808IbnKhaldun/0808IbnKhaldun.Tarikh/0808IbnKhaldun.Tarikh.Shamela0012320-ara1.mARkdown",
+      "text_git_blob_sha1": "1d0b04da4a58d42026f6399c7b91e49ab8c4abf6",
+      "metadata_path": "data/0808IbnKhaldun/0808IbnKhaldun.Tarikh/0808IbnKhaldun.Tarikh.Shamela0012320-ara1.yml",
+      "metadata_git_blob_sha1": "b9c71818f7be22b8d5dabbe2be2d0f6a93179ad7",
+      "raw_url": "https://raw.githubusercontent.com/OpenITI/0825AH/bae1fba53712c020fe43e3e60b37dfe61f2b64a8/data/0808IbnKhaldun/0808IbnKhaldun.Tarikh/0808IbnKhaldun.Tarikh.Shamela0012320-ara1.mARkdown",
+      "quality_status": "REGISTERED_NEEDS_SPECIALIST_REVIEW",
+      "quality_notes": "Metadata identifies a 1981 edition basis and notes specialist review is still needed, especially in volumes 3–5; paratext was removed by OpenITI clean operation (2023).",
+      "ingestion_status": "REGISTERED_NOT_INGESTED"
+    }
+  ]
+}
