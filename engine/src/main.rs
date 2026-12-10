@@ -36,7 +36,7 @@ fn main() {
 }
 
 fn verify() -> VerificationReport {
-    let project_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("lean");
+    let project_dir = lean_project_dir();
     let toolchain_path = project_dir.join("lean-toolchain");
     let expected_toolchain = match std::fs::read_to_string(&toolchain_path) {
         Ok(value) => value.trim().to_owned(),
@@ -188,6 +188,10 @@ fn verify() -> VerificationReport {
     report(ProofStatus::FormallyProven, lean_version, diagnostics)
 }
 
+fn lean_project_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("lean")
+}
+
 fn run(program: &str, args: &[&str], cwd: &Path) -> std::io::Result<Output> {
     Command::new(program).args(args).current_dir(cwd).output()
 }
@@ -270,7 +274,7 @@ mod tests {
     use super::*;
 
     fn run_lean_fixture(path: &str) -> Output {
-        let project_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let project_dir = lean_project_dir();
         run("lake", &["env", "lean", path], &project_dir)
             .unwrap_or_else(|error| panic!("could not execute Lean fixture {path}: {error}"))
     }
