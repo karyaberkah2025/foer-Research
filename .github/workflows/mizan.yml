@@ -85,6 +85,7 @@ jobs:
         run: |
           cargo run --locked -- discover-prove-sequence 7,7,7,7
           cargo run --locked -- discover-prove-sequence 2,5,8,11,14
+          cargo run --locked -- discover-prove-sequence 2,5,12,23,38
 
       - name: Verify persisted conjecture candidates
         run: cargo run --locked -- candidates 5

@@ -1,6 +1,6 @@
 use crate::{
     config::MizanConfig,
-    discovery::SequenceConjecture,
+    discovery::{self, SequenceConjecture},
     verifier,
 };
 use serde::{Deserialize, Serialize};
@@ -48,6 +48,9 @@ pub fn prove_sequence_candidate(
 ) -> SequenceProofReport {
     if candidate.polynomial_degree <= 1 {
         return prove_low_degree_candidate(config, candidate, engine_dir);
+    }
+    if candidate.newton_coefficients != [0, 1, 1] {
+        return prove_general_newton_candidate(config, candidate, engine_dir);
     }
     let created_at_unix_ms = now_unix_ms();
     let suffix = candidate.conjecture_id.strip_prefix("seq-").unwrap_or("");
@@ -265,6 +268,260 @@ theorem {theorem_name} :
     report
 }
 
+
+
+fn prove_general_newton_candidate(
+    config: &MizanConfig,
+    candidate: &SequenceConjecture,
+    engine_dir: &Path,
+) -> SequenceProofReport {
+    let suffix = candidate.conjecture_id.strip_prefix("seq-").unwrap_or("");
+    let safe_id = !suffix.is_empty() && suffix.len() <= 64
+        && suffix.bytes().all(|byte| byte.is_ascii_hexdigit());
+    let degree = candidate.polynomial_degree;
+    let coefficients = &candidate.newton_coefficients;
+    let mut report = SequenceProofReport {
+        proof_id: format!("proof-{}", if safe_id { suffix } else { "invalid" }),
+        conjecture_id: candidate.conjecture_id.clone(),
+        created_at_unix_ms: now_unix_ms(),
+        status: "FORMALIZATION_UNSUPPORTED".into(),
+        formalization: "NEWTON_FINITE_SUM_GENERAL_NAT_COEFFICIENTS_V1".into(),
+        theorem_name: String::new(),
+        statement: String::new(),
+        candidate_model: "finite Newton-basis polynomial with nonnegative natural coefficients".into(),
+        generated_lean_path: String::new(),
+        generated_lean_sha256: String::new(),
+        artifact_sha256: String::new(),
+        lean_version: "unavailable".into(),
+        axiom_dependencies: Vec::new(),
+        checked_observations: 0,
+        diagnostics: Vec::new(),
+        scope_limit: "The Lean theorem proves the finite-sum identity for the explicit Newton-basis polynomial with the recorded natural coefficients, and separately proves every recorded observation. Finite observations do not uniquely determine an arbitrary unknown sequence.".into(),
+    };
+    if !safe_id {
+        report.diagnostics.push("candidate identifier is not a generated seq-<hex> identifier".into());
+        return report;
+    }
+    if degree < 2 || degree > 16 || coefficients.len() != degree + 1
+        || coefficients.iter().any(|value| *value < 0)
+        || candidate.status != "UNPROVEN_CONJECTURE"
+        || candidate.method != "NEWTON_FORWARD_FINITE_DIFFERENCES_WITH_HOLDOUT"
+        || candidate.observations.len() < degree + 3
+        || candidate.observed_count != candidate.observations.len()
+        || candidate.training_observations != candidate.observations[..candidate.observations.len() - 1]
+        || candidate.holdout_index != candidate.training_observations.len()
+        || candidate.holdout_observation != *candidate.observations.last().unwrap()
+        || candidate.holdout_prediction != candidate.holdout_observation
+        || !candidate.holdout_match
+        || candidate.next_index != candidate.observations.len()
+        || candidate.finite_difference_table.len() != degree + 1
+        || candidate.finite_difference_table.iter().map(|row| row.first().copied()).collect::<Option<Vec<_>>>().as_deref() != Some(coefficients.as_slice())
+    {
+        report.diagnostics.push("candidate metadata, coefficient signs, degree cap (16), or finite-difference signature is outside the general Newton formalization domain".into());
+        return report;
+    }
+    for (index, observed) in candidate.observations.iter().enumerate() {
+        match discovery::evaluate_newton(coefficients, index) {
+            Ok(predicted) if predicted == *observed => {}
+            Ok(predicted) => {
+                report.diagnostics.push(format!("observation at index {index} does not match the Newton model: predicted {predicted}, observed {observed}"));
+                return report;
+            }
+            Err(error) => {
+                report.diagnostics.push(format!("Newton model evaluation failed at index {index}: {error}"));
+                return report;
+            }
+        }
+    }
+    match discovery::evaluate_newton(coefficients, candidate.next_index) {
+        Ok(predicted) if predicted == candidate.next_prediction => {}
+        Ok(predicted) => {
+            report.diagnostics.push(format!("next-term prediction does not match the Newton model: expected {predicted}, candidate reports {}", candidate.next_prediction));
+            return report;
+        }
+        Err(error) => {
+            report.diagnostics.push(format!("Newton model next-term evaluation failed: {error}"));
+            return report;
+        }
+    }
+
+    let suffix = suffix.to_ascii_lowercase();
+    let coeff_name = format!("mizan_seq_{suffix}_coeff");
+    let model_name = format!("mizan_seq_{suffix}_model");
+    let sum_name = format!("mizan_seq_{suffix}_sum_identity");
+    let observations_name = format!("mizan_seq_{suffix}_observations");
+    let theorem_name = format!("mizan_seq_{suffix}_formal_bundle");
+    let coefficient_arms = coefficients.iter().enumerate()
+        .map(|(index, value)| format!("  | {index} => {value}"))
+        .collect::<Vec<_>>().join("\n");
+    let coeff_definition = format!(
+        "def {coeff_name} (r : Nat) : Nat :=\n  match r with\n{coefficient_arms}\n  | _ => 0"
+    );
+    let model_definition = format!(
+        "def {model_name} (n : Nat) : Nat := (Finset.range {}).sum (fun r => {coeff_name} r * Nat.choose n r)",
+        coefficients.len()
+    );
+    let sum_statement = format!(
+        "∀ n : Nat, (Finset.range (n + 1)).sum (fun k => {model_name} k) = (Finset.range {}).sum (fun r => {coeff_name} r * Nat.choose (n + 1) (r + 1))",
+        coefficients.len()
+    );
+    let observations = candidate.observations.iter().enumerate()
+        .map(|(index, value)| format!("{model_name} {index} = {value}"))
+        .collect::<Vec<_>>().join(" ∧ ");
+    report.theorem_name = theorem_name.clone();
+    report.statement = format!("({sum_statement}) ∧ ({observations})");
+    report.candidate_model = format!(
+        "a(n) = {}",
+        coefficients.iter().enumerate().map(|(r, c)| format!("{c}*C(n,{r})")).collect::<Vec<_>>().join(" + ")
+    );
+
+    let lean_dir = engine_dir.join(&config.lean.project_dir);
+    let expected_toolchain = match fs::read_to_string(lean_dir.join("lean-toolchain")) {
+        Ok(value) => value.trim().to_owned(),
+        Err(error) => {
+            report.status = "UNKNOWN".into();
+            report.diagnostics.push(format!("cannot read pinned Lean toolchain: {error}"));
+            return report;
+        }
+    };
+    let version = match verifier::run("lean", &["--version"], &lean_dir) {
+        Ok(output) if output.status.success() => String::from_utf8_lossy(&output.stdout).trim().to_owned(),
+        Ok(output) => {
+            report.status = "UNKNOWN".into();
+            report.diagnostics.push(format!("Lean version command failed: {}", String::from_utf8_lossy(&output.stderr)));
+            return report;
+        }
+        Err(error) => {
+            report.status = "UNKNOWN".into();
+            report.diagnostics.push(format!("Lean version command unavailable: {error}"));
+            return report;
+        }
+    };
+    report.lean_version = version.clone();
+    let expected_version = expected_toolchain.rsplit(':').next().unwrap_or(expected_toolchain.as_str()).trim_start_matches('v');
+    if !version.contains(expected_version) {
+        report.status = "UNKNOWN".into();
+        report.diagnostics.push(format!("Lean toolchain drift: expected {expected_version}, detected {version}"));
+        return report;
+    }
+    let build = match verifier::run("lake", &["build", &config.lean.library], &lean_dir) {
+        Ok(output) => output,
+        Err(error) => {
+            report.status = "UNKNOWN".into();
+            report.diagnostics.push(format!("Lake build could not complete: {error}"));
+            return report;
+        }
+    };
+    if !build.status.success() {
+        report.status = "PROOF_FAILED".into();
+        report.diagnostics.push(format!("Lake build failed (exit {:?}); stdout: {}; stderr: {}", build.status.code(), String::from_utf8_lossy(&build.stdout), String::from_utf8_lossy(&build.stderr)));
+        return report;
+    }
+
+    let source = format!(
+        r#"import {module}
+
+/- Generated from a validated finite Newton-basis candidate.
+   The theorem is generic in the coefficient function and finite degree. -/
+{coeff_definition}
+
+{model_definition}
+
+theorem {sum_name} :
+    {sum_statement} := by
+  intro n
+  simpa [{model_name}] using sum_newton_polynomial {coeff_name} {degree} n
+
+theorem {observations_name} :
+    ({observations}) := by
+  norm_num [{model_name}, {coeff_name}]
+
+theorem {theorem_name} :
+    ({sum_statement}) ∧ ({observations}) := by
+  exact ⟨{sum_name}, {observations_name}⟩
+
+#print axioms {theorem_name}
+"#,
+        module = config.lean.module,
+    );
+    let relative = PathBuf::from(".mizan").join("discovery").join(format!("{suffix}.lean"));
+    let full_path = lean_dir.join(&relative);
+    if let Some(parent) = full_path.parent() {
+        if let Err(error) = fs::create_dir_all(parent) {
+            report.status = "UNKNOWN".into();
+            report.diagnostics.push(format!("cannot create generated Lean workspace: {error}"));
+            return report;
+        }
+    }
+    let mut generated = match OpenOptions::new().write(true).create_new(true).open(&full_path) {
+        Ok(file) => file,
+        Err(error) => {
+            report.status = "UNKNOWN".into();
+            report.diagnostics.push(format!("cannot create unique generated Lean source: {error}"));
+            return report;
+        }
+    };
+    if let Err(error) = generated.write_all(source.as_bytes()) {
+        report.status = "UNKNOWN".into();
+        report.diagnostics.push(format!("cannot write generated Lean source: {error}"));
+        return report;
+    }
+    drop(generated);
+    report.generated_lean_path = relative.to_string_lossy().into_owned();
+    report.generated_lean_sha256 = sha256(source.as_bytes());
+    report.artifact_sha256 = match verifier::artifact_digest(engine_dir) {
+        Ok(value) => value,
+        Err(error) => {
+            report.status = "UNKNOWN".into();
+            report.diagnostics.push(format!("cannot digest trusted artifacts: {error}"));
+            return report;
+        }
+    };
+    let relative_string = relative.to_string_lossy().into_owned();
+    let proof = match verifier::run("lake", &["env", "lean", &relative_string], &lean_dir) {
+        Ok(output) => output,
+        Err(error) => {
+            report.status = "UNKNOWN".into();
+            report.diagnostics.push(format!("generated Lean proof check did not complete: {error}"));
+            return report;
+        }
+    };
+    let stdout = String::from_utf8_lossy(&proof.stdout).into_owned();
+    let stderr = String::from_utf8_lossy(&proof.stderr).into_owned();
+    if !proof.status.success() {
+        report.status = "PROOF_FAILED".into();
+        report.diagnostics.push(format!("generated Lean proof failed (exit {:?}): {stderr}", proof.status.code()));
+        report.diagnostics.push(stdout);
+        return report;
+    }
+    let dependencies = match verifier::parse_axiom_dependencies(&stdout, &theorem_name) {
+        Ok(value) => value,
+        Err(error) => {
+            report.status = "UNKNOWN".into();
+            report.diagnostics.push(format!("generated theorem axiom audit is inconclusive: {error}"));
+            report.diagnostics.extend([stdout, stderr]);
+            return report;
+        }
+    };
+    let forbidden = dependencies.iter()
+        .filter(|axiom| !config.lean.allowed_axioms.contains(axiom))
+        .cloned().collect::<Vec<_>>();
+    report.axiom_dependencies = dependencies;
+    if !forbidden.is_empty() {
+        report.status = "PROOF_FAILED".into();
+        report.diagnostics.push(format!("generated theorem uses non-allowlisted axioms: {}", forbidden.join(", ")));
+        report.diagnostics.extend([stdout, stderr]);
+        return report;
+    }
+    report.status = "FORMALLY_PROVEN".into();
+    report.checked_observations = candidate.observations.len();
+    report.diagnostics.push("Lean kernel checked the generic finite-sum identity for the explicit Newton-basis model and every recorded observation.".into());
+    report.diagnostics.push(format!("Lean kernel axiom audit passed: {}", report.axiom_dependencies.join(", ")));
+    report.diagnostics.push(format!("Generated source SHA-256: {}", report.generated_lean_sha256));
+    report.diagnostics.push(format!("Trusted artifact SHA-256: {}", report.artifact_sha256));
+    report.diagnostics.push("This proves the explicit finite Newton model, not uniqueness of an unknown sequence from finite observations.".into());
+    report
+}
 
 fn prove_low_degree_candidate(
     config: &MizanConfig,
@@ -514,6 +771,18 @@ mod tests {
             assert_eq!(report.checked_observations, values.len());
             assert_eq!(report.generated_lean_sha256.len(), 64);
         }
+    }
+
+    #[test]
+    fn live_general_newton_quadratic_with_arbitrary_coefficients_is_formally_proven() {
+        let engine_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let config = MizanConfig::load(&engine_dir.join("mizan.toml")).unwrap();
+        let candidate = discover_sequence(&[2, 5, 12, 23, 38]).unwrap();
+        assert_eq!(candidate.newton_coefficients, vec![2, 3, 4]);
+        let report = prove_sequence_candidate(&config, &candidate, &engine_dir);
+        assert!(report.is_proven(), "{:?}", report.diagnostics);
+        assert_eq!(report.checked_observations, 5);
+        assert_eq!(report.generated_lean_sha256.len(), 64);
     }
 
     #[test]

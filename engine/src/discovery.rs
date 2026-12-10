@@ -111,7 +111,7 @@ pub fn discover_sequence(values: &[i128]) -> Result<SequenceConjecture, String> 
     })
 }
 
-fn evaluate_newton(coefficients: &[i128], n: usize) -> Result<i128, String> {
+pub(crate) fn evaluate_newton(coefficients: &[i128], n: usize) -> Result<i128, String> {
     let mut result = 0i128;
     for (order, coefficient) in coefficients.iter().enumerate() {
         let basis = binomial(n, order)?;
