@@ -412,3 +412,40 @@ Validasi yang telah dilakukan: seluruh sembilan path artefak dapat dibaca kembal
 **Pembaruan validasi Spec v1:** workflow khusus `.github/workflows/spec-validation.yml` dibuat pada commit `c5c3a339f0b062fa38fb40d434370b09e46bcb76`. GitHub Actions run `48749996951` SUCCESS: JSON Schema Draft 2020-12 meta-validation; positive dan negative report fixture; keberadaan delapan dokumen dan lima jawaban adversarial; verifikasi dua signature Ed25519 TEST-ONLY. Job tunggal dan seluruh langkahnya SUCCESS. URL: https://github.com/karyaberkah2025/foer-Research/actions/runs/48749996951. CI ini hanya memvalidasi artefak spesifikasi dan fixture; bukan A1, bukan security audit, bukan validasi signature produksi, dan bukan bukti keamanan sistem.
 
 **Gate status:** Spec v1 COMPLETE sebagai deliverable dokumentasi + schema + validasi CI. A1 belum dimulai. File `engine/trust/trusted-toolchain.toml` dan `.sig`, `trusted-mathlib.toml` dan `.sig` belum dibuat; tidak ada production key atau baseline. Tidak ada patch implementasi A1–B dalam pekerjaan ini.
+
+
+### 11 Desember 2026 — Spec v1.1 adversarial revision (DeepSeek review #1)
+
+- DeepSeek review was treated as an adversarial claim set, not independent repository verification. GPT fetched the current files from `main` before changing them.
+- A1 remains BLOCKED. No A1–B implementation code or production baseline was created in this revision.
+- Trust architecture updated to version 1.0.1: Witness must be externally launched (not Generator descendant), use dedicated UID/GID, ptrace restrictions, seccomp, separate PID/mount/IPC namespaces and inaccessible key custody. Explicit residual: same-host controls are defense-in-depth; host-root/kernel compromise remains in TCB.
+- Witness protocol updated: `FORMALLY_PROVEN` and Witness attestation require `REBUILD_FROM_SOURCE`; Witness rebuilds the complete pinned project + Mathlib source closure in a clean workspace and rejects/ignores untrusted prebuilt OLean inputs. `LOAD_OLEAN` cannot yield FORMALLY_PROVEN or Witness attestation.
+- Challenge protocol clarified: Verifier still generates the CSPRNG challenge; Witness owns the durable challenge store and consumes challenge, inserts nonce, stores attestation/signature in one SQLite/WAL `BEGIN IMMEDIATE` transaction. Signature is not returned before commit. Crash-before-commit rollback and crash-after-commit idempotent retry are specified.
+- Dependency observation strengthened in the spec: inherited FDs must be closed/inspected at exec; unexpected descriptors map to `UNDECLARED_FD`; maps are captured while process is alive at exec and controlled pre-exit stop; mmap/munmap events are traced; io_uring is prohibited or fully observed; environment is created with clearenv/allowlist semantics and hashed.
+- Report schema updated with `statement_canonical_form` (JCS over exact module/declaration/UTF-8 source; no semantic whitespace or alpha normalization claimed), `proof_artifact_mode`, `proof_artifact_hash`, `elaboration_options` + digest, `artifact_store` retrieval protocol, and retrievable toolchain/Mathlib manifest and axiom-policy artifacts. HTTPS-only artifact URIs and recursive unknown-field rejection are required. Schema conditional rejects FORMALLY_PROVEN + LOAD_OLEAN.
+- Architecture adds trusted-time policy (NTP UTC for persisted freshness; monotonic clock for elapsed time only; not RFC 3161), baseline rotation ceremony, and SQLite/WAL ledger durability, hash-chain and externally retained signed checkpoint/restore requirements.
+- TEST_ONLY manifests now include mandatory `deployment_status = "TEST_ONLY"` and are physically separated under `engine/trust/fixtures/`. Production paths are reserved for PRODUCTION manifests and production verification must reject both TEST_ONLY status and fixture paths even if fixture signature verifies.
+- Five required adversarial tests added to TEST_MATRIX: Generator→Witness ptrace EPERM; LOAD_OLEAN rejected for FORMALLY_PROVEN; inherited malicious OLean FD => UNDECLARED_FD; crash/restart challenge transaction consistency; clean-room third-party source rebuild/reproduction. Additional tests cover maps capture, io_uring, TEST_ONLY promotion, NTP and ledger.
+- Each revised specification document retains a `Yang belum dibuktikan` section.
+
+**Revised document commits (directly on main):**
+- `docs/MIZAN_TRUST_ARCHITECTURE_v1.md`: `9979086f62b83a59f2b1261ea9cea7804783eaa8`
+- `docs/WITNESS_PROTOCOL_v1.md`: `7acbdb2a06d34ce0ddcaaa0dad3d45a9aa5e69cf`
+- `docs/VERIFICATION_REPORT_SCHEMA_v1.md`: `44bcb6330d58f4b43b1c71372d3da27572aae415`
+- `schemas/verification_report_v1.json`: `09fc6caed62bc79beefcfe0b884eb9b73db07989`
+- `docs/TEST_MATRIX_v1.md`: `ba23caaffbf5d28813690793d0081f6d98746dd0`
+- `docs/THREAT_MODEL_v1.md`: `6817ad47bdea9384ae81da72db2b9261f39cb431`
+- `docs/TRUSTED_TOOLCHAIN_MANIFEST_v1.md`: `77ed89004d9b3ff5335326be5eab9a32f53a7832`
+- `docs/TRUSTED_MATHLIB_MANIFEST_v1.md`: `94f55b501c03894829bc0b8dd57d10aecc515b48`
+- TEST_ONLY fixture files under `engine/trust/fixtures/`: manifest `5a785d92`, toolchain signature `8343db83`, Mathlib manifest `3aa5c20d`, Mathlib signature `8f1c7243`, fixture public key `14fa47b0`.
+- Spec validation workflow changes: `cf709760e6af31a598cb7205b5186a2528c3d9d3`, followed by TEST_ONLY path/status policy assertions `699638626a37bc9049a0e4dcdd239bfb84c84cc2`.
+
+**CI evidence:**
+- Run `48752812400` (#10) SUCCESS: updated report schema positive/negative fixtures, nested unknown-field rejection, FORMALLY_PROVEN+LOAD_OLEAN rejection, required documents, TEST_ONLY fixture signature verification.
+- Run `48753024338` (#11) SUCCESS: added explicit TEST_ONLY status/path policy-predicate assertions.
+- Run `48753241037` (#16) SUCCESS on final specification commit `94f55b501c03894829bc0b8dd57d10aecc515b48`: JSON Schema meta-validation, positive/negative fixtures, five adversarial sections, TEST_ONLY signature checks and specification-policy gate assertions.
+- CI workflow: https://github.com/karyaberkah2025/foer-Research/actions/runs/48753241037
+
+**Scope limitation:** the CI production-gate test validates the written policy predicate and fixture separation; it does NOT test a production manifest verifier, because that verifier is A1 work and has not been implemented. Likewise, ptrace/seccomp, source rebuild, inherited-FD/maps observation, SQLite crash recovery, NTP and clean-room tests are acceptance requirements, not tests claimed to be implemented or passed here.
+
+**Gate status:** Spec v1.1 adversarial document/schema revision committed and spec-validation CI passed. A1 remains BLOCKED pending implementation and passing of the five blocker acceptance tests. No production key, production manifest, Witness daemon, or A1 code was created.
