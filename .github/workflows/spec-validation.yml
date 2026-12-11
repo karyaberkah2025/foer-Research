@@ -6,6 +6,7 @@ on:
     paths:
       - "docs/**"
       - "schemas/**"
+      - "engine/trust/fixtures/**"
       - ".github/workflows/spec-validation.yml"
   workflow_dispatch:
 
@@ -137,8 +138,14 @@ jobs:
                   (d / "manifest.toml").write_bytes(manifest_path.read_bytes())
                   (d / "signature.bin").write_bytes(bytes.fromhex(signature_path.read_text().strip()))
                   subprocess.run(["openssl", "pkeyutl", "-verify", "-pubin", "-inkey", str(fixture_key), "-rawin", "-in", str(d / "manifest.toml"), "-sigfile", str(d / "signature.bin")], check=True, capture_output=True, text=True)
-              # Specification-level production gate: both fixture status and fixture path are forbidden.
-              production_accepts = parsed.get("deployment_status") == "PRODUCTION" and "engine/trust/fixtures/" not in str(manifest_path)
-              assert not production_accepts, "TEST_ONLY fixture could pass production gate"
+              # Specification-policy predicate only; runtime enforcement is an A1 acceptance test.
+              def production_accepts(path, manifest):
+                  return manifest.get("deployment_status") == "PRODUCTION" and not path.startswith("engine/trust/fixtures/")
+              assert not production_accepts(str(manifest_path), parsed), "TEST_ONLY fixture could pass production gate"
+              production_path = "engine/trust/trusted-toolchain.toml"
+              assert not production_accepts(production_path, parsed), "TEST_ONLY status could pass at production path"
+              promoted_fixture = dict(parsed)
+              promoted_fixture["deployment_status"] = "PRODUCTION"
+              assert not production_accepts(str(manifest_path), promoted_fixture), "fixture path could pass after status edit"
           print("TEST_ONLY fixtures are isolated, correctly signed, and fail the production policy predicate")
           PY
