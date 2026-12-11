@@ -74,9 +74,13 @@ pub fn measure_toolchain(lean_dir: &Path) -> Result<ToolchainManifest, String> {
             libraries.entry(name).or_insert(path);
         }
     }
+    if !libraries.contains_key("libgmp.so") {
+        let path = ldconfig_library("libgmp.so")?;
+        libraries.insert("libgmp.so".to_owned(), path);
+    }
     for required in ["libgmp.so", "ld-linux.so"] {
         let path = libraries.get(required)
-            .ok_or_else(|| format!("ldd observation did not identify required runtime library {required}"))?;
+            .ok_or_else(|| format!("runtime discovery did not identify required library {required}"))?;
         artifacts.push(measure_file(required, path, None)?);
     }
 
@@ -92,7 +96,7 @@ pub fn measure_toolchain(lean_dir: &Path) -> Result<ToolchainManifest, String> {
     Ok(ToolchainManifest {
         schema_version: TOOLCHAIN_SCHEMA_VERSION.to_owned(),
         deployment_status: deployment_status.to_owned(),
-        dependency_observation: "LDD_STATIC_RESOLUTION_A1_0".to_owned(),
+        dependency_observation: "LDD_WITH_LDCONFIG_FALLBACK_A1_0".to_owned(),
         target: format!("{}-{}", env::consts::ARCH, env::consts::OS),
         generated_at_unix_ms: now_unix_ms(),
         artifacts,
@@ -153,6 +157,36 @@ fn elan_which(elan: &Path, name: &str, lean_dir: &Path) -> Result<PathBuf, Strin
         return Err(format!("elan which {name} returned an empty path"));
     }
     PathBuf::from(raw).canonicalize().map_err(|e| format!("cannot resolve Elan-selected {name}: {e}"))
+}
+
+fn ldconfig_library(prefix: &str) -> Result<PathBuf, String> {
+    let output = Command::new("ldconfig").arg("-p").output()
+        .map_err(|e| format!("cannot run ldconfig -p for {prefix}: {e}"))?;
+    if !output.status.success() {
+        return Err(format!("ldconfig -p failed for {prefix}: {}", String::from_utf8_lossy(&output.stderr).trim()));
+    }
+    let architecture_hint = match env::consts::ARCH {
+        "x86_64" => "x86-64",
+        "aarch64" => "aarch64",
+        "x86" => "x86",
+        other => other,
+    };
+    let text = String::from_utf8_lossy(&output.stdout);
+    let mut candidates = Vec::new();
+    for line in text.lines().filter(|line| line.contains(prefix) && line.contains("=>")) {
+        let Some((_, right)) = line.split_once("=>") else { continue };
+        let Some(raw_path) = right.split_whitespace().next() else { continue };
+        let path = PathBuf::from(raw_path);
+        if let Ok(canonical) = path.canonicalize() {
+            if canonical.is_file() {
+                let architecture_match = line.contains(architecture_hint);
+                candidates.push((!architecture_match, canonical));
+            }
+        }
+    }
+    candidates.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+    candidates.into_iter().next().map(|(_, path)| path)
+        .ok_or_else(|| format!("ldd did not expose {prefix}; ldconfig cache also has no usable matching library"))
 }
 
 fn ldd_required_libraries(executable: &Path) -> Result<Vec<(String, PathBuf)>, String> {
