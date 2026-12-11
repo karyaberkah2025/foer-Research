@@ -20,6 +20,7 @@ Required top-level fields:
 | Field | Type | Requirement |
 |---|---|---|
 | manifest_format | integer | Exactly 1. |
+| deployment_status | string | Required; production manifests MUST be PRODUCTION. TEST_ONLY is forbidden in production verification. |
 | key_id | string | Signing-key identifier; must resolve to approved pinned key. |
 | created_at | RFC 3339 UTC | Baseline creation time. |
 | lean_version | string | Exact reported Lean version/build identity. |
@@ -35,10 +36,11 @@ The effective runtime closure includes ELF interpreter, statically/dynamically l
 
 ## 3. Example manifest (illustrative only)
 
-The following exact bytes were signed with the TEST-ONLY Ed25519 key shown below. Hashes and version are intentionally illustrative and MUST NOT be deployed as a trusted production baseline.
+The following exact bytes are a TEST_ONLY fixture signed with a dedicated fixture key. The fixture exists only under `engine/trust/fixtures/`; it is not a deployable baseline. Hashes and version are intentionally illustrative and MUST NOT be deployed as a trusted production baseline.
 
 ```toml
 manifest_format = 1
+deployment_status = "TEST_ONLY"
 key_id = "mizan-spec-example-test-only"
 created_at = "2026-12-11T00:00:00Z"
 lean_version = "Lean 4.x (illustrative; not a deployable baseline)"
@@ -56,14 +58,14 @@ runtime_deps = []
 Detached signature `trusted-toolchain.toml.sig` as lowercase hexadecimal Ed25519 signature:
 
 ```text
-fe9414a6a3eb0db8876a0dbe18730499005aecc3860a52a44539b2ac6b4e14870d673e91f71137bcd6574b595b812d380e71e6ce6c5c68229dbd514dc415720b
+c20b42ee14606cdce3c16aff0ef5433a61100bf58c999dec17b52a21f2c19c2aabc7e1a78dd646eae4160dd4641dfaeea1b48a4bec2f0957f4024af1dcada903
 ```
 
 Corresponding TEST-ONLY public key:
 
 ```pem
 -----BEGIN PUBLIC KEY-----
-MCowBQYDK2VwAyEAHHcJFzWCuYnZaP4zGsJN5W97602QWWlGVsLD6ewd6BU=
+MCowBQYDK2VwAyEAhrcC3JZVsLTezWlgiZo16jZnfUbBfC/FwpoI+QtpvHM=
 -----END PUBLIC KEY-----
 ```
 
@@ -88,7 +90,14 @@ The signature was verified against the exact sample bytes using OpenSSL Ed25519 
 - Keep historical public keys and revocation records for audit; never silently rewrite old signatures.
 - Prefer offline signing or hardware-backed custody (YubiKey/HSM). Record operator, ceremony, device/key identifier, approvals and timestamp.
 
-## 6. Acceptance tests
+## 6. TEST_ONLY versus PRODUCTION separation
+
+- Production manifest paths are reserved exclusively for `deployment_status = "PRODUCTION"` and signatures from the release-pinned production key.
+- Signed examples and test keys MUST live only under `engine/trust/fixtures/`, using fixture-specific filenames. They MUST NOT be copied or symlinked into production manifest paths.
+- Production verification rejects `deployment_status = "TEST_ONLY"` before any baseline is loaded, and rejects any manifest resolved from a fixture path even if its signature is valid.
+- CI MUST test both rejection conditions with a valid fixture signature. The field is an additional safety gate, not a substitute for key pinning or path enforcement.
+
+## 7. Acceptance tests
 
 - Modify `trusted-toolchain.toml` without updating signature: CI rejects.
 - Sign modified manifest with a key whose fingerprint differs from the release-pinned key: CI rejects.
@@ -97,10 +106,10 @@ The signature was verified against the exact sample bytes using OpenSSL Ed25519 
 - Replace ELF interpreter or load an undeclared plugin: integrity/dependency audit fails closed.
 - Verify the illustrative fixture signature with the included TEST-ONLY public key; reject it when checked against a different pinned key.
 
-## 7. Yang belum dibuktikan
+## 8. Yang belum dibuktikan
 
 - The production release binary does not yet contain the final pinned trust-anchor public key.
-- No production manifest or signature exists yet; this document's signature fixture is explicitly test-only.
+- No production manifest or signature exists yet; the signed fixture is explicitly TEST_ONLY and is stored outside production paths.
 - The actual Lean/Lake/Elan/runtime hashes have not been measured on a supported deployment host.
 - Completeness of runtime dependency discovery, including all `dlopen` behavior, awaits A1/A2 instrumentation and adversarial tests.
 - Offline/HSM key custody, rotation and revocation have not been operationally exercised.
