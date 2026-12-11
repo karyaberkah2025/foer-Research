@@ -58,7 +58,24 @@ fn plan_newton_lemma_search(coefficients: &[i128]) -> Result<LemmaSearchPlan, St
     if coefficients.is_empty() || coefficients.len() > 17 {
         return Err("lemma search is bounded to signed Newton degree 0..=16".into());
     }
-    let mut obligations = Vec::new();
+    let mut obligations = vec![
+        LemmaObligation {
+            lemma_id: "sum_choose_fixed".into(),
+            role: "TRUSTED_LIBRARY_LEMMA".into(),
+            coefficient_order: None,
+            coefficient: None,
+            reusable_lemma: "Mizan.sum_choose_fixed".into(),
+            depends_on: vec![],
+        },
+        LemmaObligation {
+            lemma_id: "sum_scaled_choose_int".into(),
+            role: "TRUSTED_LIBRARY_LEMMA".into(),
+            coefficient_order: None,
+            coefficient: None,
+            reusable_lemma: "Mizan.sum_scaled_choose_int".into(),
+            depends_on: vec!["sum_choose_fixed".into()],
+        },
+    ];
     for (order, coefficient) in coefficients.iter().enumerate().filter(|(_, value)| **value != 0) {
         obligations.push(LemmaObligation {
             lemma_id: format!("scaled-binomial-sum-r{order}"),
@@ -66,7 +83,7 @@ fn plan_newton_lemma_search(coefficients: &[i128]) -> Result<LemmaSearchPlan, St
             coefficient_order: Some(order),
             coefficient: Some(coefficient.to_string()),
             reusable_lemma: "sum_scaled_choose_int".into(),
-            depends_on: vec!["sum_choose_fixed".into()],
+            depends_on: vec!["sum_scaled_choose_int".into()],
         });
     }
     let term_dependencies = obligations.iter().map(|item| item.lemma_id.clone()).collect::<Vec<_>>();
@@ -984,6 +1001,8 @@ mod tests {
     #[test]
     fn lemma_search_plan_is_a_closed_acyclic_dependency_graph() {
         let plan = plan_newton_lemma_search(&[2, 3, 4]).unwrap();
+        assert!(plan.obligations.iter().any(|item| item.lemma_id == "sum_choose_fixed"));
+        assert!(plan.obligations.iter().any(|item| item.lemma_id == "sum_scaled_choose_int"));
         assert!(plan.obligations.iter().any(|item| item.lemma_id == "finite-difference-coefficient-model"));
         assert!(validate_lemma_search_plan(&plan).is_ok());
         assert!(plan.scope_limit.contains("not general-domain conjecture"));
