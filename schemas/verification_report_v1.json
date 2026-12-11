@@ -1,0 +1,233 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mizan.invalid/schemas/verification_report_v1.json",
+  "title": "MIZAN Verification Report v1",
+  "description": "Evidence envelope for independent verification; not a human acceptance decision.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "report_id",
+    "run_id",
+    "created_at",
+    "verification_result",
+    "statement",
+    "proof_term",
+    "source_closure",
+    "olean_closure",
+    "toolchain",
+    "mathlib",
+    "axiom_policy",
+    "execution",
+    "evidence"
+  ],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "report_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "run_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "created_at": { "type": "string", "format": "date-time" },
+    "verification_result": {
+      "type": "string",
+      "enum": ["FORMALLY_PROVEN", "PROOF_FAILED", "UNKNOWN", "CONDITIONAL"]
+    },
+    "statement": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["module", "declaration", "lean_source", "sha256"],
+      "properties": {
+        "module": { "type": "string", "minLength": 1 },
+        "declaration": { "type": "string", "minLength": 1 },
+        "lean_source": { "type": "string", "minLength": 1 },
+        "sha256": { "$ref": "#/$defs/sha256" }
+      }
+    },
+    "proof_term": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["artifact", "sha256", "media_type"],
+      "properties": {
+        "artifact": { "$ref": "#/$defs/artifactRef" },
+        "sha256": { "$ref": "#/$defs/sha256" },
+        "media_type": { "type": "string", "const": "text/x-lean" }
+      }
+    },
+    "source_closure": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["closure_sha256", "manifest", "artifacts"],
+      "properties": {
+        "closure_sha256": { "$ref": "#/$defs/sha256" },
+        "manifest": { "$ref": "#/$defs/artifactRef" },
+        "artifacts": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/artifact" }
+        }
+      }
+    },
+    "olean_closure": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["closure_sha256", "artifacts"],
+      "properties": {
+        "closure_sha256": { "$ref": "#/$defs/sha256" },
+        "artifacts": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/artifact" }
+        }
+      }
+    },
+    "toolchain": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "manifest_sha256",
+        "lean_version",
+        "lean_sha256",
+        "lake_sha256",
+        "elan_sha256",
+        "elf_interp_sha256",
+        "runtime_deps"
+      ],
+      "properties": {
+        "manifest_sha256": { "$ref": "#/$defs/sha256" },
+        "lean_version": { "type": "string", "minLength": 1 },
+        "lean_sha256": { "$ref": "#/$defs/sha256" },
+        "lake_sha256": { "$ref": "#/$defs/sha256" },
+        "elan_sha256": { "$ref": "#/$defs/sha256" },
+        "elf_interp_sha256": { "$ref": "#/$defs/sha256" },
+        "runtime_deps": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/runtimeDependency" }
+        }
+      }
+    },
+    "mathlib": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["manifest_sha256", "repository", "commit", "tree_hash", "manifest_digest", "olean_marker_sha256"],
+      "properties": {
+        "manifest_sha256": { "$ref": "#/$defs/sha256" },
+        "repository": { "type": "string", "format": "uri" },
+        "commit": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+        "tree_hash": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+        "manifest_digest": { "$ref": "#/$defs/sha256" },
+        "olean_marker_sha256": { "$ref": "#/$defs/sha256" }
+      }
+    },
+    "axiom_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["domain_id", "policy_version", "policy_hash", "allowed_axioms", "forbidden_axioms", "actual_axioms", "human_approval"],
+      "properties": {
+        "domain_id": { "type": "string", "minLength": 1 },
+        "policy_version": { "type": "string", "minLength": 1 },
+        "policy_hash": { "$ref": "#/$defs/sha256" },
+        "allowed_axioms": { "type": "array", "items": { "type": "string" }, "uniqueItems": true },
+        "forbidden_axioms": { "type": "array", "items": { "type": "string" }, "uniqueItems": true },
+        "actual_axioms": { "type": "array", "items": { "type": "string" }, "uniqueItems": true },
+        "human_approval": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["approval_id", "approved_at", "approver_key_id"],
+          "properties": {
+            "approval_id": { "type": "string", "minLength": 1 },
+            "approved_at": { "type": "string", "format": "date-time" },
+            "approver_key_id": { "type": "string", "minLength": 1 }
+          }
+        }
+      }
+    },
+    "execution": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["exit_classification", "exit_code", "started_at", "duration_ms", "dependency_audit", "environment", "resources"],
+      "properties": {
+        "exit_classification": {
+          "type": "string",
+          "enum": ["SUCCESS", "PROOF_FAILED", "TIMEOUT", "OOM", "EXTERNAL_KILL", "CRASH", "UNKNOWN"]
+        },
+        "exit_code": { "type": ["integer", "null"] },
+        "started_at": { "type": "string", "format": "date-time" },
+        "duration_ms": { "type": "integer", "minimum": 0 },
+        "dependency_audit": {
+          "type": "string",
+          "enum": ["PASS", "MISMATCH", "INCOMPLETE", "NOT_RUN"]
+        },
+        "environment": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["locale", "timezone", "lean_path_empty", "ld_preload_empty", "ld_library_path_empty", "environment_sha256"],
+          "properties": {
+            "locale": { "type": "string" },
+            "timezone": { "type": "string" },
+            "lean_path_empty": { "type": "boolean" },
+            "ld_preload_empty": { "type": "boolean" },
+            "ld_library_path_empty": { "type": "boolean" },
+            "environment_sha256": { "$ref": "#/$defs/sha256" }
+          }
+        },
+        "resources": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["peak_memory_bytes", "cpu_time_ms", "cgroup_oom_kill_count"],
+          "properties": {
+            "peak_memory_bytes": { "type": ["integer", "null"], "minimum": 0 },
+            "cpu_time_ms": { "type": ["integer", "null"], "minimum": 0 },
+            "cgroup_oom_kill_count": { "type": "integer", "minimum": 0 }
+          }
+        }
+      }
+    },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["trace", "verifier_log", "kernel_check_record"],
+      "properties": {
+        "trace": { "$ref": "#/$defs/artifactRef" },
+        "verifier_log": { "$ref": "#/$defs/artifactRef" },
+        "kernel_check_record": { "$ref": "#/$defs/artifactRef" },
+        "additional": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/artifact" }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "artifactRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["uri", "sha256", "size_bytes"],
+      "properties": {
+        "uri": { "type": "string", "format": "uri" },
+        "sha256": { "$ref": "#/$defs/sha256" },
+        "size_bytes": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "artifact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sha256", "size_bytes", "kind"],
+      "properties": {
+        "path": { "type": "string", "minLength": 1 },
+        "sha256": { "$ref": "#/$defs/sha256" },
+        "size_bytes": { "type": "integer", "minimum": 0 },
+        "kind": { "type": "string", "minLength": 1 }
+      }
+    },
+    "runtimeDependency": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sha256", "elf_build_id"],
+      "properties": {
+        "path": { "type": "string", "minLength": 1 },
+        "sha256": { "$ref": "#/$defs/sha256" },
+        "elf_build_id": { "type": ["string", "null"] }
+      }
+    }
+  }
+}
