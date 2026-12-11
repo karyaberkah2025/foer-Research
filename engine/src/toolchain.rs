@@ -311,7 +311,6 @@ fn compare_manifests(expected: &ToolchainManifest, observed: &ToolchainManifest)
     else { ToolchainReport::unknown(errors, REQUIRED_ARTIFACTS.len()) }
 }
 
-#[cfg(test)]
 fn verify_artifact_files(manifest: &ToolchainManifest) -> ToolchainReport {
     if let Err(e) = validate_artifact_set(&manifest.artifacts) {
         return ToolchainReport::unknown(vec![e], manifest.artifacts.len());
@@ -390,49 +389,76 @@ fn now_unix_ms() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs::OpenOptions;
+    use std::io::Write;
 
-    fn fixture_manifest() -> (PathBuf, ToolchainManifest) {
-        let root = unique_temp_dir("mizan-toolchain-tamper").unwrap();
-        let mut artifacts = Vec::new();
-        for name in REQUIRED_ARTIFACTS {
-            let path = root.join(name);
-            fs::write(&path, format!("initial trusted bytes for {name}")).unwrap();
-            artifacts.push(ArtifactHash {
-                name: name.to_owned(),
-                path: path.display().to_string(),
-                sha256: sha256_file(&path).unwrap(),
-                version: None,
-            });
+    fn actual_lean_dir() -> PathBuf {
+        let cwd = env::current_dir().expect("current directory");
+        for candidate in [cwd.join("lean"), cwd.join("engine/lean"), cwd.clone()] {
+            if candidate.join("lean-toolchain").is_file() {
+                return candidate.canonicalize().expect("canonical Lean project path");
+            }
         }
-        let manifest = ToolchainManifest {
-            schema_version: TOOLCHAIN_SCHEMA_VERSION.to_owned(),
-            deployment_status: "PRODUCTION".to_owned(),
-            dependency_observation: "TEST_FIXTURE".to_owned(),
-            target: format!("{}-{}", env::consts::ARCH, env::consts::OS),
-            generated_at_unix_ms: now_unix_ms(),
-            artifacts,
-        };
-        (root, manifest)
+        panic!("CI must run integration tests from engine/ with engine/lean/lean-toolchain present");
+    }
+
+    fn copy_actual_toolchain() -> (PathBuf, ToolchainManifest) {
+        let measured = measure_toolchain(&actual_lean_dir())
+            .expect("measure the real Lean/Elan installation and its runtime dependencies");
+        assert_eq!(measured.dependency_observation, "LDD_WITH_LDCONFIG_FALLBACK_A1_0");
+        assert_eq!(measured.artifacts.len(), REQUIRED_ARTIFACTS.len());
+        let root = unique_temp_dir("mizan-actual-toolchain-tamper").expect("create isolated copy directory");
+        let mut copied = measured.clone();
+        for artifact in &mut copied.artifacts {
+            let source = PathBuf::from(&artifact.path);
+            assert!(source.is_file(), "measured artifact must exist: {}", source.display());
+            let destination = root.join(&artifact.name);
+            fs::copy(&source, &destination)
+                .unwrap_or_else(|e| panic!("copy actual {} from {}: {e}", artifact.name, source.display()));
+            artifact.path = destination.display().to_string();
+        }
+        assert_eq!(verify_artifact_files(&copied).status, "PASS");
+        (root, copied)
+    }
+
+    fn append_tamper_byte(path: &Path) {
+        let mut file = OpenOptions::new().append(true).open(path)
+            .unwrap_or_else(|e| panic!("open isolated artifact copy {}: {e}", path.display()));
+        file.write_all(b"\nMIZAN_TAMPER_SENTINEL\n").expect("append tamper sentinel");
+        file.sync_all().expect("flush tampered artifact copy");
     }
 
     #[test]
-    fn tampered_lean_binary_returns_unknown() {
-        let (root, manifest) = fixture_manifest();
-        fs::write(root.join("lean"), b"tampered lean executable").unwrap();
+    fn actual_ci_toolchain_inventory_contains_all_required_artifacts() {
+        let manifest = measure_toolchain(&actual_lean_dir()).expect("measure actual CI toolchain");
+        validate_artifact_set(&manifest.artifacts).expect("validate actual artifact inventory");
+        for artifact in &manifest.artifacts {
+            let path = Path::new(&artifact.path);
+            assert!(path.is_file(), "{} must resolve to an actual file", artifact.name);
+            assert_eq!(sha256_file(path).unwrap(), artifact.sha256, "{} hash must match bytes", artifact.name);
+        }
+    }
+
+    #[test]
+    fn tampered_actual_lean_binary_copy_returns_unknown() {
+        let (root, manifest) = copy_actual_toolchain();
+        let lean = manifest.artifacts.iter().find(|a| a.name == "lean").unwrap();
+        append_tamper_byte(Path::new(&lean.path));
         let report = verify_artifact_files(&manifest);
         assert_eq!(report.status, "UNKNOWN");
         assert!(report.errors.iter().any(|e| e.starts_with("lean: SHA-256 mismatch")));
-        let _ = fs::remove_dir_all(root);
+        fs::remove_dir_all(root).expect("remove isolated toolchain copies");
     }
 
     #[test]
-    fn tampered_libgmp_returns_unknown() {
-        let (root, manifest) = fixture_manifest();
-        fs::write(root.join("libgmp.so"), b"tampered libgmp shared object").unwrap();
+    fn tampered_actual_libgmp_copy_returns_unknown() {
+        let (root, manifest) = copy_actual_toolchain();
+        let gmp = manifest.artifacts.iter().find(|a| a.name == "libgmp.so").unwrap();
+        append_tamper_byte(Path::new(&gmp.path));
         let report = verify_artifact_files(&manifest);
         assert_eq!(report.status, "UNKNOWN");
         assert!(report.errors.iter().any(|e| e.starts_with("libgmp.so: SHA-256 mismatch")));
-        let _ = fs::remove_dir_all(root);
+        fs::remove_dir_all(root).expect("remove isolated toolchain copies");
     }
 
     #[test]
@@ -457,15 +483,14 @@ mod tests {
         let public_pem = fs::read_to_string(&public).unwrap();
         verify_ed25519_signature(bytes, &signature_hex, &public_pem).unwrap();
         assert!(verify_ed25519_signature(b"changed manifest", &signature_hex, &public_pem).is_err());
-        let _ = fs::remove_dir_all(root);
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
     fn bootstrap_manifest_is_not_a_production_baseline() {
-        let (root, mut manifest) = fixture_manifest();
+        let mut manifest = measure_toolchain(&actual_lean_dir()).expect("measure actual CI toolchain");
         manifest.deployment_status = "BOOTSTRAP_ONLY".into();
         assert_ne!(manifest.deployment_status, "PRODUCTION");
         assert!(validate_artifact_set(&manifest.artifacts).is_ok());
-        let _ = fs::remove_dir_all(root);
     }
 }
