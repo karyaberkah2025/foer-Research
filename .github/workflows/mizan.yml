@@ -21,6 +21,8 @@ jobs:
     name: Rust orchestration, Lake build, and Lean axiom audit
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      MIZAN_REQUIRE_CHECKER_SANDBOX: "1"
     defaults:
       run:
         working-directory: engine
@@ -45,12 +47,24 @@ jobs:
           lake --version
         working-directory: engine/lean
 
+      - name: Provision and smoke-test read-only network-isolated checker sandbox
+        shell: bash
+        run: |
+          if ! command -v bwrap >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y bubblewrap
+          fi
+          bwrap --version
+          bwrap --die-with-parent --new-session --unshare-net --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp --chdir "$GITHUB_WORKSPACE/engine" -- /usr/bin/test -r Cargo.toml
+
       - name: Download Mathlib build cache
         run: lake exe cache get
         working-directory: engine/lean
 
-      - name: Build MIZAN Lean library and finite-sum lemmas
-        run: lake build Mizan
+      - name: Clean and rehash-build only trusted MIZAN Lean package
+        run: |
+          lake clean mizan
+          lake --rehash build Mizan
         working-directory: engine/lean
 
       - name: Verify Rust toolchain
@@ -222,7 +236,32 @@ jobs:
           PY
 
       - name: Run unit and live Lean adversarial tests
-        run: cargo test --locked
+        run: cargo test --locked -- --test-threads=1
+
+      - name: Build optimized Rust release binary
+        run: cargo build --release --locked
+
+      - name: Run optimized Rust release tests
+        run: cargo test --release --locked -- --test-threads=1
+
+      - name: Verify MIZAN-owned .olean tamper recovery
+        shell: bash
+        run: |
+          artifact="lean/.lake/build/lib/lean/Mizan/Main.olean"
+          test -f "$artifact"
+          printf 'MIZAN_OLEAN_TAMPER_SENTINEL' > "$artifact"
+          cargo run --locked > .mizan/olean-recovery-report.json
+          if grep -a -q 'MIZAN_OLEAN_TAMPER_SENTINEL' "$artifact"; then
+            echo "MIZAN-owned .olean was not rebuilt after tampering" >&2
+            exit 1
+          fi
+          python3 - <<'PY'
+          import json, pathlib
+          report=json.loads(pathlib.Path(".mizan/olean-recovery-report.json").read_text(encoding="utf-8"))
+          status=report["status"]
+          assert status == "FORMALLY_PROVEN" or status.get("status") == "FORMALLY_PROVEN"
+          print("tampered MIZAN-owned .olean was discarded and rebuilt from pinned source")
+          PY
 
       - name: Run MIZAN proof-integrity verifier
         run: cargo run --locked

@@ -35,6 +35,74 @@ pub struct SequenceProofReport {
     pub scope_limit: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+struct LemmaObligation {
+    lemma_id: String,
+    role: String,
+    coefficient_order: Option<usize>,
+    coefficient: Option<String>,
+    reusable_lemma: String,
+    depends_on: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+struct LemmaSearchPlan {
+    schema_version: u32,
+    search_family: String,
+    search_order: Vec<String>,
+    obligations: Vec<LemmaObligation>,
+    scope_limit: String,
+}
+
+fn plan_newton_lemma_search(coefficients: &[i128]) -> Result<LemmaSearchPlan, String> {
+    if coefficients.is_empty() || coefficients.len() > 17 {
+        return Err("lemma search is bounded to signed Newton degree 0..=16".into());
+    }
+    let mut obligations = Vec::new();
+    for (order, coefficient) in coefficients.iter().enumerate().filter(|(_, value)| **value != 0) {
+        obligations.push(LemmaObligation {
+            lemma_id: format!("scaled-binomial-sum-r{order}"),
+            role: "TERM_SUMMATION_INSTANCE".into(),
+            coefficient_order: Some(order),
+            coefficient: Some(coefficient.to_string()),
+            reusable_lemma: "sum_scaled_choose_int".into(),
+            depends_on: vec!["sum_choose_fixed".into()],
+        });
+    }
+    let term_dependencies = obligations.iter().map(|item| item.lemma_id.clone()).collect::<Vec<_>>();
+    obligations.push(LemmaObligation {
+        lemma_id: "finite-sum-reconstruction".into(),
+        role: "FINITE_SUM_REARRANGEMENT".into(),
+        coefficient_order: None,
+        coefficient: None,
+        reusable_lemma: "Finset.sum_comm + Finset.sum_congr".into(),
+        depends_on: term_dependencies,
+    });
+    obligations.push(LemmaObligation {
+        lemma_id: "observation-conjunction".into(),
+        role: "MODEL_OBSERVATION_CHECK".into(),
+        coefficient_order: None,
+        coefficient: None,
+        reusable_lemma: "Lean norm_num".into(),
+        depends_on: vec!["finite-difference-coefficient-model".into()],
+    });
+    obligations.push(LemmaObligation {
+        lemma_id: "formal-bundle".into(),
+        role: "FINAL_THEOREM_BUNDLE".into(),
+        coefficient_order: None,
+        coefficient: None,
+        reusable_lemma: "Lean kernel checked conjunction".into(),
+        depends_on: vec!["finite-sum-reconstruction".into(), "observation-conjunction".into()],
+    });
+    Ok(LemmaSearchPlan {
+        schema_version: 1,
+        search_family: "SIGNED_INTEGER_NEWTON_FINITE_SUM".into(),
+        search_order: vec!["TERMWISE_SCALED_BINOMIAL_LEMMAS".into(),"GENERIC_NEWTON_FINITE_SUM_FALLBACK".into()],
+        obligations,
+        scope_limit: "Bounded library-directed lemma planning for signed-integer Newton polynomials, degree <=16; not general-domain conjecture or lemma discovery.".into(),
+    })
+}
+
 impl SequenceProofReport {
     pub fn is_proven(&self) -> bool {
         self.status == "FORMALLY_PROVEN"
@@ -132,17 +200,9 @@ pub fn prove_sequence_candidate(
         return report;
     }
 
-    let build = match verifier::run("lake", &["build", &config.lean.library], &lean_dir) {
-        Ok(output) => output,
-        Err(error) => {
-            report.status = "UNKNOWN".into();
-            report.diagnostics.push(format!("Lake build could not complete: {error}"));
-            return report;
-        }
-    };
-    if !build.status.success() {
-        report.status = "PROOF_FAILED".into();
-        report.diagnostics.push(format!("Lake build failed (exit {:?}); stdout: {}; stderr: {}", build.status.code(), String::from_utf8_lossy(&build.stdout), String::from_utf8_lossy(&build.stderr)));
+    if let Err(error) = verifier::rebuild_trusted_lean_library(&lean_dir, &config.lean.library) {
+        report.status = "UNKNOWN".into();
+        report.diagnostics.push(format!("targeted clean/re-hash Lean build failed: {error}"));
         return report;
     }
 
@@ -224,7 +284,15 @@ theorem {theorem_name} :
     };
 
     let relative_string = relative.to_string_lossy().into_owned();
-    let proof = match verifier::run("lake", &["env", "lean", &relative_string], &lean_dir) {
+    let import_digests_before = match verifier::lean_import_dependency_digests(&lean_dir, &relative_string) {
+        Ok(value) => value,
+        Err(error) => { report.status = "UNKNOWN".into(); report.diagnostics.push(format!("cannot hash Lean source/.olean closure before checking: {error}")); return report; }
+    };
+    let import_closure_diagnostic = format!(
+        "Lean source closure SHA-256 {}; .olean closure SHA-256 {}; checker isolation {}",
+        import_digests_before.source_sha256, import_digests_before.olean_sha256, verifier::checker_isolation_label()
+    );
+    let proof = match verifier::run_lean_checker("lake", &["env", "lean", "--trust=0", &relative_string], &lean_dir) {
         Ok(output) => output,
         Err(error) => {
             report.status = "UNKNOWN".into();
@@ -232,6 +300,16 @@ theorem {theorem_name} :
             return report;
         }
     };
+    let import_digests_after = match verifier::lean_import_dependency_digests(&lean_dir, &relative_string) {
+        Ok(value) => value,
+        Err(error) => { report.status = "UNKNOWN".into(); report.diagnostics.push(format!("cannot recheck Lean source/.olean closure: {error}")); return report; }
+    };
+    if import_digests_before != import_digests_after {
+        report.status = "UNKNOWN".into();
+        report.diagnostics.push("Lean source/.olean import closure changed during checker execution".into());
+        return report;
+    }
+    report.diagnostics.push(import_closure_diagnostic);
     if let Err(error) = ensure_generated_source_digest(&full_path, &report.generated_lean_sha256, "after Lean check") {
         report.status = "UNKNOWN".into();
         report.diagnostics.push(error);
@@ -356,10 +434,20 @@ fn prove_general_newton_candidate(
         }
     }
 
+    let lemma_plan = match plan_newton_lemma_search(coefficients) {
+        Ok(plan) => plan,
+        Err(error) => { report.diagnostics.push(error); return report; }
+    };
+    report.diagnostics.push(format!(
+        "LEMMA_SEARCH_PLAN: {}",
+        serde_json::to_string(&lemma_plan).unwrap_or_else(|_| "{\"serialization\":\"failed\"}".into())
+    ));
+
     let suffix = suffix.to_ascii_lowercase();
     let coeff_name = format!("mizan_seq_{suffix}_coeff");
     let model_name = format!("mizan_seq_{suffix}_model");
     let sum_name = format!("mizan_seq_{suffix}_sum_identity");
+    let scaled_sum_name = format!("mizan_seq_{suffix}_scaled_binomial_sum");
     let observations_name = format!("mizan_seq_{suffix}_observations");
     let theorem_name = format!("mizan_seq_{suffix}_formal_bundle");
     let coefficient_arms = coefficients.iter().enumerate()
@@ -415,33 +503,44 @@ fn prove_general_newton_candidate(
         report.diagnostics.push(format!("Lean toolchain drift: expected {expected_version}, detected {version}"));
         return report;
     }
-    let build = match verifier::run("lake", &["build", &config.lean.library], &lean_dir) {
-        Ok(output) => output,
-        Err(error) => {
-            report.status = "UNKNOWN".into();
-            report.diagnostics.push(format!("Lake build could not complete: {error}"));
-            return report;
-        }
-    };
-    if !build.status.success() {
-        report.status = "PROOF_FAILED".into();
-        report.diagnostics.push(format!("Lake build failed (exit {:?}); stdout: {}; stderr: {}", build.status.code(), String::from_utf8_lossy(&build.stdout), String::from_utf8_lossy(&build.stderr)));
+    if let Err(error) = verifier::rebuild_trusted_lean_library(&lean_dir, &config.lean.library) {
+        report.status = "UNKNOWN".into();
+        report.diagnostics.push(format!("targeted clean/re-hash Lean build failed: {error}"));
         return report;
     }
+
+    let proof_search_attempts = lemma_plan.search_order.iter().map(|strategy| {
+        match strategy.as_str() {
+            "TERMWISE_SCALED_BINOMIAL_LEMMAS" => format!(
+                "  | (simp only [{model_name}]; rw [Finset.sum_comm]; apply Finset.sum_congr rfl; intro r hr; exact {scaled_sum_name} n r)"
+            ),
+            "GENERIC_NEWTON_FINITE_SUM_FALLBACK" => format!(
+                "  | simpa [{model_name}] using sum_newton_polynomial_int {coeff_name} {degree} n"
+            ),
+            _ => "  | fail_if_success exact True.intro".into(),
+        }
+    }).collect::<Vec<_>>().join("\n");
 
     let source = format!(
         r#"import {module}
 
 /- Generated from a validated finite Newton-basis candidate.
-   The theorem is generic in the coefficient function and finite degree. -/
+   The bounded lemma planner tries a termwise reusable lemma first, then the
+   generic Newton finite-sum fallback. Lean elaborates and checks the chosen term. -/
 {coeff_definition}
 
 {model_definition}
 
+theorem {scaled_sum_name} (n r : Nat) :
+    (Finset.range (n + 1)).sum (fun k => {coeff_name} r * (Nat.choose k r : Int))
+      = {coeff_name} r * (Nat.choose (n + 1) (r + 1) : Int) := by
+  exact sum_scaled_choose_int ({coeff_name} r) n r
+
 theorem {sum_name} :
     {sum_statement} := by
   intro n
-  simpa [{model_name}] using sum_newton_polynomial_int {coeff_name} {degree} n
+  first
+{proof_search_attempts}
 
 theorem {observations_name} :
     ({observations}) := by
@@ -494,7 +593,15 @@ theorem {theorem_name} :
         }
     };
     let relative_string = relative.to_string_lossy().into_owned();
-    let proof = match verifier::run("lake", &["env", "lean", &relative_string], &lean_dir) {
+    let import_digests_before = match verifier::lean_import_dependency_digests(&lean_dir, &relative_string) {
+        Ok(value) => value,
+        Err(error) => { report.status = "UNKNOWN".into(); report.diagnostics.push(format!("cannot hash Lean source/.olean closure before checking: {error}")); return report; }
+    };
+    let import_closure_diagnostic = format!(
+        "Lean source closure SHA-256 {}; .olean closure SHA-256 {}; checker isolation {}",
+        import_digests_before.source_sha256, import_digests_before.olean_sha256, verifier::checker_isolation_label()
+    );
+    let proof = match verifier::run_lean_checker("lake", &["env", "lean", "--trust=0", &relative_string], &lean_dir) {
         Ok(output) => output,
         Err(error) => {
             report.status = "UNKNOWN".into();
@@ -502,6 +609,16 @@ theorem {theorem_name} :
             return report;
         }
     };
+    let import_digests_after = match verifier::lean_import_dependency_digests(&lean_dir, &relative_string) {
+        Ok(value) => value,
+        Err(error) => { report.status = "UNKNOWN".into(); report.diagnostics.push(format!("cannot recheck Lean source/.olean closure: {error}")); return report; }
+    };
+    if import_digests_before != import_digests_after {
+        report.status = "UNKNOWN".into();
+        report.diagnostics.push("Lean source/.olean import closure changed during checker execution".into());
+        return report;
+    }
+    report.diagnostics.push(import_closure_diagnostic);
     if let Err(error) = ensure_generated_source_digest(&full_path, &report.generated_lean_sha256, "after Lean check") {
         report.status = "UNKNOWN".into();
         report.diagnostics.push(error);
@@ -654,13 +771,9 @@ fn prove_low_degree_candidate(
         report.diagnostics.push(format!("Lean toolchain drift: expected {expected_version}, detected {version}"));
         return report;
     }
-    let build = match verifier::run("lake", &["build", &config.lean.library], &lean_dir) {
-        Ok(output) => output,
-        Err(error) => { report.status = "UNKNOWN".into(); report.diagnostics.push(format!("Lake build could not complete: {error}")); return report; }
-    };
-    if !build.status.success() {
-        report.status = "PROOF_FAILED".into();
-        report.diagnostics.push(format!("Lake build failed (exit {:?}); stdout: {}; stderr: {}", build.status.code(), String::from_utf8_lossy(&build.stdout), String::from_utf8_lossy(&build.stderr)));
+    if let Err(error) = verifier::rebuild_trusted_lean_library(&lean_dir, &config.lean.library) {
+        report.status = "UNKNOWN".into();
+        report.diagnostics.push(format!("targeted clean/re-hash Lean build failed: {error}"));
         return report;
     }
 
@@ -701,10 +814,28 @@ fn prove_low_degree_candidate(
         Err(error) => { report.status = "UNKNOWN".into(); report.diagnostics.push(format!("cannot digest trusted artifacts: {error}")); return report; }
     };
     let relative_string = relative.to_string_lossy().into_owned();
-    let proof = match verifier::run("lake", &["env", "lean", &relative_string], &lean_dir) {
+    let import_digests_before = match verifier::lean_import_dependency_digests(&lean_dir, &relative_string) {
+        Ok(value) => value,
+        Err(error) => { report.status = "UNKNOWN".into(); report.diagnostics.push(format!("cannot hash Lean source/.olean closure before checking: {error}")); return report; }
+    };
+    let import_closure_diagnostic = format!(
+        "Lean source closure SHA-256 {}; .olean closure SHA-256 {}; checker isolation {}",
+        import_digests_before.source_sha256, import_digests_before.olean_sha256, verifier::checker_isolation_label()
+    );
+    let proof = match verifier::run_lean_checker("lake", &["env", "lean", "--trust=0", &relative_string], &lean_dir) {
         Ok(output) => output,
         Err(error) => { report.status = "UNKNOWN".into(); report.diagnostics.push(format!("generated Lean proof check did not complete: {error}")); return report; }
     };
+    let import_digests_after = match verifier::lean_import_dependency_digests(&lean_dir, &relative_string) {
+        Ok(value) => value,
+        Err(error) => { report.status = "UNKNOWN".into(); report.diagnostics.push(format!("cannot recheck Lean source/.olean closure: {error}")); return report; }
+    };
+    if import_digests_before != import_digests_after {
+        report.status = "UNKNOWN".into();
+        report.diagnostics.push("Lean source/.olean import closure changed during checker execution".into());
+        return report;
+    }
+    report.diagnostics.push(import_closure_diagnostic);
     if let Err(error) = ensure_generated_source_digest(&full_path, &report.generated_lean_sha256, "after Lean check") {
         report.status = "UNKNOWN".into();
         report.diagnostics.push(error);

@@ -4,6 +4,8 @@ use crate::{
 };
 use sha2::{Digest, Sha256};
 use std::{
+    env,
+    ffi::{OsStr, OsString},
     path::{Path, PathBuf},
     process::{Command, Output},
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -51,13 +53,8 @@ pub fn verify(config: &MizanConfig, engine_dir: &Path) -> VerificationReport {
         return report;
     }
 
-    let build = match run("lake", &["build", &config.lean.library], &lean_dir) {
-        Ok(output) => output,
-        Err(error) => { report.status = ProofStatus::Unknown(format!("cannot start Lake build: {error}")); return report; }
-    };
-    if !build.status.success() {
-        report.status = ProofStatus::ProofFailed(format!("Lake build failed (exit {:?}): {}", build.status.code(), String::from_utf8_lossy(&build.stderr)));
-        report.diagnostics.push(String::from_utf8_lossy(&build.stdout).into_owned());
+    if let Err(error) = rebuild_trusted_lean_library(&lean_dir, &config.lean.library) {
+        report.status = ProofStatus::Unknown(format!("trusted Lean library clean rebuild did not complete: {error}"));
         return report;
     }
 
@@ -78,10 +75,25 @@ pub fn verify(config: &MizanConfig, engine_dir: &Path) -> VerificationReport {
         report.status = ProofStatus::Unknown(format!("cannot write generated statement/axiom audit: {error}")); return report;
     }
     let audit_path_string = audit_relative.to_string_lossy().into_owned();
-    let audit = match run("lake", &["env", "lean", &audit_path_string], &lean_dir) {
-        Ok(output) => output,
-        Err(error) => { report.status = ProofStatus::Unknown(format!("cannot start Lean statement/axiom audit: {error}")); return report; }
+    let import_digests_before = match lean_import_dependency_digests(&lean_dir, &audit_path_string) {
+        Ok(value) => value,
+        Err(error) => { report.status = ProofStatus::Unknown(format!("cannot establish Lean import closure before checking: {error}")); return report; }
     };
+    report.diagnostics.push(format!("Lean source import-closure SHA-256: {}", import_digests_before.source_sha256));
+    report.diagnostics.push(format!("Lean .olean import-closure SHA-256: {}", import_digests_before.olean_sha256));
+    report.diagnostics.push(format!("Checker isolation: {}", checker_isolation_label()));
+    let audit = match run_lean_checker("lake", &["env", "lean", "--trust=0", &audit_path_string], &lean_dir) {
+        Ok(output) => output,
+        Err(error) => { report.status = ProofStatus::Unknown(format!("cannot start isolated Lean statement/axiom audit: {error}")); return report; }
+    };
+    let import_digests_after = match lean_import_dependency_digests(&lean_dir, &audit_path_string) {
+        Ok(value) => value,
+        Err(error) => { report.status = ProofStatus::Unknown(format!("cannot recheck Lean import closure: {error}")); return report; }
+    };
+    if import_digests_before != import_digests_after {
+        report.status = ProofStatus::Unknown("Lean source/.olean import closure changed during checker execution".into());
+        return report;
+    }
     let stdout = String::from_utf8_lossy(&audit.stdout).into_owned();
     let stderr = String::from_utf8_lossy(&audit.stderr).into_owned();
     if !audit.status.success() {
@@ -120,6 +132,135 @@ fn failed_report(config: &MizanConfig, run_id: String, created_at_unix_ms: u64, 
         source_sha256: String::new(), config_sha256: String::new(), statement_sha256: String::new(),
         axiom_dependencies: vec![], diagnostics: vec![], human_action_required: true,
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LeanImportDependencyDigests {
+    pub source_sha256: String,
+    pub olean_sha256: String,
+}
+
+/// Remove only this package's build outputs, retain dependency caches, and force Lake to rehash inputs.
+pub fn rebuild_trusted_lean_library(lean_dir: &Path, library: &str) -> Result<(), String> {
+    let clean = run("lake", &["clean", "mizan"], lean_dir)
+        .map_err(|error| format!("cannot start targeted Lake clean: {error}"))?;
+    if !clean.status.success() {
+        return Err(format!("lake clean mizan failed (exit {:?}): {}", clean.status.code(), String::from_utf8_lossy(&clean.stderr)));
+    }
+    let build = run("lake", &["--rehash", "build", library], lean_dir)
+        .map_err(|error| format!("cannot start Lake rehash build: {error}"))?;
+    if !build.status.success() {
+        return Err(format!("lake --rehash build {library} failed (exit {:?}): {}", build.status.code(), String::from_utf8_lossy(&build.stderr)));
+    }
+    Ok(())
+}
+
+fn find_executable(name: &str) -> Option<PathBuf> {
+    let path = env::var_os("PATH")?;
+    env::split_paths(&path).map(|directory| directory.join(name)).find(|candidate| candidate.is_file())
+}
+
+/// Bubblewrap checker: read-only filesystem, private network namespace and disposable /tmp.
+/// CI requires the sandbox; local development falls back only when not explicitly required.
+pub fn run_lean_checker(program: &str, args: &[&str], cwd: &Path) -> std::io::Result<Output> {
+    if find_executable("bwrap").is_some() {
+        let home = env::var_os("HOME").unwrap_or_else(|| OsString::from("/"));
+        let elan_home = env::var_os("ELAN_HOME")
+            .unwrap_or_else(|| PathBuf::from(&home).join(".elan").into_os_string());
+        let path = env::var_os("PATH").unwrap_or_else(|| OsString::from("/usr/bin:/bin"));
+        let cwd = cwd.canonicalize()?;
+        let mut sandbox_args: Vec<OsString> = vec![
+            "--die-with-parent".into(), "--new-session".into(), "--unshare-net".into(),
+            "--ro-bind".into(), "/".into(), "/".into(),
+            "--dev".into(), "/dev".into(), "--proc".into(), "/proc".into(),
+            "--tmpfs".into(), "/tmp".into(),
+            "--chdir".into(), cwd.as_os_str().to_owned(),
+            "--clearenv".into(),
+            "--setenv".into(), "PATH".into(), path,
+            "--setenv".into(), "HOME".into(), home,
+            "--setenv".into(), "ELAN_HOME".into(), elan_home,
+            "--setenv".into(), "TMPDIR".into(), "/tmp".into(),
+            "--setenv".into(), "TMP".into(), "/tmp".into(),
+            "--setenv".into(), "TEMP".into(), "/tmp".into(),
+            "--setenv".into(), "XDG_CACHE_HOME".into(), "/tmp".into(),
+            "--".into(), program.into(),
+        ];
+        sandbox_args.extend(args.iter().map(OsString::from));
+        return run_with_timeout_os(OsStr::new("bwrap"), &sandbox_args, &cwd, Duration::from_secs(180));
+    }
+    if env::var_os("MIZAN_REQUIRE_CHECKER_SANDBOX").as_deref() == Some(OsStr::new("1")) {
+        return Err(std::io::Error::new(std::io::ErrorKind::Unsupported,
+            "checker sandbox required but bubblewrap unavailable"));
+    }
+    run(program, args, cwd)
+}
+
+pub fn checker_isolation_label() -> &'static str {
+    if find_executable("bwrap").is_some() { "BWRAP_READ_ONLY_FILESYSTEM_NO_NETWORK" }
+    else { "PROCESS_ONLY_SAME_USER" }
+}
+
+/// Use Lean 4.19.0's own dependency resolver; hash transitive source and .olean files.
+pub fn lean_import_dependency_digests(
+    lean_dir: &Path,
+    generated_relative_path: &str,
+) -> Result<LeanImportDependencyDigests, String> {
+    let olean = run_lean_checker("lake", &["env", "lean", "--deps", generated_relative_path], lean_dir)
+        .map_err(|error| format!("Lean --deps unavailable: {error}"))?;
+    if !olean.status.success() {
+        return Err(format!("Lean --deps failed: {}", String::from_utf8_lossy(&olean.stderr)));
+    }
+    let sources = run_lean_checker("lake", &["env", "lean", "--src-deps", generated_relative_path], lean_dir)
+        .map_err(|error| format!("Lean --src-deps unavailable: {error}"))?;
+    if !sources.status.success() {
+        return Err(format!("Lean --src-deps failed: {}", String::from_utf8_lossy(&sources.stderr)));
+    }
+    let olean_paths = dependency_paths(&String::from_utf8_lossy(&olean.stdout), ".olean", lean_dir)?;
+    let mut source_paths = dependency_paths(&String::from_utf8_lossy(&sources.stdout), ".lean", lean_dir)?;
+    source_paths.push(lean_dir.join(generated_relative_path));
+    for name in ["lakefile.lean", "lake-manifest.json", "lean-toolchain"] {
+        source_paths.push(lean_dir.join(name));
+    }
+    source_paths.sort();
+    source_paths.dedup();
+    Ok(LeanImportDependencyDigests {
+        source_sha256: digest_file_set(&source_paths)?,
+        olean_sha256: digest_file_set(&olean_paths)?,
+    })
+}
+
+fn dependency_paths(output: &str, extension: &str, cwd: &Path) -> Result<Vec<PathBuf>, String> {
+    let mut paths = Vec::new();
+    for token in output.split_whitespace() {
+        let token = token.trim_matches(|character| matches!(character, '"' | '\'' | ',' | ';'));
+        if !token.ends_with(extension) { continue; }
+        let path = PathBuf::from(token);
+        let path = if path.is_absolute() { path } else { cwd.join(path) };
+        let canonical = path.canonicalize()
+            .map_err(|error| format!("Lean import dependency missing {}: {error}", path.display()))?;
+        if !canonical.is_file() { return Err(format!("Lean import dependency is not a file: {}", canonical.display())); }
+        paths.push(canonical);
+    }
+    paths.sort();
+    paths.dedup();
+    if paths.is_empty() { return Err(format!("Lean dependency output did not include {extension} paths")); }
+    Ok(paths)
+}
+
+fn digest_file_set(paths: &[PathBuf]) -> Result<String, String> {
+    let mut ordered=paths.to_vec();
+    ordered.sort();
+    ordered.dedup();
+    let mut digest=Sha256::new();
+    for path in ordered {
+        let bytes=std::fs::read(&path)
+            .map_err(|error| format!("cannot hash import file {}: {error}", path.display()))?;
+        digest.update(path.to_string_lossy().as_bytes());
+        digest.update([0]);
+        digest.update(&bytes);
+        digest.update([0]);
+    }
+    Ok(format!("{:x}", digest.finalize()))
 }
 
 pub fn artifact_digest(engine_dir: &Path) -> Result<String, String> {
@@ -164,18 +305,19 @@ pub(crate) fn run(program: &str, args: &[&str], cwd: &Path) -> std::io::Result<O
 }
 
 fn run_with_timeout(program: &str, args: &[&str], cwd: &Path, timeout: Duration) -> std::io::Result<Output> {
-    // The Linux CI/runtime contract uses GNU coreutils timeout. It terminates
-    // the command after the deadline and escalates to SIGKILL after five seconds.
-    let seconds = timeout.as_secs_f64().max(0.001);
-    let limit = format!("{seconds:.3}s");
-    let output = Command::new("/usr/bin/timeout")
-        .args(["--signal=TERM", "--kill-after=5s", &limit, program])
-        .args(args)
-        .current_dir(cwd)
-        .output()?;
-    if output.status.code() == Some(124) {
+    let owned=args.iter().map(OsString::from).collect::<Vec<_>>();
+    run_with_timeout_os(OsStr::new(program), &owned, cwd, timeout)
+}
+
+fn run_with_timeout_os(program: &OsStr, args: &[OsString], cwd: &Path, timeout: Duration) -> std::io::Result<Output> {
+    let seconds=timeout.as_secs_f64().max(0.001);
+    let limit=format!("{seconds:.3}s");
+    let output=Command::new("/usr/bin/timeout")
+        .args(["--signal=TERM","--kill-after=5s",&limit])
+        .arg(program).args(args).current_dir(cwd).output()?;
+    if output.status.code()==Some(124) {
         return Err(std::io::Error::new(std::io::ErrorKind::TimedOut,
-            format!("{program} exceeded the MIZAN subprocess deadline")));
+            format!("{} exceeded the MIZAN subprocess deadline",program.to_string_lossy())));
     }
     Ok(output)
 }
@@ -227,7 +369,7 @@ mod tests {
     }
 
     fn lean_dir() -> PathBuf { PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("lean") }
-    fn run_fixture(path: &str) -> Output { run("lake", &["env", "lean", path], &lean_dir()).unwrap() }
+    fn run_fixture(path: &str) -> Output { run_lean_checker("lake", &["env", "lean", "--trust=0", path], &lean_dir()).unwrap() }
 
     #[test]
     fn live_lean_detects_sorry_user_axiom_and_valid_opaque() {
@@ -237,6 +379,27 @@ mod tests {
         let user_axiom = run_fixture("tests/fixtures/user_axiom.lean");
         assert!(user_axiom.status.success(), "{}", String::from_utf8_lossy(&user_axiom.stderr));
         assert!(parse_axiom_dependencies(&String::from_utf8_lossy(&user_axiom.stdout), "adversarial_user_axiom").unwrap().iter().any(|x| x == "injected_assumption"));
+        let lean_dir = lean_dir();
+        let module_dir = lean_dir.join(".mizan/adversarial/MizanAdversarial");
+        std::fs::create_dir_all(&module_dir).unwrap();
+        std::fs::write(module_dir.join("ImportedAxiom.lean"), "axiom imported_assumption : True\n").unwrap();
+        let output_dir = lean_dir.join(".lake/build/lib/lean/MizanAdversarial");
+        std::fs::create_dir_all(&output_dir).unwrap();
+        let built = run("lake", &[
+            "env", "lean", "--root=.mizan/adversarial",
+            "-o", ".lake/build/lib/lean/MizanAdversarial/ImportedAxiom.olean",
+            ".mizan/adversarial/MizanAdversarial/ImportedAxiom.lean"
+        ], &lean_dir).unwrap();
+        assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
+        let target = lean_dir.join(".mizan/transitive-axiom-target.lean");
+        std::fs::write(&target, "import MizanAdversarial.ImportedAxiom\ntheorem adversarial_transitive_axiom : True := imported_assumption\n#print axioms adversarial_transitive_axiom\n").unwrap();
+        let imported = run_lean_checker("lake", &["env", "lean", "--trust=0", ".mizan/transitive-axiom-target.lean"], &lean_dir).unwrap();
+        assert!(imported.status.success(), "{}", String::from_utf8_lossy(&imported.stderr));
+        assert!(parse_axiom_dependencies(&String::from_utf8_lossy(&imported.stdout), "adversarial_transitive_axiom")
+            .unwrap().iter().any(|axiom| axiom == "imported_assumption"));
+        let _ = std::fs::remove_file(target);
+        let _ = std::fs::remove_dir_all(lean_dir.join(".mizan/adversarial"));
+
         let opaque = run_fixture("tests/fixtures/opaque_definition.lean");
         assert!(opaque.status.success(), "{}", String::from_utf8_lossy(&opaque.stderr));
         assert!(parse_axiom_dependencies(&String::from_utf8_lossy(&opaque.stdout), "opaque_target").unwrap().is_empty());
@@ -246,6 +409,24 @@ mod tests {
     fn live_lean_rejects_valid_but_wrong_statement_substitution() {
         let swapped = run_fixture("tests/fixtures/statement_swap.lean");
         assert!(!swapped.status.success(), "statement substitution unexpectedly compiled");
+        let lean_dir = lean_dir();
+        let corrupted = lean_dir.join(".mizan/corrupted-proof.lean");
+        std::fs::write(&corrupted, "theorem corrupted_proof_term : False := by\n  exact True.intro\n").unwrap();
+        let output = run_lean_checker("lake", &["env", "lean", "--trust=0", ".mizan/corrupted-proof.lean"], &lean_dir).unwrap();
+        assert!(!output.status.success(), "corrupted proof term unexpectedly compiled");
+        let _ = std::fs::remove_file(corrupted);
+    }
+
+    #[test]
+    fn lean_import_closure_digest_records_source_and_olean_dependencies() {
+        let lean_dir = lean_dir();
+        let temp = lean_dir.join(".mizan/import-closure-test.lean");
+        std::fs::create_dir_all(temp.parent().unwrap()).unwrap();
+        std::fs::write(&temp, "import Mizan\n#check sum_of_naturals\n").unwrap();
+        let digests = lean_import_dependency_digests(&lean_dir, ".mizan/import-closure-test.lean").unwrap();
+        assert_eq!(digests.source_sha256.len(), 64);
+        assert_eq!(digests.olean_sha256.len(), 64);
+        let _ = std::fs::remove_file(temp);
     }
 
     #[cfg(unix)]

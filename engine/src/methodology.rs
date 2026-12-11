@@ -108,18 +108,18 @@ pub fn trace(
         MethodologyStep {
             module_id: "TAHAQQIQ".into(),
             intellectual_anchor: "Ibn al-Haytham".into(),
-            operation: "Test candidate against an observation excluded from fitting".into(),
-            evidence_basis: "One-step holdout matched; adversarial counterexample search remains limited to this holdout".into(),
+            operation: "Test one observation excluded from fitting (single holdout only)".into(),
+            evidence_basis: "One-step holdout matched; no general counterexample search is implemented for this sequence domain".into(),
             status: "HOLDOUT_PASSED".into(),
-            epistemic_limit: "One successful holdout is not universal verification".into(),
+            epistemic_limit: "A single held-out falsification opportunity is not systematic adversarial search or universal verification".into(),
         },
         MethodologyStep {
             module_id: "UMRAN".into(),
             intellectual_anchor: "Ibn Khaldun".into(),
-            operation: "Record context, provenance boundary, and limits of generalization".into(),
-            evidence_basis: format!("{observation_count} observations; no external domain or source context supplied"),
+            operation: "Record mathematical domain, data-provenance boundary, and limits of generalization".into(),
+            evidence_basis: format!("{observation_count} observations; no external domain, source provenance, or causal model supplied"),
             status: "SCOPE_LIMITED".into(),
-            epistemic_limit: "No historical, social, causal, or empirical generalization is permitted from this mathematical sample".into(),
+            epistemic_limit: "This records missing context; it does not perform causal validation, source criticism, or historical/social analysis".into(),
         },
     ]
 }
