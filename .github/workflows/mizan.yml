@@ -57,13 +57,29 @@ jobs:
       - name: A1.0 — compile and execute toolchain tamper tests
         run: cargo test --locked --bin mizan-toolchain -- --test-threads=1
 
-      - name: Provision and smoke-test read-only network-isolated checker sandbox
+      - name: Provision AppArmor-scoped Bubblewrap user-namespace permission
         shell: bash
         run: |
-          if ! command -v bwrap >/dev/null 2>&1; then
-            sudo apt-get update -qq
-            sudo apt-get install -y bubblewrap
+          sudo apt-get update -qq
+          sudo apt-get install -y bubblewrap apparmor-profiles apparmor-utils
+          profile_source="/usr/share/apparmor/extra-profiles/bwrap-userns-restrict"
+          profile_target="/etc/apparmor.d/bwrap-userns-restrict"
+          if [[ ! -f "$profile_target" && -f "$profile_source" ]]; then
+            sudo install -m 0644 "$profile_source" "$profile_target"
           fi
+          if [[ -f "$profile_target" ]]; then
+            sudo apparmor_parser -r "$profile_target"
+          elif [[ -f "$profile_source" ]]; then
+            sudo apparmor_parser -r "$profile_source"
+          else
+            echo "No Ubuntu Bubblewrap AppArmor profile is available; refusing to weaken AppArmor or disable network isolation." >&2
+            exit 1
+          fi
+          sudo aa-status | grep -i bwrap
+
+      - name: Smoke-test read-only network-isolated checker sandbox
+        shell: bash
+        run: |
           bwrap --version
           bwrap --die-with-parent --new-session --unshare-net --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp --chdir "$GITHUB_WORKSPACE/engine" -- /usr/bin/test -r Cargo.toml
 
