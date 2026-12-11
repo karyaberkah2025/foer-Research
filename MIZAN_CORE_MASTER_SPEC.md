@@ -103,8 +103,8 @@ Kelulusan holdout tidak boleh menaikkan conjecture menjadi FORMALLY_PROVEN. Pemb
 1. Hanya branch main boleh digunakan untuk perubahan kode, pengujian, dan integrasi.
 2. Dilarang membuat branch lain untuk pekerjaan atau pengujian.
 3. Nama repository foer-Research dipertahankan sampai ada izin eksplisit.
-4. Satu-satunya file Markdown yang diizinkan di repository adalah MIZAN_CORE_MASTER_SPEC.md.
-5. Jangan membuat README, handoff, roadmap, catatan, atau dokumentasi Markdown tambahan.
+4. Master spec tetap menjadi indeks/status induk; dokumen normatif tambahan hanya boleh dibuat jika secara eksplisit diotorisasi pemilik. Direktif 11 Desember 2026 mengotorisasi delapan dokumen Trust Spec v1 di `docs/` dan JSON Schema di `schemas/`.
+5. Jangan membuat README, handoff, roadmap, atau catatan Markdown tambahan di luar artefak yang secara eksplisit diotorisasi.
 6. Setiap pekerjaan/perbaikan dicatat di dokumen ini dengan tanggal, commit, bukti test, dan status.
 7. Item yang selesai dipindahkan dari daftar pending ke riwayat penyelesaian; daftar pending hanya berisi hal yang benar-benar belum selesai.
 8. Jangan menyebut test lulus sebelum log CI aktual menunjukkan keberhasilan.
@@ -385,3 +385,25 @@ Candidate --> Formalizer --> Lean Kernel --> Axiom Audit
 - Batas istilah: planner menjalankan urutan strategi taktik Lean terbatas (termwise reusable lemma lalu generic Newton fallback). Ini bukan autonomous lemma discovery, bukan general-purpose proof search, dan belum mengintegrasikan Pantograph/Goedel-Architect. Lean 4.19.0 kernel tetap validator akhir.
 - Tiga run perantara (#124–#126) gagal pada tes graph karena referensi `sum_choose_fixed` belum dideklarasikan sebagai node. Validator baru menemukan cacat tersebut; node `sum_choose_fixed` dan `sum_scaled_choose_int` kemudian ditambahkan. Run #127 menguji koreksi final dan seluruh workflow lulus. Tes sandbox pada run #125 sendiri juga lulus.
 - Status empat metodologi intelektual tetap terbatas: TARTEEB mengurutkan/memisahkan training dan holdout; ISTIDLAL menghasilkan satu model Newton, bukan skor hipotesis alternatif; TAHAQQIQ hanya satu-step holdout, bukan pencarian counterexample sistematis; UMRAN mencatat batas konteks tetapi belum menjalankan analisis kausal/kritik sumber. Jangan memasarkan keempatnya sebagai implementasi metodologi lengkap.
+
+
+### 11 Desember 2026 — Trust Specification v1 dibekukan (dokumen saja; A1 belum dimulai)
+
+Direktif pemilik secara eksplisit mengotorisasi delapan dokumen normatif tambahan meskipun aturan dokumentasi sebelumnya membatasi Markdown pada master spec. Aturan repository diperbarui agar pengecualian ini tercatat, bukan diam-diam diabaikan.
+
+Commit dokumen (semuanya langsung ke `main`, tanpa branch baru):
+- `docs/THREAT_MODEL_v1.md`: `23f15b67fb297584d4f42d5be1cb8a549ba2bcbf`
+- `docs/VERIFICATION_REPORT_SCHEMA_v1.md`: `da506324734e5d935947be93ae29f4576ccb2ad5`
+- `schemas/verification_report_v1.json`: `c3c40126975dd62e481aa8895b7f1f6bbc260c13`
+- `docs/TRUSTED_TOOLCHAIN_MANIFEST_v1.md`: `fbff1fa0428b8f5b91635b7ceabfe0cc1909c47a`
+- `docs/TRUSTED_MATHLIB_MANIFEST_v1.md`: `3c1739a40bfd192b3cb24234dd5b97047ba36b6e`
+- `docs/WITNESS_PROTOCOL_v1.md`: `2b47490ff2cf9c98031f24299402eaad215a66f3`
+- `docs/FAILURE_CLASSIFICATION_v1.md`: `3e278b9b5059f421b71dedabb87c2cfb4b51691d`
+- `docs/TEST_MATRIX_v1.md`: `8c0dc6578a5022917dc205d2fc97ddacc5b3341e`
+- `docs/MIZAN_TRUST_ARCHITECTURE_v1.md`: `e424cacd570c77a201fc08210bd67ce9c2b14b6b`
+
+Validasi yang telah dilakukan: seluruh sembilan path artefak dapat dibaca kembali dari `main`; JSON Schema berhasil diparse sebagai JSON dan mendeklarasikan schema_version 1 serta seluruh field wajib. Contoh tanda tangan Ed25519 pada dua dokumen manifest diverifikasi terhadap key TEST-ONLY dan exact sample bytes sebelum dokumen dibuat. Kunci dan hash contoh bukan baseline produksi.
+
+**Status CI dokumen:** belum ada workflow run yang dapat dikaitkan dengan commit spec pada saat pencatatan ini; endpoint workflow-run dan commit-status untuk commit terakhir mengembalikan daftar kosong. Karena itu tidak diklaim CI hijau. Validasi JSON yang disebut di atas adalah pemeriksaan lokal atas sintaks JSON, bukan CI, bukan validasi penuh JSON Schema terhadap fixture, dan bukan bukti keamanan.
+
+**Yang belum dibuktikan:** release binary belum memuat production trust anchor; belum ada manifest produksi; schema belum diuji dengan validator JSON Schema penuh dan fixture; belum ada canonical JCS implementation; Witness, atomic challenge store, A1–A4 dan B belum diimplementasikan; clean-room third-party verification belum dilakukan. Tidak ada patch kode A1–B pada rangkaian commit ini.
