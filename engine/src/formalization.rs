@@ -79,6 +79,14 @@ fn plan_newton_lemma_search(coefficients: &[i128]) -> Result<LemmaSearchPlan, St
         depends_on: term_dependencies,
     });
     obligations.push(LemmaObligation {
+        lemma_id: "finite-difference-coefficient-model".into(),
+        role: "MODEL_CONSTRUCTION".into(),
+        coefficient_order: None,
+        coefficient: None,
+        reusable_lemma: "generated Newton coefficient definition".into(),
+        depends_on: vec![],
+    });
+    obligations.push(LemmaObligation {
         lemma_id: "observation-conjunction".into(),
         role: "MODEL_OBSERVATION_CHECK".into(),
         coefficient_order: None,
@@ -94,13 +102,52 @@ fn plan_newton_lemma_search(coefficients: &[i128]) -> Result<LemmaSearchPlan, St
         reusable_lemma: "Lean kernel checked conjunction".into(),
         depends_on: vec!["finite-sum-reconstruction".into(), "observation-conjunction".into()],
     });
-    Ok(LemmaSearchPlan {
+    let plan = LemmaSearchPlan {
         schema_version: 1,
         search_family: "SIGNED_INTEGER_NEWTON_FINITE_SUM".into(),
         search_order: vec!["TERMWISE_SCALED_BINOMIAL_LEMMAS".into(),"GENERIC_NEWTON_FINITE_SUM_FALLBACK".into()],
         obligations,
-        scope_limit: "Bounded library-directed lemma planning for signed-integer Newton polynomials, degree <=16; not general-domain conjecture or lemma discovery.".into(),
-    })
+        scope_limit: "Bounded library-directed tactic strategy selection for signed-integer Newton polynomials, degree <=16; not general-domain conjecture or autonomous lemma discovery.".into(),
+    };
+    validate_lemma_search_plan(&plan)?;
+    Ok(plan)
+}
+
+fn validate_lemma_search_plan(plan: &LemmaSearchPlan) -> Result<(), String> {
+    use std::collections::{HashMap, HashSet};
+    let mut by_id = HashMap::new();
+    for obligation in &plan.obligations {
+        if obligation.lemma_id.trim().is_empty() || by_id.insert(obligation.lemma_id.as_str(), obligation).is_some() {
+            return Err(format!("lemma plan contains an empty or duplicate obligation id: {}", obligation.lemma_id));
+        }
+    }
+    for obligation in &plan.obligations {
+        for dependency in &obligation.depends_on {
+            if !by_id.contains_key(dependency.as_str()) {
+                return Err(format!("lemma obligation {} references missing dependency {}", obligation.lemma_id, dependency));
+            }
+        }
+    }
+    fn visit<'a>(
+        id: &'a str,
+        by_id: &HashMap<&'a str, &'a LemmaObligation>,
+        visiting: &mut HashSet<&'a str>,
+        visited: &mut HashSet<&'a str>,
+    ) -> Result<(), String> {
+        if visited.contains(id) { return Ok(()); }
+        if !visiting.insert(id) { return Err(format!("lemma dependency cycle detected at {id}")); }
+        let obligation = by_id.get(id).ok_or_else(|| format!("unknown lemma obligation {id}"))?;
+        for dependency in &obligation.depends_on {
+            visit(dependency.as_str(), by_id, visiting, visited)?;
+        }
+        visiting.remove(id);
+        visited.insert(id);
+        Ok(())
+    }
+    let mut visiting = HashSet::new();
+    let mut visited = HashSet::new();
+    for id in by_id.keys() { visit(id, &by_id, &mut visiting, &mut visited)?; }
+    Ok(())
 }
 
 impl SequenceProofReport {
@@ -933,6 +980,24 @@ fn now_unix_ms() -> u64 {
 mod tests {
     use super::*;
     use crate::discovery::discover_sequence;
+
+    #[test]
+    fn lemma_search_plan_is_a_closed_acyclic_dependency_graph() {
+        let plan = plan_newton_lemma_search(&[2, 3, 4]).unwrap();
+        assert!(plan.obligations.iter().any(|item| item.lemma_id == "finite-difference-coefficient-model"));
+        assert!(validate_lemma_search_plan(&plan).is_ok());
+        assert!(plan.scope_limit.contains("not general-domain conjecture"));
+
+        let mut missing = plan.clone();
+        missing.obligations.iter_mut().find(|item| item.lemma_id == "formal-bundle").unwrap()
+            .depends_on.push("missing-lemma".into());
+        assert!(validate_lemma_search_plan(&missing).unwrap_err().contains("missing dependency"));
+
+        let mut cyclic = plan;
+        cyclic.obligations.iter_mut().find(|item| item.lemma_id == "finite-difference-coefficient-model").unwrap()
+            .depends_on.push("formal-bundle".into());
+        assert!(validate_lemma_search_plan(&cyclic).unwrap_err().contains("cycle"));
+    }
 
     #[test]
     fn generated_lean_source_digest_detects_mutation_before_or_after_checker() {
