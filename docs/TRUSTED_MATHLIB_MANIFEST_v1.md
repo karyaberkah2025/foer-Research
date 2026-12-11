@@ -1,6 +1,6 @@
 # MIZAN CORE — Trusted Mathlib Manifest v1
 
-**Version:** 1.0.0  
+**Version:** 1.0.1  
 **Manifest path at implementation:** `engine/trust/trusted-mathlib.toml`  
 **Detached signature path:** `engine/trust/trusted-mathlib.toml.sig`  
 **Signature:** Ed25519 over exact UTF-8 manifest bytes (including final LF)
