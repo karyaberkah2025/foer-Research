@@ -99,7 +99,8 @@
           "type": "string",
           "const": "text/x-lean"
         }
-      }
+      },
+      "description": "Exact target Lean source artifact containing the declaration to elaborate; not a serialized Lean Expr."
     },
     "source_closure": {
       "type": "object",
@@ -482,7 +483,8 @@
       "enum": [
         "REBUILD_FROM_SOURCE",
         "LOAD_OLEAN"
-      ]
+      ],
+      "description": "LOAD_OLEAN is diagnostic only and is forbidden when verification_result is FORMALLY_PROVEN; Witness attestation always requires REBUILD_FROM_SOURCE."
     },
     "proof_artifact_hash": {
       "$ref": "#/$defs/sha256"
@@ -549,7 +551,8 @@
         },
         "base_uri": {
           "type": "string",
-          "format": "uri"
+          "format": "uri",
+          "pattern": "^https://"
         },
         "retention_policy": {
           "type": "string",
@@ -581,7 +584,8 @@
       "properties": {
         "uri": {
           "type": "string",
-          "format": "uri"
+          "format": "uri",
+          "pattern": "^https://"
         },
         "sha256": {
           "$ref": "#/$defs/sha256"
