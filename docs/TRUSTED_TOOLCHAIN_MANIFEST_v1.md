@@ -1,6 +1,6 @@
 # MIZAN CORE — Trusted Toolchain Manifest v1
 
-**Version:** 1.0.0  
+**Version:** 1.0.1  
 **Manifest path at implementation:** `engine/trust/trusted-toolchain.toml`  
 **Detached signature path:** `engine/trust/trusted-toolchain.toml.sig`  
 **Signature:** Ed25519 over exact UTF-8 manifest bytes (including final LF)
