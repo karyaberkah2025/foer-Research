@@ -115,9 +115,6 @@ pub fn verify(config: &MizanConfig, engine_dir: &Path) -> VerificationReport {
     report.status = ProofStatus::FormallyProven;
     report.diagnostics.push(format!("Lean elaborated the pinned statement against '{}'.", config.lean.theorem));
     report.diagnostics.push(format!("Lean kernel reported only allowlisted axioms: {}", if dependencies.is_empty() { "(none)".into() } else { dependencies.join(", ") }));
-    if !String::from_utf8_lossy(&build.stderr).trim().is_empty() {
-        report.diagnostics.push(format!("Non-fatal Lake stderr: {}", String::from_utf8_lossy(&build.stderr).trim()));
-    }
     if !stderr.trim().is_empty() { report.diagnostics.push(format!("Non-fatal Lean stderr: {}", stderr.trim())); }
     report.diagnostics.push("Human decision requires a detached Ed25519 signature over the content-addressed run and report provenance.".into());
     report
