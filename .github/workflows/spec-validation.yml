@@ -51,14 +51,18 @@ jobs:
           artifact = {"uri": "https://artifacts.example.invalid/sha256/" + h, "sha256": h, "size_bytes": 1}
           report = {
               "schema_version": 1, "report_id": "spec-fixture-1", "run_id": "run-fixture-1",
+              "statement_canonical_form": {"kind": "LEAN_SOURCE_BINDING_JCS_V1", "value": {"module": "Fixture", "declaration": "fixture_theorem", "lean_source": "theorem fixture_theorem : True := True.intro"}, "sha256": h},
+              "proof_artifact_mode": "REBUILD_FROM_SOURCE", "proof_artifact_hash": h,
+              "elaboration_options": {"options": [{"name": "maxHeartbeats", "value": "1000000"}], "options_sha256": h, "lean_invocation": ["lake", "env", "lean", "Fixture.lean"], "plugins": []},
+              "artifact_store": {"protocol": "https-sha256-v1", "base_uri": "https://artifacts.example.invalid/", "retention_policy": "fixture-only", "redirect_policy": "SAME_ORIGIN_ONLY"},
               "created_at": "2026-12-11T00:00:00Z", "verification_result": "FORMALLY_PROVEN",
               "statement": {"module": "Fixture", "declaration": "fixture_theorem", "lean_source": "theorem fixture_theorem : True := True.intro", "sha256": h},
               "proof_term": {"artifact": artifact, "sha256": h, "media_type": "text/x-lean"},
               "source_closure": {"closure_sha256": h, "manifest": artifact, "artifacts": [{"path": "Fixture.lean", "sha256": h, "size_bytes": 1, "kind": "lean-source"}]},
               "olean_closure": {"closure_sha256": h, "artifacts": [{"path": "Fixture.olean", "sha256": h, "size_bytes": 1, "kind": "olean"}]},
-              "toolchain": {"manifest_sha256": h, "lean_version": "Lean fixture", "lean_sha256": h, "lake_sha256": h, "elan_sha256": h, "elf_interp_sha256": h, "runtime_deps": [{"path": "/lib/libc.so.6", "sha256": h, "elf_build_id": None}]},
-              "mathlib": {"manifest_sha256": h, "repository": "https://github.com/leanprover-community/mathlib4", "commit": "0" * 40, "tree_hash": "1" * 40, "manifest_digest": h, "olean_marker_sha256": h},
-              "axiom_policy": {"domain_id": "pure_arith", "policy_version": "1.0.0", "policy_hash": h, "allowed_axioms": [], "forbidden_axioms": ["Classical.choice"], "actual_axioms": [], "human_approval": {"approval_id": "approval-fixture", "approved_at": "2026-12-11T00:00:00Z", "approver_key_id": "test-key"}},
+              "toolchain": {"manifest": artifact, "manifest_sha256": h, "lean_version": "Lean fixture", "lean_sha256": h, "lake_sha256": h, "elan_sha256": h, "elf_interp_sha256": h, "runtime_deps": [{"path": "/lib/libc.so.6", "sha256": h, "elf_build_id": None}]},
+              "mathlib": {"manifest": artifact, "manifest_sha256": h, "repository": "https://github.com/leanprover-community/mathlib4", "commit": "0" * 40, "tree_hash": "1" * 40, "manifest_digest": h, "olean_marker_sha256": h},
+              "axiom_policy": {"policy_artifact": artifact, "domain_id": "pure_arith", "policy_version": "1.0.0", "policy_hash": h, "allowed_axioms": [], "forbidden_axioms": ["Classical.choice"], "actual_axioms": [], "human_approval": {"approval_id": "approval-fixture", "approved_at": "2026-12-11T00:00:00Z", "approver_key_id": "test-key"}},
               "execution": {"exit_classification": "SUCCESS", "exit_code": 0, "started_at": "2026-12-11T00:00:00Z", "duration_ms": 1, "dependency_audit": "PASS", "environment": {"locale": "C.UTF-8", "timezone": "UTC", "lean_path_empty": True, "ld_preload_empty": True, "ld_library_path_empty": True, "environment_sha256": h}, "resources": {"peak_memory_bytes": 1, "cpu_time_ms": 1, "cgroup_oom_kill_count": 0}},
               "evidence": {"trace": artifact, "verifier_log": artifact, "kernel_check_record": artifact, "additional": []}
           }
@@ -70,6 +74,12 @@ jobs:
           bad_extra = dict(report)
           bad_extra["untrusted_claim"] = True
           assert list(validator.iter_errors(bad_extra)), "unknown top-level field was accepted"
+          bad_nested = json.loads(json.dumps(report))
+          bad_nested["statement"]["untrusted_claim"] = True
+          assert list(validator.iter_errors(bad_nested)), "unknown nested trust field was accepted"
+          bad_mode = json.loads(json.dumps(report))
+          bad_mode["proof_artifact_mode"] = "LOAD_OLEAN"
+          assert list(validator.iter_errors(bad_mode)), "FORMALLY_PROVEN + LOAD_OLEAN was accepted"
           print("JSON Schema meta-validation and positive/negative report fixtures passed")
 
           required_docs = [
@@ -112,4 +122,23 @@ jobs:
               print(doc_path + ": TEST-ONLY detached signature verified")
           verify_manifest("docs/TRUSTED_TOOLCHAIN_MANIFEST_v1.md", "mizan-spec-example-test-only")
           verify_manifest("docs/TRUSTED_MATHLIB_MANIFEST_v1.md", "mizan-spec-example-test-only")
+
+          import tomllib
+          fixture_root = root / "engine/trust/fixtures"
+          fixture_key = fixture_root / "mizan-spec-example-test-only-public.pem"
+          for stem in ("trusted-toolchain", "trusted-mathlib"):
+              manifest_path = fixture_root / (stem + ".test-only.toml")
+              signature_path = fixture_root / (stem + ".test-only.toml.sig")
+              parsed = tomllib.loads(manifest_path.read_text(encoding="utf-8"))
+              assert parsed.get("deployment_status") == "TEST_ONLY", stem
+              assert parsed.get("key_id") == "mizan-spec-example-test-only", stem
+              with tempfile.TemporaryDirectory() as tmp:
+                  d = pathlib.Path(tmp)
+                  (d / "manifest.toml").write_bytes(manifest_path.read_bytes())
+                  (d / "signature.bin").write_bytes(bytes.fromhex(signature_path.read_text().strip()))
+                  subprocess.run(["openssl", "pkeyutl", "-verify", "-pubin", "-inkey", str(fixture_key), "-rawin", "-in", str(d / "manifest.toml"), "-sigfile", str(d / "signature.bin")], check=True, capture_output=True, text=True)
+              # Specification-level production gate: both fixture status and fixture path are forbidden.
+              production_accepts = parsed.get("deployment_status") == "PRODUCTION" and "engine/trust/fixtures/" not in str(manifest_path)
+              assert not production_accepts, "TEST_ONLY fixture could pass production gate"
+          print("TEST_ONLY fixtures are isolated, correctly signed, and fail the production policy predicate")
           PY
