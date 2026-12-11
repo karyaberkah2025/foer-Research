@@ -260,6 +260,13 @@ pub fn verify_production_manifest(manifest_path: &Path, signature_path: &Path, l
         return ToolchainReport::unknown(vec![format!("manifest signature rejected: {e}")], manifest.artifacts.len());
     }
 
+    // Verify the exact pinned artifact paths and bytes before comparing against a fresh inventory.
+    // This is the same file-hash path exercised by the real-artifact tamper integration tests.
+    let local_artifacts = verify_artifact_files(&manifest);
+    if local_artifacts.status != "PASS" {
+        return local_artifacts;
+    }
+
     let observed = match measure_toolchain(lean_dir) {
         Ok(v) => v,
         Err(e) => return ToolchainReport::unknown(vec![format!("toolchain measurement incomplete: {e}")], manifest.artifacts.len()),
