@@ -1,0 +1,14 @@
+manifest_format = 1
+deployment_status = "TEST_ONLY"
+key_id = "mizan-spec-example-test-only"
+created_at = "2026-12-11T00:00:00Z"
+lean_version = "Lean 4.x (illustrative; not a deployable baseline)"
+lean_path = "bin/lean"
+lean_sha256 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+lake_path = "bin/lake"
+lake_sha256 = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+elan_path = "bin/elan"
+elan_sha256 = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+elf_interp_path = "/lib64/ld-linux-x86-64.so.2"
+elf_interp_sha256 = "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+runtime_deps = []
