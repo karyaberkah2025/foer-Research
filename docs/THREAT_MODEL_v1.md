@@ -110,7 +110,27 @@ The Witness independently runs Lean against the exact statement and proof term u
 | T27 | Locale/timezone changes affect parsing or output. | Fix locale/timezone for verifier invocation and record effective values. | Environment variation produces deterministic normalized report or explicit mismatch. |
 | T28 | CI green is misrepresented as proof of system security. | Report test scope and untested assumptions; CI only demonstrates declared tests passed. | Reports include limits and unresolved evidence. |
 
-## 7. Out of scope and residual assumptions
+
+## 7. Additional adversarial threats from Spec v1.1 review
+
+| ID | Threat / failure model | Required mitigation | Acceptance evidence |
+|---|---|---|---|
+| T29 | Generator is parent/ancestor of Witness and can ptrace it. | Witness launched by external service manager; ptrace_scope >= 2, dedicated namespaces, seccomp, no CAP_SYS_PTRACE. | ptrace => EPERM; /proc/PID/mem => EACCES. |
+| T30 | Witness trusts forged OLean rather than rebuilding source. | Clean rebuild complete project/Mathlib source; no Generator/Verifier OLean/cache input. | LOAD_OLEAN + FORMALLY_PROVEN rejected; forged OLean ignored. |
+| T31 | Statement hash is not reproducible. | JCS binding over exact module/declaration/UTF-8 source; no semantic normalization claimed. | Independent canonical hash test. |
+| T32 | Elaboration options differ. | Exact option pairs, invocation vector, plugin policy and JCS digest. | Changed option invalidates attestation. |
+| T33 | Inherited FD exposes undeclared OLean without open syscall in child. | Close inherited FDs; inspect /proc/PID/fd at exec; unexpected descriptor => UNDECLARED_FD. | Fork/exec inherited-FD test. |
+| T34 | Maps snapshot occurs after exit or misses transient mapping. | Capture maps while alive at exec/pre-exit; trace mmap/munmap/exec; missing evidence => INCOMPLETE. | Live timestamped capture and transient plugin test. |
+| T35 | Environment changes between capture and exec. | clearenv/env-i allowlist; explicitly empty LEAN_PATH, LD_PRELOAD, LD_LIBRARY_PATH; hash effective exec environment. | Poisoned environment rejected. |
+| T36 | Challenge consume and attestation write are separate, or Witness signs same challenge twice. | Witness owns store; BEGIN IMMEDIATE atomically consumes challenge, inserts nonce/attestation/signature; idempotent crash recovery. | Concurrent replay and crash-before/after-commit tests. |
+| T37 | TEST_ONLY fixture is promoted to production. | Fixtures only under engine/trust/fixtures; deployment_status required; production rejects TEST_ONLY and fixture paths. | Valid fixture signature rejected in production. |
+| T38 | NTP loss/clock rollback makes freshness ambiguous. | Synchronized UTC wall clock for new authorization; monotonic only for elapsed time; fail closed if unsynchronized. | NTP unavailable/clock-step test. |
+| T39 | SQLite ledger is modified or rolled back. | Witness-owned SQLite/WAL, append-only hash chain, signed external checkpoints and restore verification. | Tamper/rollback/restore tests. |
+| T40 | Axiom policy hash cannot be independently checked. | Hash JCS of full policy bytes and retain policy artifact. | Third party fetches and recomputes digest. |
+| T41 | Artifact URI is dangling or redirects to attacker-controlled origin. | HTTPS content-addressed retrieval, length/hash checks, redirect allowlist and retention. | Missing/altered/redirected artifact tests. |
+
+## 8. Out of scope and residual assumptions
+
 
 - Compromise of host kernel, firmware, CPU microcode, hypervisor or physical hardware is not solved by same-host bwrap.
 - Cryptographic algorithms and implementations are assumed secure unless separately audited.
@@ -120,7 +140,7 @@ The Witness independently runs Lean against the exact statement and proof term u
 - Human judgment can be mistaken; this architecture preserves authority and traceability, not infallibility.
 - A same-host Witness provides process/credential separation, not independent hardware or administrative trust.
 
-## 8. Security status vocabulary
+## 9. Security status vocabulary
 
 - **PASS:** all required checks and evidence completed for the specified scope.
 - **INCOMPLETE:** required observation/evidence unavailable or truncated.
@@ -130,7 +150,7 @@ The Witness independently runs Lean against the exact statement and proof term u
 - **FORMALLY_PROVEN:** Lean kernel accepted the exact proof term for the exact statement.
 - **HUMAN_ACCEPTED:** a separate authorized human decision was verified and committed.
 
-## 9. Yang belum dibuktikan
+## 10. Yang belum dibuktikan
 
 - That the host kernel, firmware, hypervisor and hardware are uncompromised.
 - That every possible runtime dependency can be observed on every supported platform; the implementation must fail closed when observation is incomplete.
@@ -139,3 +159,13 @@ The Witness independently runs Lean against the exact statement and proof term u
 - That the Witness process is independently administered or hardware-isolated.
 - That key custody, revocation and recovery procedures have been operationally exercised.
 - That all 28 threat tests exist or pass; this document defines requirements, not evidence of implementation.
+
+
+## 11. Yang belum dibuktikan — tambahan adversarial review
+
+- Runtime ptrace/seccomp/namespace isolation for Witness has not been implemented or tested.
+- Independent clean source rebuild and rejection of untrusted OLean inputs have not been demonstrated.
+- Inherited-FD detection, live maps capture, transient mmap observation and io_uring denial have not been implemented.
+- Witness-owned atomic SQLite transactions, idempotent crash recovery, NTP gate and external ledger checkpoint/restore have not been tested.
+- TEST_ONLY production rejection is a specification requirement; no production manifest verifier exists yet.
+- Third-party artifact retrieval, policy hash recomputation and clean-room rebuild remain unimplemented.
