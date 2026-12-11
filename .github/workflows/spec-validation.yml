@@ -1,0 +1,115 @@
+name: MIZAN Trust Spec v1 validation
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "docs/**"
+      - "schemas/**"
+      - ".github/workflows/spec-validation.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mizan-spec-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  validate-spec:
+    name: Validate trust specification artifacts
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout triggering commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install pinned JSON Schema validator
+        run: python -m pip install --disable-pip-version-check jsonschema==4.23.0
+
+      - name: Validate JSON Schema, positive/negative fixtures, required documentation sections and manifest signatures
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json, pathlib, re, subprocess, tempfile
+          from jsonschema import Draft202012Validator, FormatChecker
+
+          root = pathlib.Path(".")
+          schema = json.loads((root / "schemas/verification_report_v1.json").read_text(encoding="utf-8"))
+          Draft202012Validator.check_schema(schema)
+          validator = Draft202012Validator(schema, format_checker=FormatChecker())
+          h = "a" * 64
+          artifact = {"uri": "https://artifacts.example.invalid/sha256/" + h, "sha256": h, "size_bytes": 1}
+          report = {
+              "schema_version": 1, "report_id": "spec-fixture-1", "run_id": "run-fixture-1",
+              "created_at": "2026-12-11T00:00:00Z", "verification_result": "FORMALLY_PROVEN",
+              "statement": {"module": "Fixture", "declaration": "fixture_theorem", "lean_source": "theorem fixture_theorem : True := True.intro", "sha256": h},
+              "proof_term": {"artifact": artifact, "sha256": h, "media_type": "text/x-lean"},
+              "source_closure": {"closure_sha256": h, "manifest": artifact, "artifacts": [{"path": "Fixture.lean", "sha256": h, "size_bytes": 1, "kind": "lean-source"}]},
+              "olean_closure": {"closure_sha256": h, "artifacts": [{"path": "Fixture.olean", "sha256": h, "size_bytes": 1, "kind": "olean"}]},
+              "toolchain": {"manifest_sha256": h, "lean_version": "Lean fixture", "lean_sha256": h, "lake_sha256": h, "elan_sha256": h, "elf_interp_sha256": h, "runtime_deps": [{"path": "/lib/libc.so.6", "sha256": h, "elf_build_id": None}]},
+              "mathlib": {"manifest_sha256": h, "repository": "https://github.com/leanprover-community/mathlib4", "commit": "0" * 40, "tree_hash": "1" * 40, "manifest_digest": h, "olean_marker_sha256": h},
+              "axiom_policy": {"domain_id": "pure_arith", "policy_version": "1.0.0", "policy_hash": h, "allowed_axioms": [], "forbidden_axioms": ["Classical.choice"], "actual_axioms": [], "human_approval": {"approval_id": "approval-fixture", "approved_at": "2026-12-11T00:00:00Z", "approver_key_id": "test-key"}},
+              "execution": {"exit_classification": "SUCCESS", "exit_code": 0, "started_at": "2026-12-11T00:00:00Z", "duration_ms": 1, "dependency_audit": "PASS", "environment": {"locale": "C.UTF-8", "timezone": "UTC", "lean_path_empty": True, "ld_preload_empty": True, "ld_library_path_empty": True, "environment_sha256": h}, "resources": {"peak_memory_bytes": 1, "cpu_time_ms": 1, "cgroup_oom_kill_count": 0}},
+              "evidence": {"trace": artifact, "verifier_log": artifact, "kernel_check_record": artifact, "additional": []}
+          }
+          errors = list(validator.iter_errors(report))
+          assert not errors, [e.message for e in errors]
+          bad_missing = dict(report)
+          bad_missing.pop("proof_term")
+          assert list(validator.iter_errors(bad_missing)), "missing required field was accepted"
+          bad_extra = dict(report)
+          bad_extra["untrusted_claim"] = True
+          assert list(validator.iter_errors(bad_extra)), "unknown top-level field was accepted"
+          print("JSON Schema meta-validation and positive/negative report fixtures passed")
+
+          required_docs = [
+              "docs/THREAT_MODEL_v1.md",
+              "docs/VERIFICATION_REPORT_SCHEMA_v1.md",
+              "docs/TRUSTED_TOOLCHAIN_MANIFEST_v1.md",
+              "docs/TRUSTED_MATHLIB_MANIFEST_v1.md",
+              "docs/WITNESS_PROTOCOL_v1.md",
+              "docs/FAILURE_CLASSIFICATION_v1.md",
+              "docs/TEST_MATRIX_v1.md",
+              "docs/MIZAN_TRUST_ARCHITECTURE_v1.md",
+          ]
+          for name in required_docs:
+              text = (root / name).read_text(encoding="utf-8")
+              assert "Yang belum dibuktikan" in text, name
+          architecture = (root / "docs/MIZAN_TRUST_ARCHITECTURE_v1.md").read_text(encoding="utf-8")
+          for section in ("4.1 Can the trust anchor", "4.2 Can Witness", "4.3 Does dependency observation", "4.4 Is challenge protocol", "4.5 Is report schema"):
+              assert section in architecture, section
+          print("Eight required documents and five adversarial sections are present")
+
+          def code_block(text, language):
+              match = re.search(r"```" + re.escape(language) + r"\n(.*?)\n```", text, re.S)
+              assert match, "missing " + language + " code block"
+              return match.group(1) + "\n"
+
+          def verify_manifest(doc_path, expected_key_id):
+              text = (root / doc_path).read_text(encoding="utf-8")
+              manifest = code_block(text, "toml")
+              sig_match = re.search(r"Detached signature.*?\n\n```text\n([0-9a-f]{128})\n```", text, re.S)
+              pem_match = re.search(r"-----BEGIN PUBLIC KEY-----\n.*?\n-----END PUBLIC KEY-----", text, re.S)
+              assert sig_match and pem_match, doc_path
+              parsed_key_id = re.search(r'^key_id = "([^"]+)"$', manifest, re.M)
+              assert parsed_key_id and parsed_key_id.group(1) == expected_key_id
+              with tempfile.TemporaryDirectory() as tmp:
+                  d = pathlib.Path(tmp)
+                  (d / "manifest.toml").write_text(manifest, encoding="utf-8")
+                  (d / "signature.bin").write_bytes(bytes.fromhex(sig_match.group(1)))
+                  (d / "public.pem").write_text(pem_match.group(0) + "\n", encoding="utf-8")
+                  subprocess.run(["openssl", "pkeyutl", "-verify", "-pubin", "-inkey", str(d / "public.pem"), "-rawin", "-in", str(d / "manifest.toml"), "-sigfile", str(d / "signature.bin")], check=True, capture_output=True, text=True)
+              print(doc_path + ": TEST-ONLY detached signature verified")
+          verify_manifest("docs/TRUSTED_TOOLCHAIN_MANIFEST_v1.md", "mizan-spec-example-test-only")
+          verify_manifest("docs/TRUSTED_MATHLIB_MANIFEST_v1.md", "mizan-spec-example-test-only")
+          PY
