@@ -144,10 +144,10 @@ pub fn rebuild_trusted_lean_library(lean_dir: &Path, library: &str) -> Result<()
     if !clean.status.success() {
         return Err(format!("lake clean mizan failed (exit {:?}): {}", clean.status.code(), String::from_utf8_lossy(&clean.stderr)));
     }
-    let build = run("lake", &["--rehash", "build", library], lean_dir)
-        .map_err(|error| format!("cannot start Lake rehash build: {error}"))?;
+    let build = run("lake", &["build", library], lean_dir)
+        .map_err(|error| format!("cannot start trusted MIZAN package build: {error}"))?;
     if !build.status.success() {
-        return Err(format!("lake --rehash build {library} failed (exit {:?}): {}", build.status.code(), String::from_utf8_lossy(&build.stderr)));
+        return Err(format!("lake build {library} failed (exit {:?}): {}", build.status.code(), String::from_utf8_lossy(&build.stderr)));
     }
     Ok(())
 }
