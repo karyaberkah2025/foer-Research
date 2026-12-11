@@ -16,6 +16,7 @@ The manifest signature must be checked against the public key pinned in the trus
 | Field | Type | Meaning |
 |---|---|---|
 | manifest_format | integer | Exactly 1. |
+| deployment_status | string | Required; production manifests MUST be PRODUCTION. TEST_ONLY is forbidden in production verification. |
 | key_id | string | Approved signing key identifier. |
 | created_at | RFC 3339 UTC | Baseline creation time. |
 | repository | URI | Canonical Mathlib repository. |
@@ -35,10 +36,11 @@ The OLean closure digest is computed separately over sorted tuples of normalized
 
 ## 4. Example manifest (illustrative only)
 
-The following exact bytes were signed using the TEST-ONLY key shown below. Commit/tree/digest values are placeholders and MUST NOT be deployed.
+The following exact bytes are a TEST_ONLY fixture signed with a dedicated fixture key. The fixture exists only under `engine/trust/fixtures/`; it is not a deployable baseline. Commit/tree/digest values are placeholders and MUST NOT be deployed.
 
 ```toml
 manifest_format = 1
+deployment_status = "TEST_ONLY"
 key_id = "mizan-spec-example-test-only"
 created_at = "2026-12-11T00:00:00Z"
 repository = "https://github.com/leanprover-community/mathlib4"
@@ -52,14 +54,14 @@ olean_marker_sha256 = "111111111111111111111111111111111111111111111111111111111
 Detached signature `trusted-mathlib.toml.sig` as lowercase hexadecimal Ed25519 signature:
 
 ```text
-c9359db3f2442d7335141b6f101e9c3ad44317cfc36ae9399abc03d6d2e5d47acbd2b6f6ea4ce49e73d47d3d7f50d1602e3bcbbaa23d34a1177330d391805106
+e8753267947d646f427049083ba8653440ec8ef1e2e35428554868b02f24ae4dbf46fbc58a2449615503a725f5b67e6a5e9480682c59ef163da28d961da61103
 ```
 
 TEST-ONLY public key:
 
 ```pem
 -----BEGIN PUBLIC KEY-----
-MCowBQYDK2VwAyEAHHcJFzWCuYnZaP4zGsJN5W97602QWWlGVsLD6ewd6BU=
+MCowBQYDK2VwAyEAhrcC3JZVsLTezWlgiZo16jZnfUbBfC/FwpoI+QtpvHM=
 -----END PUBLIC KEY-----
 ```
 
@@ -76,7 +78,14 @@ OpenSSL Ed25519 verification succeeded for the exact sample bytes. This key is n
 7. Compare declared closure to observed reads; undeclared reads or incomplete trace => UNKNOWN/UNDECLARED_DEPENDENCY or INCOMPLETE.
 8. Retain source manifest, tree identity, marker, full OLean closure list and trace as independently retrievable artifacts.
 
-## 6. Acceptance tests
+## 6. TEST_ONLY versus PRODUCTION separation
+
+- Production manifest paths are reserved exclusively for `deployment_status = "PRODUCTION"` and signatures from the release-pinned production key.
+- Signed examples and test keys MUST live only under `engine/trust/fixtures/`, using fixture-specific filenames. They MUST NOT be copied or symlinked into production manifest paths.
+- Production verification rejects `deployment_status = "TEST_ONLY"` before any baseline is loaded, and rejects any manifest resolved from a fixture path even if its signature is valid.
+- CI MUST test both rejection conditions with a valid fixture signature. The field is an additional safety gate, not a substitute for key pinning or path enforcement.
+
+## 7. Acceptance tests
 
 - Alter commit/tree/manifest digest or OLean marker hash without valid signature: reject.
 - Valid signature from an unpinned key: reject.
@@ -86,7 +95,7 @@ OpenSSL Ed25519 verification succeeded for the exact sample bytes. This key is n
 - Disable or truncate observation: audit INCOMPLETE, never PASS.
 - Fetch report artifacts on a second machine and independently recompute hashes.
 
-## 7. Yang belum dibuktikan
+## 8. Yang belum dibuktikan
 
 - No production Mathlib commit/tree/manifest/OLean baseline has been measured and signed.
 - The example values are deliberately invalid placeholders; the sample signature demonstrates cryptographic mechanics only.
