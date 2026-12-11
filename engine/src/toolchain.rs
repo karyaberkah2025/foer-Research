@@ -311,6 +311,7 @@ fn compare_manifests(expected: &ToolchainManifest, observed: &ToolchainManifest)
     else { ToolchainReport::unknown(errors, REQUIRED_ARTIFACTS.len()) }
 }
 
+#[cfg(test)]
 fn verify_artifact_files(manifest: &ToolchainManifest) -> ToolchainReport {
     if let Err(e) = validate_artifact_set(&manifest.artifacts) {
         return ToolchainReport::unknown(vec![e], manifest.artifacts.len());

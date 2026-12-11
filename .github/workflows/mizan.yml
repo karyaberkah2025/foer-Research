@@ -51,7 +51,7 @@ jobs:
       - name: A1.0 — measure toolchain and sign baseline when production secret exists
         shell: bash
         env:
-          MIZAN_PROD_KEY: \${{ secrets.MIZAN_PROD_KEY }}
+          MIZAN_PROD_KEY: ${{ secrets.MIZAN_PROD_KEY }}
         run: bash scripts/mizan-toolchain-bootstrap.sh
 
       - name: A1.0 — compile and execute toolchain tamper tests
@@ -317,7 +317,7 @@ jobs:
       - name: Upload MIZAN A1.0 toolchain measurement and signature
         uses: actions/upload-artifact@v4
         with:
-          name: mizan-a1-toolchain-\${{ github.sha }}
+          name: mizan-a1-toolchain-${{ github.sha }}
           path: |
             engine/trust/trusted-toolchain.toml
             engine/trust/trusted-toolchain.toml.sig

@@ -9,7 +9,7 @@ cd "$engine_root"
 manifest="trust/trusted-toolchain.toml"
 mkdir -p trust
 
-if [[ -n "\${MIZAN_PROD_KEY-}" ]]; then
+if [[ -n "${MIZAN_PROD_KEY-}" ]]; then
   export MIZAN_TOOLCHAIN_DEPLOYMENT_STATUS=PRODUCTION
 else
   export MIZAN_TOOLCHAIN_DEPLOYMENT_STATUS=BOOTSTRAP_ONLY
@@ -17,10 +17,10 @@ fi
 
 cargo run --locked --bin mizan-toolchain -- measure "$manifest"
 
-if [[ -z "\${MIZAN_PROD_KEY-}" ]]; then
+if [[ -z "${MIZAN_PROD_KEY-}" ]]; then
   message="MIZAN_PROD_KEY is not configured. A1.0 measured a BOOTSTRAP_ONLY inventory; no production signature was created."
   echo "::warning::$message"
-  if [[ -n "\${GITHUB_STEP_SUMMARY-}" ]]; then
+  if [[ -n "${GITHUB_STEP_SUMMARY-}" ]]; then
     printf '\n### A1.0 toolchain baseline\n\n- Status: BOOTSTRAP_ONLY\n- Production secret MIZAN_PROD_KEY: not configured\n- No private key was generated, written, or committed.\n- The measured inventory is retained as a CI artifact for initial baseline review.\n' >> "$GITHUB_STEP_SUMMARY"
   fi
   exit 0
@@ -60,6 +60,6 @@ pathlib.Path(sys.argv[2]).write_text(signature.hex() + "\n", encoding="ascii")
 PY
 fingerprint="$(openssl pkey -pubin -in trust/trusted-toolchain.pub.pem -outform DER | sha256sum | awk '{print $1}')"
 echo "Created Ed25519-signed production baseline candidate; public-key SHA-256 fingerprint: $fingerprint"
-if [[ -n "\${GITHUB_STEP_SUMMARY-}" ]]; then
+if [[ -n "${GITHUB_STEP_SUMMARY-}" ]]; then
   printf '\n### A1.0 toolchain baseline\n\n- Status: PRODUCTION_CANDIDATE_SIGNED_PENDING_RELEASE_PIN\n- Ed25519 public-key SHA-256 fingerprint: %s\n- Detached signature: trust/trusted-toolchain.toml.sig\n- Private seed and derived private key were confined to the CI temporary directory and removed at job exit.\n- The public key must be independently reviewed and pinned in a release before runtime verification can return PASS.\n' "$fingerprint" >> "$GITHUB_STEP_SUMMARY"
 fi
