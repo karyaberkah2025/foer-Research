@@ -1,0 +1,8 @@
+# A1.0 placeholder. CI replaces this with a measured inventory.
+# This is not a trusted baseline.
+schema_version = "0.1"
+deployment_status = "BOOTSTRAP_REQUIRED"
+dependency_observation = "NOT_MEASURED"
+target = "NOT_MEASURED"
+generated_at_unix_ms = 0
+artifacts = []

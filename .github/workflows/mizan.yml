@@ -19,7 +19,7 @@ concurrency:
 jobs:
   formal-verification:
     name: Rust orchestration, Lake build, and Lean axiom audit
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
       MIZAN_REQUIRE_CHECKER_SANDBOX: "1"
@@ -47,6 +47,15 @@ jobs:
           lean --version
           lake --version
         working-directory: engine/lean
+
+      - name: A1.0 — measure toolchain and sign baseline when production secret exists
+        shell: bash
+        env:
+          MIZAN_PROD_KEY: \${{ secrets.MIZAN_PROD_KEY }}
+        run: bash scripts/mizan-toolchain-bootstrap.sh
+
+      - name: A1.0 — compile and execute toolchain tamper tests
+        run: cargo test --locked --bin mizan-toolchain -- --test-threads=1
 
       - name: Provision and smoke-test read-only network-isolated checker sandbox
         shell: bash
@@ -304,6 +313,18 @@ jobs:
           target.close()
           source.close()
           PY
+
+      - name: Upload MIZAN A1.0 toolchain measurement and signature
+        uses: actions/upload-artifact@v4
+        with:
+          name: mizan-a1-toolchain-\${{ github.sha }}
+          path: |
+            engine/trust/trusted-toolchain.toml
+            engine/trust/trusted-toolchain.toml.sig
+            engine/trust/trusted-toolchain.pub.pem
+            engine/trust/trusted-toolchain.report.json
+          if-no-files-found: warn
+          retention-days: 90
 
       - name: Upload MIZAN knowledge corpus and ledger artifact
         uses: actions/upload-artifact@v4
