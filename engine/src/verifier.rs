@@ -415,6 +415,31 @@ mod tests {
     }
 
     #[test]
+    fn bubblewrap_checker_has_distinct_network_namespace_and_cannot_write_checkout() {
+        if find_executable("bwrap").is_none() {
+            assert_ne!(env::var_os("MIZAN_REQUIRE_CHECKER_SANDBOX").as_deref(), Some(OsStr::new("1")),
+                "CI requires Bubblewrap; silently skipping sandbox boundary test is forbidden");
+            return;
+        }
+        let lean_dir = lean_dir();
+        let host_namespace = std::fs::read_link("/proc/self/ns/net").unwrap();
+        let isolated = run_lean_checker("readlink", &["/proc/self/ns/net"], &lean_dir).unwrap();
+        assert!(isolated.status.success(), "{}", String::from_utf8_lossy(&isolated.stderr));
+        let isolated_namespace = String::from_utf8_lossy(&isolated.stdout).trim().to_owned();
+        assert_ne!(isolated_namespace, host_namespace.to_string_lossy(),
+            "checker unexpectedly shares the host network namespace");
+
+        let probe = lean_dir.join(".mizan/checker-write-probe");
+        std::fs::create_dir_all(probe.parent().unwrap()).unwrap();
+        let command = format!("printf sandbox-probe > '{}'", probe.display());
+        let write_attempt = run_lean_checker("sh", &["-c", &command], &lean_dir).unwrap();
+        assert!(!write_attempt.status.success(),
+            "checker unexpectedly wrote into the read-only checkout: {}",
+            String::from_utf8_lossy(&write_attempt.stderr));
+        assert!(!probe.exists(), "read-only checker left a write probe in the checkout");
+    }
+
+    #[test]
     fn lean_import_closure_digest_records_source_and_olean_dependencies() {
         let lean_dir = lean_dir();
         let temp = lean_dir.join(".mizan/import-closure-test.lean");
