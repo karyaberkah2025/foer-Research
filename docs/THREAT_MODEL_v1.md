@@ -7,7 +7,7 @@
 
 ## 1. Security objectives
 
-1. A result is `FORMALLY_PROVEN` only when the declared Lean kernel accepts the proof term for the exact statement under the recorded axiom policy and dependency closure.
+1. A result is `FORMALLY_PROVEN` only when the pinned Lean toolchain rebuilds the complete pinned source closure and accepts the exact target source/declaration under the recorded options and axiom policy; untrusted prebuilt OLean inputs are never accepted.
 2. A report is attributable to a verifier run and cannot be silently substituted after signing.
 3. A witness attests only to checks it actually performed; its signature is not itself a mathematical proof.
 4. No candidate can move directly from Discovery to human-accepted knowledge.
@@ -61,7 +61,7 @@ There is no Discovery-to-Human-Accepted path.
 
 The declared TCB includes: pinned MIZAN release and its embedded trust-anchor public key; trusted manifest verification code; Lean kernel binary and runtime dependencies; the host kernel and relevant namespace/cgroup implementations; verifier and witness implementations; cryptographic primitives and key custody; canonical serialization/parser; the axiom-policy evaluator; durable challenge/nonce store; and human authority authentication.
 
-The Witness independently runs Lean against the exact statement and proof term using the pinned Lean executable. It must not merely trust the Verifier's `PROVEN` field. The Witness process is a separate trust domain with separate credentials; same-host process separation does not defend against host-root or kernel compromise.
+The Witness independently rebuilds the complete source closure and runs Lean against the exact target source/declaration using the pinned Lean executable. It must not load untrusted prebuilt OLean or trust the Verifier's `PROVEN` field. The Witness is externally launched with separate credentials, ptrace restrictions, seccomp and namespaces; same-host process separation still does not defend against host-root or kernel compromise.
 
 ## 5. Attack surface
 
