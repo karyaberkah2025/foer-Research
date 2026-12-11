@@ -1,138 +1,159 @@
 # MIZAN CORE — Witness Protocol v1
 
-**Version:** 1.0.0  
+**Version:** 1.0.1 (adversarial revision)  
 **Protocol status:** normative design; implementation is not yet present  
-**Transport:** authenticated local IPC or mutually authenticated channel; production deployment must document endpoint and peer identity
+**Transport:** authenticated local IPC or mutually authenticated channel; production endpoint, peer identity and service manager MUST be documented.
 
-## 1. Roles and separation
+## 1. Roles and process ownership
 
-- **Generator (untrusted):** proposes candidate, Lean statement and proof term. It has no Witness signing key and cannot write HUMAN_ACCEPTED records.
-- **Verifier (trusted verification boundary):** validates toolchain/dependencies, executes sandboxed verification, creates canonical report and evidence bundle. It cannot use the Witness private key.
-- **Witness (human-governed attestation):** separate process and credentials. It independently validates report schema/provenance/digests/challenge/evidence and independently runs the pinned Lean kernel on the exact statement and proof term.
-- **Human Authority:** separately approves or rejects knowledge through an authenticated human decision. Witness signature does not imply human acceptance.
+- **Generator (untrusted):** proposes theorem source and complete source bundle. It has no Witness key and cannot write HUMAN_ACCEPTED records.
+- **Verifier:** checks provenance and dependencies, runs its own clean verification, creates canonical report/evidence. It cannot use the Witness private key.
+- **Witness:** independently launched service with a dedicated identity, durable store, independent source rebuild and signing authority.
+- **Human Authority:** separately approves/rejects through an authenticated human decision.
 
-The Witness MUST NOT sign a JSON field saying `PROVEN` without independently checking the actual proof term. It must retrieve or receive the statement and proof term bytes, hash them, verify their bindings, and run the approved Lean kernel itself.
+Witness MUST NOT be spawned as a child/descendant of Generator or Verifier. A service manager (e.g. systemd) or separately administered supervisor launches it. Generator/Verifier submit authenticated requests to its IPC endpoint.
 
-## 2. Trust boundaries
+## 2. Same-host isolation requirements and limits
 
-```text
-Generator (untrusted)
-  | candidate + statement + proof term
-  v
-Verifier (verification boundary)
-  | canonical report + complete evidence bundle
-  v
-Witness (separate process / separate credentials)
-  | independent Lean check + provenance + freshness + signature
-  v
-Human Authority
-  | explicit authenticated accept/reject decision
-  v
-Human-Accepted Knowledge
-```
+The minimum same-host deployment MUST:
+- Run Witness as a dedicated UID/GID, distinct from Generator and Verifier.
+- Keep private key in an HSM or a file owned by Witness, mode 0400, with parent directories not writable/searchable by Generator/Verifier. Key bytes must never enter Generator/Verifier memory, environment, logs or artifacts.
+- Verify `kernel.yama.ptrace_scope >= 2` at runtime (or a stricter supported LSM policy); record the effective value. Configuration-file presence alone is not evidence.
+- Apply a versioned seccomp allowlist to Witness and its child Lean process, with only required syscalls. The allowlist must be derived from actual runtime needs and tested; a blanket permissive profile is not acceptable.
+- Run Witness in dedicated PID, mount and IPC namespaces; drop all unnecessary capabilities, especially CAP_SYS_PTRACE; prohibit privileged containers.
+- Restrict procfs visibility and authenticate IPC peers. No inherited file descriptors are accepted except explicitly enumerated descriptors.
+- Verify process ancestry, namespace IDs, capabilities, seccomp mode, ptrace policy and key owner/mode at startup and in adversarial tests.
 
-No direct edge exists from Generator to Witness signing, or from Verifier to Human-Accepted Knowledge. Same-host process separation does not defeat host-root/kernel compromise; that remains in the TCB.
+**Security statement:** same-host UID separation, namespaces, ptrace restrictions and seccomp are defense in depth, not an independent root of trust. A host-root or kernel attacker can still inspect/alter Witness memory or execution. Stronger independence requires a separately administered remote Witness and/or hardware-backed signing.
 
 ## 3. Signed attestation payload
 
-The canonical payload MUST bind all of the following fields:
+The canonical payload MUST bind:
+- `report_hash`
+- `statement_hash`
+- `source_closure_hash`
+- `proof_artifact_hash`
+- `elaboration_options_hash`
+- `olean_closure_hash` (Witness-generated output closure, not trusted input)
+- `toolchain_hash`
+- `mathlib_hash`
+- `axiom_policy_hash`
+- `verification_result` independently observed by Witness
+- `verification_mode = REBUILD_FROM_SOURCE`
+- `timestamp`, exact 32-byte `challenge`, unique `nonce`
+- protocol version, Witness key ID, run ID, challenge ID and action type.
 
-| Field | Meaning |
-|---|---|
-| report_hash | SHA-256 of canonical Verification Report bytes, excluding the attestation envelope. |
-| statement_hash | SHA-256 of exact Lean statement source bytes. |
-| source_closure_hash | Digest of normalized source closure. |
-| olean_closure_hash | Digest of complete consumed OLean closure. |
-| toolchain_hash | Digest of signed toolchain manifest and its pinned artifacts. |
-| mathlib_hash | Digest binding Mathlib commit/tree/manifest/OLean marker and closure. |
-| axiom_policy_hash | Digest of exact domain policy applied. |
-| verification_result | Result independently observed by Witness, not copied from untrusted report. |
-| timestamp | Witness timestamp in UTC. |
-| challenge | Exact 32-byte challenge, encoded unambiguously (hex or base64url). |
-| nonce | Unique, unpredictable, single-use nonce. |
-
-Also include protocol version, Witness key ID, run ID, challenge ID, action type and algorithm/canonicalization identifier. Canonicalize the payload using RFC 8785 JCS before signing. The signature input is domain-separated, for example:
+Canonicalize using RFC 8785 JCS. Sign the domain-separated bytes:
 
 `MIZAN-WITNESS-v1\n || JCS(payload)`
 
-The signature proves that the identified Witness key attested to these bytes. It does not independently prove that the Witness software or key was uncompromised.
+Signature means the identified Witness key attested to these exact bytes and checks. It is not a mathematical proof and does not prove the Witness host/software/key uncompromised.
 
-## 4. Challenge issuance and binding
+## 4. Source rebuild protocol — mandatory for FORMALLY_PROVEN
 
-1. Verifier creates a 32-byte challenge using a cryptographically secure random generator and a unique challenge ID.
-2. Challenge record is stored with state `ISSUED`, issued_at, expires_at, run_id, statement_hash and action_type.
-3. Challenge TTL is 10 minutes. Clock skew tolerance is 5 minutes. Expiration applies to new authorization actions; historical reports remain auditable.
-4. Challenge is bound to `(challenge_id, run_id, statement_hash, action_type, report_hash)`; it cannot be transferred to another statement, run or action.
-5. Witness validates timestamp, challenge length, nonce uniqueness, expected bindings and current status before checking/signing.
-6. Challenge is not reusable, even if a prior request failed after consumption.
+A serialized Lean Expr is not treated as a stable portable proof format in this protocol. The report's proof artifact is the exact Lean source declaration that Lean must elaborate.
 
-## 5. Atomic consume and replay resistance
+For any `FORMALLY_PROVEN` result or Witness attestation:
+1. Witness fetches report, target Lean source, complete source closure, toolchain manifest, Mathlib manifest, axiom policy and all referenced artifacts.
+2. Witness verifies every artifact's exact byte length and SHA-256, verifies manifest signatures against the release-pinned public key, and verifies the source closure includes all imported project and Mathlib source dependencies.
+3. Witness creates a clean isolated workspace. It MUST NOT import Generator/Verifier-supplied `.olean` files or use an untrusted prebuilt Lake/Lean cache. Build dependencies from the pinned source closure using the pinned Lean/Lake toolchain.
+4. Witness elaborates the exact target source/declaration in the rebuilt workspace, under the exact reported elaboration options. It independently inspects the actual transitive axiom set.
+5. Witness records the resulting OLean closure as output evidence, along with the command, environment, Lean hash, source closure hash, options hash, exit classification and kernel result.
+6. Witness compares its independently obtained result and axioms with the Verifier report. Any mismatch or missing source artifact => no signature; result INCOMPLETE/UNKNOWN.
 
-Challenge state transitions:
+`proof_artifact_hash` is SHA-256 of exact target source bytes. `source_closure_hash` binds the complete source bundle. A supplied OLean is untrusted input and MUST be ignored/rejected. `LOAD_OLEAN` is not permitted for FORMALLY_PROVEN or Witness attestation.
+
+## 5. Challenge issuance, registration and freshness
+
+1. Verifier generates a 32-byte challenge using a cryptographically secure random generator and a unique challenge ID.
+2. Before issuing it to a client, Verifier registers the challenge with Witness through authenticated IPC. Witness persists state `ISSUED` with issued_at, expires_at, run_id, statement_hash, report_hash, action_type, nonce and authenticated Verifier identity.
+3. TTL is 10 minutes; clock skew tolerance is 5 minutes. Challenges bind `(challenge_id, challenge, run_id, statement_hash, report_hash, action_type)`.
+4. Witness uses UTC wall clock synchronized by the configured NTP service for persisted timestamps; it rejects new authorization if synchronization/offset is unverifiable. CLOCK_MONOTONIC is used only for in-process elapsed time.
+5. Challenge freshness applies to new authorization actions. Historical signed reports remain auditable after expiry.
+6. A challenge cannot be transferred to another statement, run, report, authenticated Verifier or action.
+
+## 6. Atomic consume, nonce and attestation persistence
+
+Witness owns the authoritative challenge/nonce/attestation database. Verifier cannot directly mutate it.
+
+For SQLite/WAL implementation:
+- Enable WAL and foreign keys; use `BEGIN IMMEDIATE` for every state-changing operation; set production `synchronous=FULL`; enforce unique constraints on challenge_id and nonce.
+- Challenge consume, nonce insert and attestation record/signature persistence MUST occur in one transaction. A split T1/T2 sequence is forbidden.
+- Witness authenticates Verifier and validates request binding/freshness before beginning the transaction. Under `BEGIN IMMEDIATE`, it conditionally transitions ISSUED→CONSUMED, inserts nonce and attestation row, signs the canonical payload, stores signature bytes, then commits.
+- Signature bytes MUST NOT be returned/published before commit succeeds.
+- Crash before commit: rollback leaves challenge ISSUED and no attestation. Retry may proceed.
+- Crash after commit but before response: authenticated idempotent retry returns the already committed byte-identical attestation; it MUST NOT create a second ledger row or signature.
+- Concurrent duplicate submission: exactly one new transaction succeeds; the other receives CHALLENGE_REPLAY unless it is an identical idempotent retry by the same authenticated principal.
+- If separate stores are ever unavoidable, a durable outbox/idempotency protocol with equivalent crash guarantees is required; best-effort cross-store writes are prohibited.
+
+State model:
 
 ```text
-ISSUED
-  | atomic compare-and-swap / serializable transaction
-  v
-CONSUMED
-  | signature verified + attestation ledger row committed
-  v
-ATTESTED
-
-Any stale, duplicate, mismatched or already-consumed request -> REJECTED
+Verifier generates challenge
+        |
+        v
+Witness registers ISSUED (durable)
+        |
+        v
+Verifier submits authenticated report + nonce
+        |
+        v
+Witness verifies source rebuild, bindings and freshness
+        |
+        v
+BEGIN IMMEDIATE
+  ISSUED -> CONSUMED
+  INSERT nonce
+  INSERT attestation + signature
+COMMIT
+        |
+        v
+Return committed signature
+        |
+        v
+Human Authority separately accepts/rejects
 ```
 
-The challenge store MUST provide atomic compare-and-swap or a serializable transaction with a uniqueness constraint on challenge ID and nonce. On receipt of a signed approval request:
+## 7. Artifact retrieval protocol
 
-1. Validate cryptographic signature, report digest, statement binding and freshness.
-2. Begin a serializable transaction.
-3. Atomically change challenge state from ISSUED to CONSUMED only if challenge ID, nonce, run, statement, action and expiry match.
-4. Insert attestation record and nonce record in the same transaction.
-5. Commit. If any step fails, rollback. A crash after commit cannot make the challenge reusable.
-6. Two parallel submissions for the same challenge: exactly one transaction succeeds; the other receives `CHALLENGE_REPLAY`.
+All report artifacts use content-addressed HTTPS retrieval protocol `https-sha256-v1`:
+- Each artifact reference contains an HTTPS URI, SHA-256, exact byte length and media type.
+- Consumer performs GET, verifies expected length and SHA-256 locally; server-provided digest headers are not trusted.
+- Redirects are rejected unless destination origin is explicitly allowlisted by deployment policy.
+- Authentication may use short-lived read-only credentials; secrets never enter the report.
+- Artifact store must retain source, toolchain/Mathlib manifests, axiom policy, trace, target source and generated evidence for the declared retention period.
+- Missing/unavailable artifact => INCOMPLETE; hash mismatch => REJECTED. No original-host access is permitted as a hidden dependency for clean-room verification.
 
-If the implementation uses separate stores, it must provide equivalent atomicity through a durable idempotency protocol; a best-effort read-then-write is not acceptable.
+## 8. Human acceptance boundary
 
-## 6. Independent kernel verification
+Witness attestation is not human approval. Human acceptance is a distinct authenticated action binding actor, rationale, timestamp, report hash, Witness attestation hash and decision. `FORMALLY_PROVEN` and Witness-attested reports remain unaccepted until this action commits.
 
-Witness MUST:
+No production-key-unavailable fallback to test key is allowed. Test fixtures reside only under `engine/trust/fixtures/` and MUST carry `deployment_status = "TEST_ONLY"`. Production verification rejects that status and rejects fixture paths.
 
-- Verify report schema and reject unsupported versions/unknown trust-affecting fields.
-- Fetch and hash statement and proof term bytes; compare to report hashes.
-- Verify source/OLean closure, signed toolchain and Mathlib manifests against the release-pinned key.
-- Verify required evidence and dependency observation completeness.
-- Independently invoke the pinned Lean kernel on the exact statement and proof term; verify the result is successful and the statement identity is exact.
-- Independently extract or validate the actual axiom set against the policy hash.
-- Compare its result with the Verifier report. Any disagreement => reject attestation.
-- Record Lean binary hash, invocation parameters, output/exit classification and evidence hashes in the Witness record.
+## 9. Acceptance tests
 
-The Witness may share the same pinned Lean binary as the Verifier, but it must verify the binary's hash itself and execute the kernel independently. If the Witness cannot obtain the exact proof term or statement bytes, it MUST refuse to sign.
+- Verifier reports PROVEN with invalid source → Witness independently rebuilds and refuses to sign.
+- Supplied forged OLean alongside clean-looking source → Witness ignores/rejects OLean and rebuilds from source.
+- `LOAD_OLEAN` report with FORMALLY_PROVEN → reject.
+- Missing source dependency or unavailable artifact → INCOMPLETE/UNKNOWN.
+- Alter proof source after report → hash mismatch.
+- Generator ptrace attach to Witness → EPERM; read `/proc/<witness_pid>/mem` → EACCES.
+- Verify Witness is not Generator/Verifier descendant; check ptrace_scope, seccomp, namespace IDs, capabilities and key file ownership/mode.
+- Two concurrent requests with one challenge → exactly one new attestation; duplicate is CHALLENGE_REPLAY.
+- Crash before commit → rollback; retry may proceed.
+- Crash after commit before response → retry returns same committed attestation, no duplicate.
+- Reuse nonce or bind challenge to another statement/run/action → reject.
+- Expired challenge or unsynchronized clock → reject new authorization.
+- Modify signed report/artifact after attestation → signature/hash verification fails.
+- TEST_ONLY fixture cannot pass production verification even when its fixture signature is valid.
+- Witness attestation without human action does not create HUMAN_ACCEPTED.
 
-## 7. Human acceptance boundary
+## 10. Yang belum dibuktikan
 
-Witness attestation is not human approval. The human authority operation is a distinct action, requires its own authenticated credential/signature and records actor, rationale, timestamp, report hash, Witness attestation hash and decision. `FORMALLY_PROVEN` and Witness-attested reports remain unaccepted until a valid human decision is committed.
-
-No production-key-unavailable fallback to test key is allowed. Test keys are isolated from production and clearly marked.
-
-## 8. Acceptance tests
-
-- Verifier sends `PROVEN` with invalid proof term: Witness independently runs Lean and refuses to sign.
-- Proof term changed after report generation: hash mismatch; reject.
-- Statement A challenge submitted for statement B: reject.
-- Challenge older than 10 minutes (outside permitted skew): reject.
-- Timestamp outside allowed 5-minute clock skew: reject or mark freshness unverifiable.
-- Two concurrent approval requests use the same challenge: one succeeds, one returns `CHALLENGE_REPLAY`.
-- Reuse nonce under a new challenge: reject.
-- Modify any signed report field: signature verification fails.
-- Witness private key is unreadable to Generator and Verifier identities.
-- Witness attestation without human action does not create HUMAN_ACCEPTED state.
-- Test key cannot be used when production key is missing.
-
-## 9. Yang belum dibuktikan
-
-- A separate Witness executable/process, credential boundary and key custody are not implemented.
-- Independent Lean execution by Witness is a design requirement, not current behavior.
-- Atomic challenge/nonce persistence and crash consistency have not been implemented or concurrency-tested.
-- The selected IPC/network transport, peer authentication and denial-of-service controls remain to be implemented.
-- Same-host Witness remains exposed to host-root/kernel compromise.
-- No production Witness key, human authority key provisioning or multi-actor governance policy has been operationally validated.
+- Separate service launch, UID/GID, ptrace policy, seccomp allowlist, namespaces and key custody are not implemented.
+- Same-host Witness remains vulnerable to host-root/kernel compromise.
+- Independent clean source rebuild and complete source closure are not implemented.
+- Atomic SQLite/WAL challenge/nonce/attestation transactions and crash-recovery behavior are not implemented or tested.
+- NTP configuration and clock-step detection are not operationally exercised.
+- Content-addressed artifact store, redirect policy, retention and clean-room fetch are not deployed.
+- No production Witness key or production baseline exists.
