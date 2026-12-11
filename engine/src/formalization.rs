@@ -209,6 +209,11 @@ theorem {theorem_name} :
 
     report.generated_lean_path = relative.to_string_lossy().into_owned();
     report.generated_lean_sha256 = sha256(source.as_bytes());
+    if let Err(error) = ensure_generated_source_digest(&full_path, &report.generated_lean_sha256, "before Lean check") {
+        report.status = "UNKNOWN".into();
+        report.diagnostics.push(error);
+        return report;
+    }
     report.artifact_sha256 = match verifier::artifact_digest(engine_dir) {
         Ok(value) => value,
         Err(error) => {
@@ -227,6 +232,11 @@ theorem {theorem_name} :
             return report;
         }
     };
+    if let Err(error) = ensure_generated_source_digest(&full_path, &report.generated_lean_sha256, "after Lean check") {
+        report.status = "UNKNOWN".into();
+        report.diagnostics.push(error);
+        return report;
+    }
     let stdout = String::from_utf8_lossy(&proof.stdout).into_owned();
     let stderr = String::from_utf8_lossy(&proof.stderr).into_owned();
     if !proof.status.success() {
@@ -470,6 +480,11 @@ theorem {theorem_name} :
     drop(generated);
     report.generated_lean_path = relative.to_string_lossy().into_owned();
     report.generated_lean_sha256 = sha256(source.as_bytes());
+    if let Err(error) = ensure_generated_source_digest(&full_path, &report.generated_lean_sha256, "before Lean check") {
+        report.status = "UNKNOWN".into();
+        report.diagnostics.push(error);
+        return report;
+    }
     report.artifact_sha256 = match verifier::artifact_digest(engine_dir) {
         Ok(value) => value,
         Err(error) => {
@@ -487,6 +502,11 @@ theorem {theorem_name} :
             return report;
         }
     };
+    if let Err(error) = ensure_generated_source_digest(&full_path, &report.generated_lean_sha256, "after Lean check") {
+        report.status = "UNKNOWN".into();
+        report.diagnostics.push(error);
+        return report;
+    }
     let stdout = String::from_utf8_lossy(&proof.stdout).into_owned();
     let stderr = String::from_utf8_lossy(&proof.stderr).into_owned();
     if !proof.status.success() {
@@ -671,6 +691,11 @@ fn prove_low_degree_candidate(
     drop(generated);
     report.generated_lean_path = relative.to_string_lossy().into_owned();
     report.generated_lean_sha256 = sha256(source.as_bytes());
+    if let Err(error) = ensure_generated_source_digest(&full_path, &report.generated_lean_sha256, "before Lean check") {
+        report.status = "UNKNOWN".into();
+        report.diagnostics.push(error);
+        return report;
+    }
     report.artifact_sha256 = match verifier::artifact_digest(engine_dir) {
         Ok(value) => value,
         Err(error) => { report.status = "UNKNOWN".into(); report.diagnostics.push(format!("cannot digest trusted artifacts: {error}")); return report; }
@@ -680,6 +705,11 @@ fn prove_low_degree_candidate(
         Ok(output) => output,
         Err(error) => { report.status = "UNKNOWN".into(); report.diagnostics.push(format!("generated Lean proof check did not complete: {error}")); return report; }
     };
+    if let Err(error) = ensure_generated_source_digest(&full_path, &report.generated_lean_sha256, "after Lean check") {
+        report.status = "UNKNOWN".into();
+        report.diagnostics.push(error);
+        return report;
+    }
     let stdout = String::from_utf8_lossy(&proof.stdout).into_owned();
     let stderr = String::from_utf8_lossy(&proof.stderr).into_owned();
     if !proof.status.success() {
@@ -748,6 +778,18 @@ fn triangular_number(index: usize) -> Option<i128> {
     n.checked_mul(n.checked_add(1)?)?.checked_div(2)
 }
 
+fn ensure_generated_source_digest(path: &Path, expected_sha256: &str, phase: &str) -> Result<(), String> {
+    let bytes = fs::read(path)
+        .map_err(|error| format!("cannot re-read generated Lean source {phase}: {error}"))?;
+    let actual_sha256 = sha256(&bytes);
+    if actual_sha256 != expected_sha256 {
+        return Err(format!(
+            "generated Lean source integrity mismatch {phase}: expected SHA-256 {expected_sha256}, found {actual_sha256}"
+        ));
+    }
+    Ok(())
+}
+
 fn sha256(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
@@ -760,6 +802,21 @@ fn now_unix_ms() -> u64 {
 mod tests {
     use super::*;
     use crate::discovery::discover_sequence;
+
+    #[test]
+    fn generated_lean_source_digest_detects_mutation_before_or_after_checker() {
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
+        let path = std::env::temp_dir().join(format!("mizan-generated-lean-integrity-{}-{nonce}.lean", std::process::id()));
+        let original = b"theorem mizan_integrity_test : True := trivial";
+        fs::write(&path, original).unwrap();
+        let expected = sha256(original);
+        assert!(ensure_generated_source_digest(&path, &expected, "before Lean check").is_ok());
+        fs::write(&path, b"axiom mizan_integrity_test : True").unwrap();
+        let error = ensure_generated_source_digest(&path, &expected, "after Lean check").unwrap_err();
+        assert!(error.contains("generated Lean source integrity mismatch"));
+        assert!(error.contains("after Lean check"));
+        let _ = fs::remove_file(path);
+    }
 
     #[test]
     fn live_constant_and_arithmetic_sequences_are_formally_proven() {
