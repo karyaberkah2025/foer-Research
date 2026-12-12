@@ -542,63 +542,68 @@ fn compare_model_families(
         });
     }
 
-    // Geometric arithmetic is likewise local: a failed multiplication is retained
-    // as a family failure rather than propagated across the shared comparison.
+    // Geometric arithmetic is likewise local: a failed checked division is
+    // recorded for this family only. A valid but non-matching ratio is simply
+    // not a geometric candidate; it is not an arithmetic failure.
     if training.len() >= 2 && training[0] != 0 {
         let ratio_result = training[1].checked_rem(training[0])
             .zip(training[1].checked_div(training[0]));
-        if let Some((0, ratio)) = ratio_result {
-        let mut expected = training[0];
-        let mut exact = true;
-        let mut geometric_failure: Option<FamilyEvaluationFailure> = None;
-        for (index, observed) in training.iter().enumerate() {
-            if expected != *observed {
-                exact = false;
-                break;
-            }
-            match expected.checked_mul(ratio) {
-                Some(next) => expected = next,
-                None => {
-                    geometric_failure = Some(FamilyEvaluationFailure {
-                        family: "GEOMETRIC_INTEGER_RATIO".into(),
-                        stage: if index + 1 == training.len() {
-                            "HOLDOUT_PREDICTION".into()
-                        } else {
-                            "TRAINING_EVALUATION".into()
-                        },
-                        reason: "geometric hypothesis multiplication overflowed i128".into(),
-                    });
-                    break;
+        match ratio_result {
+            Some((0, ratio)) => {
+                let mut expected = training[0];
+                let mut exact = true;
+                let mut geometric_failure: Option<FamilyEvaluationFailure> = None;
+                for (index, observed) in training.iter().enumerate() {
+                    if expected != *observed {
+                        exact = false;
+                        break;
+                    }
+                    match expected.checked_mul(ratio) {
+                        Some(next) => expected = next,
+                        None => {
+                            geometric_failure = Some(FamilyEvaluationFailure {
+                                family: "GEOMETRIC_INTEGER_RATIO".into(),
+                                stage: if index + 1 == training.len() {
+                                    "HOLDOUT_PREDICTION".into()
+                                } else {
+                                    "TRAINING_EVALUATION".into()
+                                },
+                                reason: "geometric hypothesis multiplication overflowed i128".into(),
+                            });
+                            break;
+                        }
+                    }
+                }
+                if let Some(failure) = geometric_failure {
+                    failures.push(failure);
+                } else if exact {
+                    let holdout_prediction = expected;
+                    match holdout_prediction.checked_mul(ratio) {
+                        Some(next_prediction) => candidates.push(FamilyHypothesis {
+                            family: "GEOMETRIC_INTEGER_RATIO".into(),
+                            parameters: vec![training[0].to_string(), ratio.to_string()],
+                            training_exact_match: true,
+                            holdout_prediction,
+                            holdout_match: holdout_prediction == holdout,
+                            next_prediction,
+                            status: if holdout_prediction == holdout { "HOLDOUT_SURVIVED" } else { "HOLDOUT_REFUTED" }.into(),
+                        }),
+                        None => failures.push(FamilyEvaluationFailure {
+                            family: "GEOMETRIC_INTEGER_RATIO".into(),
+                            stage: "NEXT_PREDICTION".into(),
+                            reason: "geometric hypothesis next-term evaluation overflowed i128".into(),
+                        }),
+                    }
                 }
             }
-        }
-        if let Some(failure) = geometric_failure {
-            failures.push(failure);
-        } else if exact {
-            let holdout_prediction = expected;
-            match holdout_prediction.checked_mul(ratio) {
-                Some(next_prediction) => candidates.push(FamilyHypothesis {
-                    family: "GEOMETRIC_INTEGER_RATIO".into(),
-                    parameters: vec![training[0].to_string(), ratio.to_string()],
-                    training_exact_match: true,
-                    holdout_prediction,
-                    holdout_match: holdout_prediction == holdout,
-                    next_prediction,
-                    status: if holdout_prediction == holdout { "HOLDOUT_SURVIVED" } else { "HOLDOUT_REFUTED" }.into(),
-                }),
-                None => failures.push(FamilyEvaluationFailure {
-                    family: "GEOMETRIC_INTEGER_RATIO".into(),
-                    stage: "NEXT_PREDICTION".into(),
-                    reason: "geometric hypothesis next-term evaluation overflowed i128".into(),
-                }),
+            Some((_nonzero_remainder, _ratio)) => {
+                // The quotient is not an integer, so this family is inapplicable.
             }
-        } else {
-            failures.push(FamilyEvaluationFailure {
+            None => failures.push(FamilyEvaluationFailure {
                 family: "GEOMETRIC_INTEGER_RATIO".into(),
                 stage: "MODEL_DERIVATION".into(),
                 reason: "geometric integer-ratio division overflowed i128".into(),
-            });
-        }
+            }),
         }
     }
 
