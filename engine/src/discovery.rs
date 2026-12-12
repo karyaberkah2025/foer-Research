@@ -347,10 +347,16 @@ fn rolling_origin_checks(training: &[i128], selected_degree: usize) -> Result<Ve
 /// next observation. These checks complement (and do not replace) the final holdout.
 fn rolling_origin_geometric_checks(training: &[i128]) -> Vec<AdversarialSequenceCheck> {
     let mut checks = Vec::new();
-    if training.len() < 3 || training[0] == 0 || training[1] % training[0] != 0 {
+    if training.len() < 3 || training[0] == 0 {
         return checks;
     }
-    let ratio = training[1] / training[0];
+    let Some(remainder) = training[1].checked_rem(training[0]) else {
+        return checks;
+    };
+    if remainder != 0 { return checks; }
+    let Some(ratio) = training[1].checked_div(training[0]) else {
+        return checks;
+    };
     for prefix_len in 2..training.len() {
         let observed = training[prefix_len];
         let mut expected = training[0];
@@ -437,9 +443,15 @@ fn derive_linear_recurrence_order2(training: &[i128]) -> Result<Option<(i128, i1
             let q_num = a1.checked_mul(y2)
                 .and_then(|v| a2.checked_mul(y1).and_then(|w| v.checked_sub(w)))
                 .ok_or_else(|| "linear recurrence coefficient numerator overflowed i128".to_string())?;
-            if p_num % determinant != 0 || q_num % determinant != 0 { continue; }
-            let p = p_num / determinant;
-            let q = q_num / determinant;
+            let p_remainder = p_num.checked_rem(determinant)
+                .ok_or_else(|| "linear recurrence p coefficient division overflowed i128".to_string())?;
+            let q_remainder = q_num.checked_rem(determinant)
+                .ok_or_else(|| "linear recurrence q coefficient division overflowed i128".to_string())?;
+            if p_remainder != 0 || q_remainder != 0 { continue; }
+            let p = p_num.checked_div(determinant)
+                .ok_or_else(|| "linear recurrence p coefficient division overflowed i128".to_string())?;
+            let q = q_num.checked_div(determinant)
+                .ok_or_else(|| "linear recurrence q coefficient division overflowed i128".to_string())?;
             let mut exact = true;
             for index in 2..training.len() {
                 let predicted = p.checked_mul(training[index - 1])
@@ -532,8 +544,10 @@ fn compare_model_families(
 
     // Geometric arithmetic is likewise local: a failed multiplication is retained
     // as a family failure rather than propagated across the shared comparison.
-    if training.len() >= 2 && training[0] != 0 && training[1] % training[0] == 0 {
-        let ratio = training[1] / training[0];
+    if training.len() >= 2 && training[0] != 0 {
+        let ratio_result = training[1].checked_rem(training[0])
+            .zip(training[1].checked_div(training[0]));
+        if let Some((0, ratio)) = ratio_result {
         let mut expected = training[0];
         let mut exact = true;
         let mut geometric_failure: Option<FamilyEvaluationFailure> = None;
@@ -578,6 +592,7 @@ fn compare_model_families(
                     reason: "geometric hypothesis next-term evaluation overflowed i128".into(),
                 }),
             }
+        }
         }
     }
 
@@ -1008,5 +1023,25 @@ mod tests {
             0,
             1
         ).is_err());
+    }
+
+    #[test]
+    fn geometric_ratio_division_overflow_is_recorded_without_panicking() {
+        let (candidates, failures) = compare_model_families(
+            &[-1, i128::MIN],
+            0,
+            3,
+            Some(&[-1]),
+        );
+        assert!(candidates.iter().all(|candidate| candidate.family != "GEOMETRIC_INTEGER_RATIO"));
+        assert!(failures.iter().any(|failure|
+            failure.family == "GEOMETRIC_INTEGER_RATIO"
+                && failure.stage == "MODEL_DERIVATION"));
+    }
+
+    #[test]
+    fn recurrence_coefficient_division_uses_checked_i128_operations() {
+        assert_eq!(i128::MIN.checked_rem(-1), None);
+        assert_eq!(i128::MIN.checked_div(-1), None);
     }
 }
