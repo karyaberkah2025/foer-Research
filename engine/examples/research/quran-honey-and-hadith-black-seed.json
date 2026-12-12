@@ -1,0 +1,189 @@
+{
+  "question": "What can the Qur'anic and Prophetic textual sources establish about honey and black seed, and what do modern biomedical studies establish about specific preparations, indications, outcomes, and evidence limitations?",
+  "domain": [
+    "islamic intellectual history",
+    "evidence-based medicine",
+    "nutrition",
+    "pharmacology",
+    "wound care"
+  ],
+  "variables": [
+    {
+      "name": "honey_preparation",
+      "definition": "Honey preparation and route, distinguishing ordinary food honey from standardized medical-grade topical products",
+      "unit": null
+    },
+    {
+      "name": "nigella_preparation",
+      "definition": "Nigella sativa seed, oil, or standardized supplement preparation, with dose and duration recorded separately",
+      "unit": null
+    },
+    {
+      "name": "clinical_indication",
+      "definition": "Specific population and health condition studied; results are not generalized to unrelated diseases",
+      "unit": null
+    },
+    {
+      "name": "evidence_certainty",
+      "definition": "Methodological certainty and risk-of-bias assessment reported by systematic reviews",
+      "unit": null
+    }
+  ],
+  "assumptions": [
+    "The Qur'anic verse and hadith are recorded as distinct religious source classes; biomedical studies do not test or adjudicate the truth of revelation.",
+    "A religious text, its scholarly interpretation, a historical medical text, a laboratory study, a clinical trial, and a systematic review are different epistemic source types and must not be conflated.",
+    "Modern clinical evidence concerns the exact preparation, dose, route, population, comparator, and endpoint studied; it cannot be generalized to all honey, all Nigella preparations, or every disease.",
+    "This dossier is a curated evidence synthesis, not a new systematic review, clinical guideline, or individualized treatment recommendation.",
+    "No finding in this dossier authorizes replacing established medical treatment or self-treatment of cancer, HIV, serious infection, or other serious disease."
+  ],
+  "sources": [
+    {
+      "source_id": "quran-an-nahl-16-69",
+      "citation": "Al-Qur'an, Surah An-Nahl 16:69; Indonesian Qur'an text and translation, Ministry of Religious Affairs of the Republic of Indonesia.",
+      "url": "https://quran.kemenag.go.id/quran/per-ayat/surah/16?from=69&to=69",
+      "license": "Scriptural text citation; website-specific reuse terms not independently cleared",
+      "epistemic_status": "REVELATION_QURAN_TEXT_NOT_BIOMEDICAL_TRIAL"
+    },
+    {
+      "source_id": "sahih-bukhari-5688",
+      "citation": "Sahih al-Bukhari 5688, Book of Medicine; narration concerning black seed (al-habbah al-sawda).",
+      "url": "https://sunnah.com/bukhari:5688",
+      "license": "Hadith text citation; website-specific reuse terms not independently cleared",
+      "epistemic_status": "PROPHETIC_HADITH_TEXT_NOT_QURAN_AND_NOT_BIOMEDICAL_TRIAL"
+    },
+    {
+      "source_id": "honey-chronic-wounds-meta-2024",
+      "citation": "Tang Y, Chen L, Ran X. Efficacy and Safety of Honey Dressings in the Management of Chronic Wounds: An Updated Systematic Review and Meta-Analysis. Nutrients. 2024;16(15):2455.",
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC11314015/",
+      "license": "Open-access article; reuse subject to article license and attribution terms",
+      "epistemic_status": "PEER_REVIEWED_SYSTEMATIC_REVIEW_AND_META_ANALYSIS_CLINICAL_EVIDENCE"
+    },
+    {
+      "source_id": "nigella-metabolic-biomarkers-meta-2024",
+      "citation": "Hosseini H et al. Effect of Nigella sativa Intake on Oxidative Stress and Inflammation in Patients with Metabolic Syndrome and Related Disorders: A Systematic Review and Meta-analysis of Randomized Controlled Trials. Current Pharmaceutical Biotechnology. 2024;25(7):896-907.",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/37859312/",
+      "license": "Bibliographic and abstract citation; publisher full-text reuse subject to publisher terms",
+      "epistemic_status": "PEER_REVIEWED_SYSTEMATIC_REVIEW_AND_META_ANALYSIS_OF_16_RCTS"
+    },
+    {
+      "source_id": "nigella-overview-quality-2023",
+      "citation": "Nigella sativa and health outcomes: An overview of systematic reviews and meta-analyses. PubMed PMID 37057067.",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/37057067/",
+      "license": "Bibliographic and abstract citation; publisher full-text reuse subject to publisher terms",
+      "epistemic_status": "OVERVIEW_OF_SYSTEMATIC_REVIEWS_WITH_FORMAL_METHOD_QUALITY_AND_GRADE_ASSESSMENT"
+    }
+  ],
+  "hypotheses": [
+    {
+      "hypothesis_id": "h-honey-universal-cure",
+      "statement": "The cited biomedical evidence establishes ordinary honey as a universal cure for all diseases.",
+      "premises": [
+        "A universal therapeutic claim would require condition-specific, high-certainty clinical evidence across the claimed diseases.",
+        "Evidence for a specific topical preparation or wound type cannot establish universal efficacy."
+      ]
+    },
+    {
+      "hypothesis_id": "h-honey-chronic-wound-outcomes",
+      "statement": "Honey dressings improve at least some measured healing outcomes in patients with chronic wounds compared with control dressings.",
+      "premises": [
+        "The claim is limited to the chronic-wound populations and outcomes included in the 2024 meta-analysis.",
+        "Medical-grade topical honey is not interchangeable with food honey or unstandardized home preparations."
+      ]
+    },
+    {
+      "hypothesis_id": "h-nigella-universal-cure",
+      "statement": "The cited clinical evidence establishes Nigella sativa as a universal cure for all diseases.",
+      "premises": [
+        "Biomarker changes in selected populations do not prove prevention or treatment of every disease.",
+        "A universal claim requires direct clinical outcome evidence for each disease and preparation."
+      ]
+    },
+    {
+      "hypothesis_id": "h-nigella-metabolic-biomarkers",
+      "statement": "Nigella sativa supplementation may improve selected inflammatory and oxidative-stress biomarkers in people with metabolic syndrome or related disorders.",
+      "premises": [
+        "The claim is restricted to the studied populations, preparations, doses, durations, and biomarkers.",
+        "Biomarker changes are surrogate outcomes and do not by themselves establish reduced disease events, cure, or longer survival."
+      ]
+    },
+    {
+      "hypothesis_id": "h-nigella-high-certainty-generalized-efficacy",
+      "statement": "The overall clinical efficacy of Nigella sativa across health conditions is already established with consistently high-certainty evidence.",
+      "premises": [
+        "The quality of the underlying systematic reviews and certainty of outcome evidence must be considered, not merely whether pooled estimates are statistically significant."
+      ]
+    }
+  ],
+  "evidence": [
+    {
+      "evidence_id": "e-quran-honey-text",
+      "hypothesis_id": "h-honey-universal-cure",
+      "description": "Qur'an 16:69 contains the statement that from the bees' bellies comes a drink of varying colours in which there is healing for people. This records the verse's religious meaning; it is not a clinical trial and does not itself specify a biomedical indication, dose, or universal clinical effect.",
+      "method": "PRIMARY_RELIGIOUS_TEXT_CLASSIFICATION",
+      "outcome": "INCONCLUSIVE",
+      "source_id": "quran-an-nahl-16-69"
+    },
+    {
+      "evidence_id": "e-honey-meta-chronic-wound-time",
+      "hypothesis_id": "h-honey-chronic-wound-outcomes",
+      "description": "The 2024 meta-analysis included eight studies and 906 participants and reported shorter wound-healing time and a greater percentage of wound healing with honey dressings; the authors graded the overall evidence quality as very low because of risk of bias, inconsistency, and publication bias.",
+      "method": "SYSTEMATIC_REVIEW_AND_META_ANALYSIS",
+      "outcome": "SUPPORTS",
+      "source_id": "honey-chronic-wounds-meta-2024"
+    },
+    {
+      "evidence_id": "e-honey-meta-null-endpoints",
+      "hypothesis_id": "h-honey-chronic-wound-outcomes",
+      "description": "The same meta-analysis found no statistically significant differences in healing rate, bacterial-clearance time, or hospital stay, and reported possible painful discomfort during treatment. This makes the endpoint-level result mixed rather than uniformly positive.",
+      "method": "SYSTEMATIC_REVIEW_ENDPOINT_AND_HARM_ASSESSMENT",
+      "outcome": "REFUTES",
+      "source_id": "honey-chronic-wounds-meta-2024"
+    },
+    {
+      "evidence_id": "e-bukhari-black-seed-text",
+      "hypothesis_id": "h-nigella-universal-cure",
+      "description": "Sahih al-Bukhari 5688 records a Prophetic narration about black seed and healing. This is classified as hadith, not Qur'an, and is not a biomedical trial or a substitute for condition-specific clinical evidence.",
+      "method": "PRIMARY_HADITH_TEXT_CLASSIFICATION",
+      "outcome": "INCONCLUSIVE",
+      "source_id": "sahih-bukhari-5688"
+    },
+    {
+      "evidence_id": "e-nigella-rct-biomarkers",
+      "hypothesis_id": "h-nigella-metabolic-biomarkers",
+      "description": "A 2024 systematic review and meta-analysis of 16 randomized controlled trials involving 1,033 participants with metabolic syndrome and related disorders reported reductions in CRP, TNF-alpha, IL-6, and MDA and increases in SOD and total antioxidant capacity. These are biomarker outcomes in selected populations, not proof of cure or broad disease prevention.",
+      "method": "SYSTEMATIC_REVIEW_AND_META_ANALYSIS_OF_RANDOMIZED_TRIALS",
+      "outcome": "SUPPORTS",
+      "source_id": "nigella-metabolic-biomarkers-meta-2024"
+    },
+    {
+      "evidence_id": "e-nigella-overview-low-certainty",
+      "hypothesis_id": "h-nigella-high-certainty-generalized-efficacy",
+      "description": "An overview of 20 meta-analyses found 1 moderate-quality, 4 low-quality, and 15 critically low-quality reviews; among 110 outcome indicators, 5 were graded moderate, 17 low, and 88 very low certainty. The authors called for confirmation in high-quality, larger randomized trials.",
+      "method": "OVERVIEW_OF_SYSTEMATIC_REVIEWS_AND_GRADE_ASSESSMENT",
+      "outcome": "REFUTES",
+      "source_id": "nigella-overview-quality-2023"
+    },
+    {
+      "evidence_id": "e-nigella-biomarker-scope-limit",
+      "hypothesis_id": "h-nigella-universal-cure",
+      "description": "The cited Nigella clinical meta-analysis studies selected inflammatory and oxidative-stress biomarkers in metabolic-syndrome-related populations. It does not test a universal cure claim or establish efficacy across unrelated diseases.",
+      "method": "POPULATION_ENDPOINT_AND_GENERALIZATION_BOUNDARY_CHECK",
+      "outcome": "INCONCLUSIVE",
+      "source_id": "nigella-metabolic-biomarkers-meta-2024"
+    }
+  ],
+  "context": {
+    "population": "Honey evidence concerns participants with chronic wounds in the included trials. Nigella evidence concerns selected adult populations, including people with metabolic syndrome and related disorders. Religious texts address believers and are recorded here in their own textual category.",
+    "time_period": "Qur'anic and hadith texts are primary religious sources; the clinical evidence includes a honey meta-analysis published in 2024, a Nigella RCT meta-analysis published in 2024, and an overview of Nigella systematic reviews published in 2023.",
+    "geography": "The clinical studies were conducted in multiple settings; the dossier does not assume results generalize uniformly across geography, ethnicity, health systems, or product supply chains.",
+    "causal_mechanism": "The cited Nigella meta-analysis reports changes in inflammatory and oxidative-stress biomarkers. The honey meta-analysis evaluates clinical wound outcomes; this dossier does not infer a single mechanism from pooled clinical endpoints.",
+    "confounders": [
+      "Honey species, floral source, processing, sterilization, storage, and medical-grade versus food-grade preparation",
+      "Nigella seed versus oil versus extract, chemical composition, dose, duration, and product quality",
+      "Disease definition, baseline severity, concomitant treatment, diet, adherence, and participant characteristics",
+      "Small samples, risk of bias, heterogeneity, publication bias, and multiple biomarker endpoints",
+      "Surrogate biomarker changes versus patient-important clinical outcomes"
+    ],
+    "generalization_boundary": "This dossier does not adjudicate revelation through biomedical experiments. It records Qur'an and hadith as distinct primary religious sources and evaluates only what the cited biomedical studies measured. Honey wound-dressing findings are preparation- and indication-specific and were graded very low certainty in the cited 2024 review. Nigella biomarker findings are limited to studied populations and endpoints; an overview found most outcome indicators low or very low certainty. Neither dossier evidence supports a universal cure claim, replacing standard treatment, or self-medication."
+  }
+}
