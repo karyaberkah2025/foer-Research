@@ -98,16 +98,12 @@ pub fn discover_sequence(values: &[i128]) -> Result<SequenceConjecture, String> 
     let surviving_candidates = family_hypotheses.iter()
         .filter(|candidate| candidate.holdout_match)
         .collect::<Vec<_>>();
-    if surviving_candidates.is_empty() {
-        let detail = family_hypotheses.iter()
-            .map(|candidate| format!("{} predicted {}", candidate.family, candidate.holdout_prediction))
-            .collect::<Vec<_>>().join("; ");
-        return Err(format!("candidate rejected by one-step holdout: no model family survived; observed {holdout_observation}; {detail}"));
-    }
     let selected_family = if surviving_candidates.len() > 1 {
         "AMBIGUOUS_MULTIPLE_FAMILIES".to_string()
-    } else {
+    } else if surviving_candidates.len() == 1 {
         surviving_candidates[0].family.clone()
+    } else {
+        "NO_FAMILY_SURVIVED_HOLDOUT".to_string()
     };
     let surviving_families = family_hypotheses.iter().filter(|candidate| candidate.holdout_match).count();
     let family_selection_status = if surviving_families > 1 {
@@ -123,7 +119,8 @@ pub fn discover_sequence(values: &[i128]) -> Result<SequenceConjecture, String> 
     let holdout_prediction = evaluate_newton(&coefficients, holdout_index)?;
     // Ambiguous results retain every prediction and do not promote one family.
     // The scalar compatibility fields use Newton as a reference only in that case.
-    let selected_family_candidate = if selected_family == "AMBIGUOUS_MULTIPLE_FAMILIES" {
+    let selected_family_candidate = if selected_family == "AMBIGUOUS_MULTIPLE_FAMILIES"
+        || selected_family == "NO_FAMILY_SURVIVED_HOLDOUT" {
         family_hypotheses.iter().find(|candidate| candidate.family == "NEWTON_INTEGER_POLYNOMIAL").unwrap()
     } else {
         family_hypotheses.iter().find(|candidate| candidate.family == selected_family).unwrap()
@@ -134,7 +131,9 @@ pub fn discover_sequence(values: &[i128]) -> Result<SequenceConjecture, String> 
     } else {
         Vec::new()
     };
-    let tahaqqiq_status = if selected_family == "AMBIGUOUS_MULTIPLE_FAMILIES" {
+    let tahaqqiq_status = if selected_family == "NO_FAMILY_SURVIVED_HOLDOUT" {
+        "ALL_FAMILIES_REFUTED_BY_HOLDOUT".to_string()
+    } else if selected_family == "AMBIGUOUS_MULTIPLE_FAMILIES" {
         "AMBIGUOUS_FAMILY_HOLDOUTS".to_string()
     } else if selected_family == "NEWTON_INTEGER_POLYNOMIAL" {
         if adversarial_checks.iter().any(|check| check.status != "INCONCLUSIVE") {
@@ -147,7 +146,7 @@ pub fn discover_sequence(values: &[i128]) -> Result<SequenceConjecture, String> 
     };
 
     let next_index = values.len();
-    let next_prediction = if selected_family == "NEWTON_INTEGER_POLYNOMIAL" || selected_family == "AMBIGUOUS_MULTIPLE_FAMILIES" {
+    let next_prediction = if selected_family == "NEWTON_INTEGER_POLYNOMIAL" || selected_family == "AMBIGUOUS_MULTIPLE_FAMILIES" || selected_family == "NO_FAMILY_SURVIVED_HOLDOUT" {
         evaluate_newton(&coefficients, next_index)?
     } else {
         selected_family_candidate.next_prediction
@@ -161,6 +160,8 @@ pub fn discover_sequence(values: &[i128]) -> Result<SequenceConjecture, String> 
         format!("a(n) = {} * ({})^n", selected_family_candidate.parameters[0], selected_family_candidate.parameters[1])
     } else if selected_family == "AMBIGUOUS_MULTIPLE_FAMILIES" {
         format!("AMBIGUOUS: {} families survived the same holdout", surviving_candidates.len())
+    } else if selected_family == "NO_FAMILY_SURVIVED_HOLDOUT" {
+        "NO FAMILY SURVIVED HOLDOUT; Newton interpolation retained as a refuted reference".to_string()
     } else {
         format!("a(n) = {}", formula_terms.join(" + "))
     };
@@ -180,11 +181,12 @@ pub fn discover_sequence(values: &[i128]) -> Result<SequenceConjecture, String> 
     let tahaqqiq_step = &mut methodology_trace[2];
     tahaqqiq_step.operation = "Challenge prefix-derived lower-complexity models against their next unseen observation; separately test the final holdout".into();
     tahaqqiq_step.evidence_basis = format!(
-        "{} rolling-origin model challenges; {} survived, {} refuted, {} inconclusive; final selected-model holdout matched",
+        "{} rolling-origin model challenges; {} survived, {} refuted, {} inconclusive; family holdout disposition: {}",
         adversarial_checks.len(),
         adversarial_checks.iter().filter(|check| check.status == "SURVIVED").count(),
         adversarial_checks.iter().filter(|check| check.status == "REFUTED").count(),
-        adversarial_checks.iter().filter(|check| check.status == "INCONCLUSIVE").count()
+        adversarial_checks.iter().filter(|check| check.status == "INCONCLUSIVE").count(),
+        family_selection_status
     );
     tahaqqiq_step.status = tahaqqiq_status.clone();
     tahaqqiq_step.epistemic_limit = "Rolling-origin checks challenge prefix-derived candidate models only; finite tests do not prove uniqueness or universal truth".into();
@@ -192,7 +194,7 @@ pub fn discover_sequence(values: &[i128]) -> Result<SequenceConjecture, String> 
     Ok(SequenceConjecture {
         conjecture_id,
         created_at_unix_ms,
-        status: "UNPROVEN_CONJECTURE".into(),
+        status: if selected_family == "NO_FAMILY_SURVIVED_HOLDOUT" { "REFUTED_BY_HOLDOUT" } else { "UNPROVEN_CONJECTURE" }.into(),
         method: "MULTI_FAMILY_SEQUENCE_HYPOTHESES_WITH_SHARED_HOLDOUT".into(),
         observations: values.to_vec(),
         training_observations: training.to_vec(),
@@ -525,10 +527,14 @@ mod tests {
     }
 
     #[test]
-    fn rejects_candidate_that_fails_held_out_observation() {
-        let error = discover_sequence(&[0, 1, 4, 9, 17]).unwrap_err();
-        assert!(error.contains("one-step holdout"));
-        assert!(error.contains("predicted 16, observed 17"));
+    fn retains_all_family_refutations_instead_of_discarding_the_research_record() {
+        let candidate = discover_sequence(&[0, 1, 4, 9, 17]).unwrap();
+        assert_eq!(candidate.status, "REFUTED_BY_HOLDOUT");
+        assert_eq!(candidate.selected_family, "NO_FAMILY_SURVIVED_HOLDOUT");
+        assert_eq!(candidate.family_selection_status, "NO_FAMILY_SURVIVED_HOLDOUT");
+        assert!(!candidate.holdout_match);
+        assert_eq!(candidate.holdout_prediction, 16);
+        assert!(candidate.family_hypotheses.iter().all(|h| !h.holdout_match));
     }
 
     #[test]

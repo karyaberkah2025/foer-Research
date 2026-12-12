@@ -75,9 +75,13 @@ fn run_cli() -> i32 {
                 Ok(v) => v, Err(e) => { eprintln!("invalid integer sequence: {e}"); return 2; }
             };
             match discover_sequence(&values) {
-                Ok(c) => { if let Err(e) = ledger.record_conjecture(&c) { eprintln!("ledger error: {e}"); return 2; }
-                    println!("{}", serde_json::to_string_pretty(&c).expect("serialize conjecture")); 0 }
-                Err(e) => { eprintln!("MIZAN did not emit a conjecture: {e}"); 1 }
+                Ok(c) => {
+                    if let Err(e) = ledger.record_conjecture(&c) { eprintln!("ledger error: {e}"); return 2; }
+                    let refuted = c.status == "REFUTED_BY_HOLDOUT";
+                    println!("{}", serde_json::to_string_pretty(&c).expect("serialize conjecture"));
+                    if refuted { 1 } else { 0 }
+                }
+                Err(e) => { eprintln!("MIZAN did not emit a research record: {e}"); 1 }
             }
         }
         "candidates" | "history" | "proofs" => {
