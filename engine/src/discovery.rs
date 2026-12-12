@@ -85,7 +85,7 @@ pub fn discover_sequence(values: &[i128]) -> Result<SequenceConjecture, String> 
         conjecture_id,
         created_at_unix_ms,
         status: "UNPROVEN_CONJECTURE".into(),
-        method: "NEWTON_FORWARD_FINITE_DIFFERENCES_WITH_HOLDOUT_AND_MODEL_COMPARISON".into(),
+        method: "NEWTON_FORWARD_FINITE_DIFFERENCES_WITH_HOLDOUT".into(),
         observations: values.to_vec(),
         training_observations: training.to_vec(),
         observed_count: values.len(),
