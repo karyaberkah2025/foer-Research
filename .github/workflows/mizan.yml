@@ -269,6 +269,31 @@ jobs:
       - name: Run unit and live Lean adversarial tests
         run: cargo test --locked -- --test-threads=1
 
+      - name: Exercise general research dossier end to end
+        shell: bash
+        run: |
+          cargo run --locked -- research-create tests/fixtures/general-research-dossier.json > .mizan/research-dossier-created.json
+          cargo run --locked -- research-list 10 > .mizan/research-dossier-history.json
+          cargo run --locked -- research-verify > .mizan/research-dossier-chain.json
+          python3 - <<'PY'
+          import json, pathlib
+          root = pathlib.Path(".mizan")
+          created = json.loads((root / "research-dossier-created.json").read_text(encoding="utf-8"))
+          history = json.loads((root / "research-dossier-history.json").read_text(encoding="utf-8"))
+          chain = json.loads((root / "research-dossier-chain.json").read_text(encoding="utf-8"))
+          dossier = created["dossier"]
+          assert dossier["schema_version"] == 1
+          assert dossier["human_review_status"] == "PENDING_HUMAN_REVIEW"
+          assert [step["module_id"] for step in dossier["analysis"]["methodology_trace"]] == ["TARTEEB", "ISTIDLAL", "TAHAQQIQ", "UMRAN"]
+          assert dossier["analysis"]["methodology_trace"][2]["status"] == "FALSIFICATION_ATTEMPT_RECORDED"
+          assert dossier["analysis"]["methodology_trace"][3]["status"] == "CONTEXT_AND_CAUSAL_MODEL_RECORDED_REQUIRES_REVIEW"
+          assert len(created["record_sha256"]) == 64
+          assert created["integrity_domain"] == "APPEND_ONLY_SHA256_CHAIN_NOT_OWNER_SIGNED"
+          assert history["count"] == 1 and history["dossiers"][0]["dossier_id"] == dossier["dossier_id"]
+          assert chain["status"] == "RESEARCH_DOSSIER_CHAIN_VALID" and chain["verified_records"] == 1
+          print("general research dossier normalization, four-method analysis, SQLite persistence, human-review gate, and hash-chain verification passed")
+          PY
+
       - name: Build optimized Rust release binary
         run: cargo build --release --locked
 
