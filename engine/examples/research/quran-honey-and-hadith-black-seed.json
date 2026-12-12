@@ -42,35 +42,40 @@
       "citation": "Al-Qur'an, Surah An-Nahl 16:69; Indonesian Qur'an text and translation, Ministry of Religious Affairs of the Republic of Indonesia.",
       "url": "https://quran.kemenag.go.id/quran/per-ayat/surah/16?from=69&to=69",
       "license": "Scriptural text citation; website-specific reuse terms not independently cleared",
-      "epistemic_status": "REVELATION_QURAN_TEXT_NOT_BIOMEDICAL_TRIAL"
+      "epistemic_status": "REVELATION_QURAN_TEXT_NOT_BIOMEDICAL_TRIAL",
+      "source_class": "QURAN"
     },
     {
       "source_id": "sahih-bukhari-5688",
       "citation": "Sahih al-Bukhari 5688, Book of Medicine; narration concerning black seed (al-habbah al-sawda).",
       "url": "https://sunnah.com/bukhari:5688",
       "license": "Hadith text citation; website-specific reuse terms not independently cleared",
-      "epistemic_status": "PROPHETIC_HADITH_TEXT_NOT_QURAN_AND_NOT_BIOMEDICAL_TRIAL"
+      "epistemic_status": "PROPHETIC_HADITH_TEXT_NOT_QURAN_AND_NOT_BIOMEDICAL_TRIAL",
+      "source_class": "HADITH"
     },
     {
       "source_id": "honey-chronic-wounds-meta-2024",
       "citation": "Tang Y, Chen L, Ran X. Efficacy and Safety of Honey Dressings in the Management of Chronic Wounds: An Updated Systematic Review and Meta-Analysis. Nutrients. 2024;16(15):2455.",
       "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC11314015/",
       "license": "Open-access article; reuse subject to article license and attribution terms",
-      "epistemic_status": "PEER_REVIEWED_SYSTEMATIC_REVIEW_AND_META_ANALYSIS_CLINICAL_EVIDENCE"
+      "epistemic_status": "PEER_REVIEWED_SYSTEMATIC_REVIEW_AND_META_ANALYSIS_CLINICAL_EVIDENCE",
+      "source_class": "META_ANALYSIS"
     },
     {
       "source_id": "nigella-metabolic-biomarkers-meta-2024",
       "citation": "Hosseini H et al. Effect of Nigella sativa Intake on Oxidative Stress and Inflammation in Patients with Metabolic Syndrome and Related Disorders: A Systematic Review and Meta-analysis of Randomized Controlled Trials. Current Pharmaceutical Biotechnology. 2024;25(7):896-907.",
       "url": "https://pubmed.ncbi.nlm.nih.gov/37859312/",
       "license": "Bibliographic and abstract citation; publisher full-text reuse subject to publisher terms",
-      "epistemic_status": "PEER_REVIEWED_SYSTEMATIC_REVIEW_AND_META_ANALYSIS_OF_16_RCTS"
+      "epistemic_status": "PEER_REVIEWED_SYSTEMATIC_REVIEW_AND_META_ANALYSIS_OF_16_RCTS",
+      "source_class": "META_ANALYSIS"
     },
     {
       "source_id": "nigella-overview-quality-2023",
       "citation": "Nigella sativa and health outcomes: An overview of systematic reviews and meta-analyses. PubMed PMID 37057067.",
       "url": "https://pubmed.ncbi.nlm.nih.gov/37057067/",
       "license": "Bibliographic and abstract citation; publisher full-text reuse subject to publisher terms",
-      "epistemic_status": "OVERVIEW_OF_SYSTEMATIC_REVIEWS_WITH_FORMAL_METHOD_QUALITY_AND_GRADE_ASSESSMENT"
+      "epistemic_status": "OVERVIEW_OF_SYSTEMATIC_REVIEWS_WITH_FORMAL_METHOD_QUALITY_AND_GRADE_ASSESSMENT",
+      "source_class": "SYSTEMATIC_REVIEW"
     }
   ],
   "hypotheses": [
