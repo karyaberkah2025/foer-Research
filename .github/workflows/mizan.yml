@@ -393,6 +393,7 @@ jobs:
           assert [step["module_id"] for step in plant["analysis"]["methodology_trace"]] == ["TARTEEB", "ISTIDLAL", "TAHAQQIQ", "UMRAN"]
           traditional = honey_black_seed["dossier"]
           assert traditional["human_review_status"] == "PENDING_HUMAN_REVIEW"
+          assert [source["source_class"] for source in traditional["sources"]] == ["QURAN", "HADITH", "META_ANALYSIS", "META_ANALYSIS", "SYSTEMATIC_REVIEW"]
           assert traditional["sources"][0]["epistemic_status"] == "REVELATION_QURAN_TEXT_NOT_BIOMEDICAL_TRIAL"
           assert traditional["sources"][1]["epistemic_status"] == "PROPHETIC_HADITH_TEXT_NOT_QURAN_AND_NOT_BIOMEDICAL_TRIAL"
           assert traditional["sources"][2]["url"] == "https://pmc.ncbi.nlm.nih.gov/articles/PMC11314015/"
