@@ -404,7 +404,7 @@ jobs:
             echo "optimized production binary unexpectedly accepted TEST-ONLY trust-anchor override" >&2
             exit 1
           fi
-          grep -q "human authorization is disabled" .mizan/production-trust-anchor-guard.err
+          grep -q "human review identity or decision invalid" .mizan/production-trust-anchor-guard.err
           echo "optimized production binary ignored TEST-ONLY environment override and remained fail-closed"
 
       - name: Verify MIZAN-owned .olean tamper recovery
