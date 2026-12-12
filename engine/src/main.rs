@@ -384,12 +384,12 @@ fn print_usage() {
         mizan discover-sequence CSV\n\
         mizan discover-prove-sequence CSV\n\
         mizan candidates [1..100]\n\
-        mizan proofs [1..100]\n\\
-        mizan research-create DOSSIER_INPUT_JSON\n\\
-        mizan research-list [1..100]\n\\
+        mizan proofs [1..100]\n\
+        mizan research-create DOSSIER_INPUT_JSON\n\
+        mizan research-list [1..100]\n\
         mizan research-verify\n\
-        mizan checkpoint-payload\n\\
-        mizan checkpoint-sign CHECKPOINT_JSON_FILE ENCRYPTED_PRIVATE_KEY_FILE\n\\
+        mizan checkpoint-payload\n\
+        mizan checkpoint-sign CHECKPOINT_JSON_FILE ENCRYPTED_PRIVATE_KEY_FILE\n\
         mizan checkpoint-verify CHECKPOINT_JSON_FILE SIGNATURE_HEX\n\\
         mizan decision-payload RUN_ID accept|reject RATIONALE...\n\
         mizan accept RUN_ID TIMESTAMP_MS SIGNATURE_HEX RATIONALE...\n\
