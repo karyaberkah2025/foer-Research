@@ -3,6 +3,16 @@ use serde::{Deserialize, Serialize};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SequenceHypothesis {
+    pub degree: usize,
+    pub newton_coefficients: Vec<i128>,
+    pub training_exact_match: bool,
+    pub max_absolute_training_error: i128,
+    pub holdout_prediction: i128,
+    pub holdout_match: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SequenceConjecture {
     pub conjecture_id: String,
     pub created_at_unix_ms: u64,
@@ -24,19 +34,27 @@ pub struct SequenceConjecture {
     pub limitation: String,
     #[serde(default)]
     pub methodology_trace: Vec<MethodologyStep>,
+    #[serde(default)]
+    pub hypotheses: Vec<SequenceHypothesis>,
+    pub selected_hypothesis_index: usize,
 }
 
 pub fn discover_sequence(values: &[i128]) -> Result<SequenceConjecture, String> {
     // TARTEEB: retain the original order and reserve the final observation as a holdout.
     let (training, holdout_observation) = methodology::tarteeb::partition_observations(values)?;
 
-    // ISTIDLAL: derive an explicit model from the training prefix only.
+    // ISTIDLAL: derive a candidate and compare every lower-degree Newton truncation.
     let inference = methodology::istidlal::derive_newton_model(training)?;
     let degree = inference.degree;
     let coefficients = inference.coefficients;
-
-    // TAHAQQIQ: challenge the inferred model with the withheld observation.
     let holdout_index = training.len();
+    let hypotheses = compare_newton_hypotheses(training, holdout_observation)?;
+    let selected_hypothesis_index = hypotheses
+        .iter()
+        .position(|hypothesis| hypothesis.degree == degree)
+        .ok_or_else(|| "selected Newton model is missing from hypothesis comparison".to_string())?;
+
+    // TAHAQQIQ: the selected candidate must survive the withheld observation.
     let holdout_prediction = evaluate_newton(&coefficients, holdout_index)?;
     methodology::tahaqqiq::require_holdout_match(holdout_prediction, holdout_observation)?;
 
@@ -56,14 +74,17 @@ pub fn discover_sequence(values: &[i128]) -> Result<SequenceConjecture, String> 
             .unwrap_or_default()
             .as_nanos()
     );
-    let limitation = methodology::umran::scope_limit(values.len(), degree);
+    let limitation = format!(
+        "{} Candidate comparison covers only truncated Newton polynomials with integer coefficients; ranking is deterministic and is not a probability or proof of model uniqueness.",
+        methodology::umran::scope_limit(values.len(), degree)
+    );
     let methodology_trace = methodology::trace(values.len(), training.len(), degree);
 
     Ok(SequenceConjecture {
         conjecture_id,
         created_at_unix_ms,
         status: "UNPROVEN_CONJECTURE".into(),
-        method: "NEWTON_FORWARD_FINITE_DIFFERENCES_WITH_HOLDOUT".into(),
+        method: "NEWTON_FORWARD_FINITE_DIFFERENCES_WITH_HOLDOUT_AND_MODEL_COMPARISON".into(),
         observations: values.to_vec(),
         training_observations: training.to_vec(),
         observed_count: values.len(),
@@ -79,7 +100,62 @@ pub fn discover_sequence(values: &[i128]) -> Result<SequenceConjecture, String> 
         next_prediction,
         limitation,
         methodology_trace,
+        hypotheses,
+        selected_hypothesis_index,
     })
+}
+
+/// Compare bounded Newton-basis candidates using exact integer arithmetic.
+/// Ordering is: exact training fit, holdout match, lower maximum absolute residual,
+/// then lower degree. This is a transparent heuristic, not a probability estimate.
+fn compare_newton_hypotheses(
+    training: &[i128],
+    holdout_observation: i128,
+) -> Result<Vec<SequenceHypothesis>, String> {
+    let mut table = vec![training.to_vec()];
+    while table.last().expect("initial row exists").len() > 1 {
+        let previous = table.last().expect("previous row exists");
+        let mut next = Vec::with_capacity(previous.len() - 1);
+        for pair in previous.windows(2) {
+            next.push(pair[1].checked_sub(pair[0])
+                .ok_or_else(|| "hypothesis finite-difference arithmetic overflowed i128".to_string())?);
+        }
+        table.push(next);
+    }
+
+    let mut hypotheses = Vec::with_capacity(training.len().saturating_sub(1));
+    for degree in 0..training.len() - 1 {
+        let coefficients = table.iter().take(degree + 1)
+            .map(|row| row[0]).collect::<Vec<_>>();
+        let mut max_absolute_training_error = 0i128;
+        let mut training_exact_match = true;
+        for (index, observed) in training.iter().enumerate() {
+            let predicted = evaluate_newton(&coefficients, index)?;
+            let error = predicted.checked_sub(*observed)
+                .ok_or_else(|| "hypothesis residual overflowed i128".to_string())?;
+            let absolute_error = error.checked_abs()
+                .ok_or_else(|| "absolute hypothesis residual overflowed i128".to_string())?;
+            max_absolute_training_error = max_absolute_training_error.max(absolute_error);
+            training_exact_match &= absolute_error == 0;
+        }
+        let holdout_prediction = evaluate_newton(&coefficients, training.len())?;
+        hypotheses.push(SequenceHypothesis {
+            degree,
+            newton_coefficients: coefficients,
+            training_exact_match,
+            max_absolute_training_error,
+            holdout_prediction,
+            holdout_match: holdout_prediction == holdout_observation,
+        });
+    }
+
+    hypotheses.sort_by_key(|hypothesis| (
+        !hypothesis.training_exact_match,
+        !hypothesis.holdout_match,
+        hypothesis.max_absolute_training_error,
+        hypothesis.degree,
+    ));
+    Ok(hypotheses)
 }
 
 pub(crate) fn evaluate_newton(coefficients: &[i128], n: usize) -> Result<i128, String> {
@@ -162,6 +238,22 @@ mod tests {
             vec!["TARTEEB", "ISTIDLAL", "TAHAQQIQ", "UMRAN"]);
         assert_eq!(conjecture.methodology_trace[2].status, "HOLDOUT_PASSED");
         assert_eq!(conjecture.methodology_trace[3].status, "SCOPE_LIMITED");
+        assert_eq!(conjecture.hypotheses.len(), 4);
+        assert_eq!(conjecture.hypotheses[0].degree, 2);
+        assert!(conjecture.hypotheses[0].training_exact_match);
+        assert!(conjecture.hypotheses[0].holdout_match);
+        assert_eq!(conjecture.selected_hypothesis_index, 0);
+    }
+
+    #[test]
+    fn compares_constant_and_linear_alternatives_without_claiming_probability() {
+        let conjecture = discover_sequence(&[2, 5, 8, 11, 14]).unwrap();
+        assert_eq!(conjecture.hypotheses.len(), 3);
+        assert_eq!(conjecture.hypotheses[0].degree, 1);
+        assert!(conjecture.hypotheses[0].training_exact_match);
+        assert!(conjecture.hypotheses[0].holdout_match);
+        assert_eq!(conjecture.hypotheses[0].holdout_prediction, 14);
+        assert!(conjecture.limitation.contains("not a probability"));
     }
 
     #[test]
@@ -171,6 +263,8 @@ mod tests {
         assert_eq!(conjecture.newton_coefficients, vec![7]);
         assert_eq!(conjecture.holdout_prediction, 7);
         assert_eq!(conjecture.next_prediction, 7);
+        assert!(conjecture.hypotheses[0].training_exact_match);
+        assert_eq!(conjecture.hypotheses[0].degree, 0);
     }
 
     #[test]
@@ -181,6 +275,7 @@ mod tests {
         assert_eq!(conjecture.holdout_prediction, 3);
         assert!(conjecture.holdout_match);
         assert_eq!(conjecture.next_prediction, 6);
+        assert_eq!(conjecture.hypotheses[0].degree, 2);
     }
 
     #[test]
@@ -199,5 +294,13 @@ mod tests {
     fn rejects_insufficient_or_overflowing_input() {
         assert!(discover_sequence(&[1, 2, 3]).is_err());
         assert!(discover_sequence(&[i128::MIN, i128::MAX, i128::MIN, 0]).is_err());
+    }
+
+    #[test]
+    fn hypothesis_comparison_fails_closed_on_residual_overflow() {
+        assert!(compare_newton_hypotheses(
+            &[i128::MIN, i128::MAX, i128::MIN],
+            0
+        ).is_err());
     }
 }
