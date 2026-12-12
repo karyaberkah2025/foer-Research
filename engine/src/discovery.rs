@@ -30,6 +30,39 @@ pub struct FamilyEvaluationFailure {
     pub reason: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum RecurrenceDerivation<T> {
+    Identified(T),
+    InsufficientData { required: usize, actual: usize },
+    RankDeficientSystem,
+    NonIntegralCoefficients { numerators: Vec<i128>, denominator: i128 },
+    InconsistentTrainingEquations,
+}
+
+impl<T> RecurrenceDerivation<T> {
+    fn diagnostic(&self) -> String {
+        match self {
+            Self::Identified(_) => "integer recurrence coefficients identified".into(),
+            Self::InsufficientData { required, actual } => format!(
+                "insufficient training observations: required at least {required}, received {actual}"
+            ),
+            Self::RankDeficientSystem => (
+                "coefficient matrix is rank-deficient; recurrence coefficients are not uniquely identifiable"
+            ).into(),
+            Self::NonIntegralCoefficients { numerators, denominator } => {
+                let values = numerators.iter()
+                    .map(|numerator| format!("{numerator}/{denominator}"))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                format!("the unique rational recurrence solution is not integral: [{values}]")
+            }
+            Self::InconsistentTrainingEquations => (
+                "training recurrence equations are inconsistent; no single coefficient tuple fits all observations"
+            ).into(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AdversarialSequenceCheck {
     pub prefix_observation_count: usize,
@@ -426,9 +459,18 @@ fn derive_newton_interpolant(training: &[i128]) -> Result<methodology::NewtonInf
 }
 
 /// Infer an exact order-two integer linear recurrence from the training prefix.
-/// Returns None when the coefficients are not uniquely identifiable or are non-integral.
-fn derive_linear_recurrence_order2(training: &[i128]) -> Result<Option<(i128, i128)>, String> {
-    if training.len() < 4 { return Ok(None); }
+/// A full-rank pair yields one rational solution. The solution is checked against
+/// every training equation before the integer recurrence is accepted.
+fn derive_linear_recurrence_order2(
+    training: &[i128],
+) -> Result<RecurrenceDerivation<(i128, i128)>, String> {
+    if training.len() < 4 {
+        return Ok(RecurrenceDerivation::InsufficientData {
+            required: 4,
+            actual: training.len(),
+        });
+    }
+
     for left in 2..training.len() {
         for right in (left + 1)..training.len() {
             let a1 = training[left - 1];
@@ -437,35 +479,66 @@ fn derive_linear_recurrence_order2(training: &[i128]) -> Result<Option<(i128, i1
             let a2 = training[right - 1];
             let b2 = training[right - 2];
             let y2 = training[right];
+
             let determinant = a1.checked_mul(b2)
-                .and_then(|v| a2.checked_mul(b1).and_then(|w| v.checked_sub(w)))
+                .and_then(|value| a2.checked_mul(b1).and_then(|other| value.checked_sub(other)))
                 .ok_or_else(|| "linear recurrence determinant overflowed i128".to_string())?;
-            if determinant == 0 { continue; }
+            if determinant == 0 {
+                continue;
+            }
+
             let p_num = y1.checked_mul(b2)
-                .and_then(|v| y2.checked_mul(b1).and_then(|w| v.checked_sub(w)))
-                .ok_or_else(|| "linear recurrence coefficient numerator overflowed i128".to_string())?;
+                .and_then(|value| y2.checked_mul(b1).and_then(|other| value.checked_sub(other)))
+                .ok_or_else(|| "linear recurrence p numerator overflowed i128".to_string())?;
             let q_num = a1.checked_mul(y2)
-                .and_then(|v| a2.checked_mul(y1).and_then(|w| v.checked_sub(w)))
-                .ok_or_else(|| "linear recurrence coefficient numerator overflowed i128".to_string())?;
+                .and_then(|value| a2.checked_mul(y1).and_then(|other| value.checked_sub(other)))
+                .ok_or_else(|| "linear recurrence q numerator overflowed i128".to_string())?;
+
             let p_remainder = p_num.checked_rem(determinant)
-                .ok_or_else(|| "linear recurrence p coefficient division overflowed i128".to_string())?;
+                .ok_or_else(|| "linear recurrence p coefficient remainder overflowed i128".to_string())?;
             let q_remainder = q_num.checked_rem(determinant)
-                .ok_or_else(|| "linear recurrence q coefficient division overflowed i128".to_string())?;
-            if p_remainder != 0 || q_remainder != 0 { continue; }
-            let p = p_num.checked_div(determinant)
-                .ok_or_else(|| "linear recurrence p coefficient division overflowed i128".to_string())?;
-            let q = q_num.checked_div(determinant)
-                .ok_or_else(|| "linear recurrence q coefficient division overflowed i128".to_string())?;
-            let mut exact = true;
+                .ok_or_else(|| "linear recurrence q coefficient remainder overflowed i128".to_string())?;
+
+            if p_remainder == 0 && q_remainder == 0 {
+                let p = p_num.checked_div(determinant)
+                    .ok_or_else(|| "linear recurrence p coefficient division overflowed i128".to_string())?;
+                let q = q_num.checked_div(determinant)
+                    .ok_or_else(|| "linear recurrence q coefficient division overflowed i128".to_string())?;
+
+                for index in 2..training.len() {
+                    let predicted = p.checked_mul(training[index - 1])
+                        .and_then(|value| q.checked_mul(training[index - 2])
+                            .and_then(|other| value.checked_add(other)))
+                        .ok_or_else(|| "linear recurrence training evaluation overflowed i128".to_string())?;
+                    if predicted != training[index] {
+                        return Ok(RecurrenceDerivation::InconsistentTrainingEquations);
+                    }
+                }
+                return Ok(RecurrenceDerivation::Identified((p, q)));
+            }
+
+            // For a rational (non-integer) candidate, cross multiplication checks
+            // every equation without floating point. All operations remain checked.
             for index in 2..training.len() {
-                let predicted = p.checked_mul(training[index - 1])
-                    .and_then(|v| q.checked_mul(training[index - 2]).and_then(|w| v.checked_add(w)))
-                    .ok_or_else(|| "linear recurrence training evaluation overflowed i128".to_string())?;
-                if predicted != training[index] { exact = false; break; }            }
-            if exact { return Ok(Some((p, q))); }
+                let lhs = determinant.checked_mul(training[index])
+                    .ok_or_else(|| "linear recurrence rational validation overflowed i128".to_string())?;
+                let rhs = p_num.checked_mul(training[index - 1])
+                    .and_then(|value| q_num.checked_mul(training[index - 2])
+                        .and_then(|other| value.checked_add(other)))
+                    .ok_or_else(|| "linear recurrence rational validation overflowed i128".to_string())?;
+                if lhs != rhs {
+                    return Ok(RecurrenceDerivation::InconsistentTrainingEquations);
+                }
+            }
+
+            return Ok(RecurrenceDerivation::NonIntegralCoefficients {
+                numerators: vec![p_num, q_num],
+                denominator: determinant,
+            });
         }
     }
-    Ok(None)
+
+    Ok(RecurrenceDerivation::RankDeficientSystem)
 }
 
 /// Checked determinant for a 3x3 integer matrix.
@@ -477,29 +550,105 @@ fn determinant3(m: [[i128;3];3]) -> Result<i128,String> {
 }
 
 /// Infer a unique exact integer recurrence a(n)=p*a(n-1)+q*a(n-2)+r*a(n-3).
-/// Cramer's rule uses checked integer arithmetic; every training equation is revalidated.
-fn derive_linear_recurrence_order3(training:&[i128])->Result<Option<(i128,i128,i128)>,String>{
-    if training.len()<6{return Ok(None);}
-    let equations=(3..training.len()).map(|n|([training[n-1],training[n-2],training[n-3]],training[n])).collect::<Vec<_>>();
-    for i in 0..equations.len(){for j in (i+1)..equations.len(){for k in (j+1)..equations.len(){
-        let rows=[equations[i],equations[j],equations[k]];
-        let m=[rows[0].0,rows[1].0,rows[2].0];
-        let d=determinant3(m)?;
-        if d==0{continue;}
-        let dp=determinant3([[rows[0].1,m[0][1],m[0][2]],[rows[1].1,m[1][1],m[1][2]],[rows[2].1,m[2][1],m[2][2]]])?;
-        let dq=determinant3([[m[0][0],rows[0].1,m[0][2]],[m[1][0],rows[1].1,m[1][2]],[m[2][0],rows[2].1,m[2][2]]])?;
-        let dr=determinant3([[m[0][0],m[0][1],rows[0].1],[m[1][0],m[1][1],rows[1].1],[m[2][0],m[2][1],rows[2].1]])?;
-        for numerator in [dp,dq,dr]{if numerator.checked_rem(d).ok_or_else(||"order-three coefficient remainder overflowed i128".to_string())?!=0{return Ok(None);}}
-        let p=dp.checked_div(d).ok_or_else(||"order-three p division overflowed i128".to_string())?;
-        let q=dq.checked_div(d).ok_or_else(||"order-three q division overflowed i128".to_string())?;
-        let r=dr.checked_div(d).ok_or_else(||"order-three r division overflowed i128".to_string())?;
-        for n in 3..training.len(){
-            let predicted=p.checked_mul(training[n-1]).and_then(|v|q.checked_mul(training[n-2]).and_then(|w|v.checked_add(w))).and_then(|v|r.checked_mul(training[n-3]).and_then(|w|v.checked_add(w))).ok_or_else(||"order-three training evaluation overflowed i128".to_string())?;
-            if predicted!=training[n]{return Ok(None);}
+/// Cramer's rule uses checked integer arithmetic; candidates are revalidated
+/// against every training equation before integer-domain acceptance.
+fn derive_linear_recurrence_order3(
+    training: &[i128],
+) -> Result<RecurrenceDerivation<(i128, i128, i128)>, String> {
+    if training.len() < 6 {
+        return Ok(RecurrenceDerivation::InsufficientData {
+            required: 6,
+            actual: training.len(),
+        });
+    }
+
+    let equations = (3..training.len())
+        .map(|index| (
+            [training[index - 1], training[index - 2], training[index - 3]],
+            training[index],
+        ))
+        .collect::<Vec<_>>();
+
+    for i in 0..equations.len() {
+        for j in (i + 1)..equations.len() {
+            for k in (j + 1)..equations.len() {
+                let rows = [equations[i], equations[j], equations[k]];
+                let matrix = [rows[0].0, rows[1].0, rows[2].0];
+                let determinant = determinant3(matrix)?;
+                if determinant == 0 {
+                    continue;
+                }
+
+                let p_num = determinant3([
+                    [rows[0].1, matrix[0][1], matrix[0][2]],
+                    [rows[1].1, matrix[1][1], matrix[1][2]],
+                    [rows[2].1, matrix[2][1], matrix[2][2]],
+                ])?;
+                let q_num = determinant3([
+                    [matrix[0][0], rows[0].1, matrix[0][2]],
+                    [matrix[1][0], rows[1].1, matrix[1][2]],
+                    [matrix[2][0], rows[2].1, matrix[2][2]],
+                ])?;
+                let r_num = determinant3([
+                    [matrix[0][0], matrix[0][1], rows[0].1],
+                    [matrix[1][0], matrix[1][1], rows[1].1],
+                    [matrix[2][0], matrix[2][1], rows[2].1],
+                ])?;
+
+                let numerators = [p_num, q_num, r_num];
+                let mut non_integral = false;
+                for numerator in numerators {
+                    let remainder = numerator.checked_rem(determinant)
+                        .ok_or_else(|| "order-three coefficient remainder overflowed i128".to_string())?;
+                    non_integral |= remainder != 0;
+                }
+
+                if !non_integral {
+                    let p = p_num.checked_div(determinant)
+                        .ok_or_else(|| "order-three p division overflowed i128".to_string())?;
+                    let q = q_num.checked_div(determinant)
+                        .ok_or_else(|| "order-three q division overflowed i128".to_string())?;
+                    let r = r_num.checked_div(determinant)
+                        .ok_or_else(|| "order-three r division overflowed i128".to_string())?;
+
+                    for index in 3..training.len() {
+                        let predicted = p.checked_mul(training[index - 1])
+                            .and_then(|value| q.checked_mul(training[index - 2])
+                                .and_then(|other| value.checked_add(other)))
+                            .and_then(|value| r.checked_mul(training[index - 3])
+                                .and_then(|other| value.checked_add(other)))
+                            .ok_or_else(|| "order-three training evaluation overflowed i128".to_string())?;
+                        if predicted != training[index] {
+                            return Ok(RecurrenceDerivation::InconsistentTrainingEquations);
+                        }
+                    }
+                    return Ok(RecurrenceDerivation::Identified((p, q, r)));
+                }
+
+                // Validate the exact rational candidate against the complete system.
+                for index in 3..training.len() {
+                    let lhs = determinant.checked_mul(training[index])
+                        .ok_or_else(|| "order-three rational validation overflowed i128".to_string())?;
+                    let rhs = p_num.checked_mul(training[index - 1])
+                        .and_then(|value| q_num.checked_mul(training[index - 2])
+                            .and_then(|other| value.checked_add(other)))
+                        .and_then(|value| r_num.checked_mul(training[index - 3])
+                            .and_then(|other| value.checked_add(other)))
+                        .ok_or_else(|| "order-three rational validation overflowed i128".to_string())?;
+                    if lhs != rhs {
+                        return Ok(RecurrenceDerivation::InconsistentTrainingEquations);
+                    }
+                }
+
+                return Ok(RecurrenceDerivation::NonIntegralCoefficients {
+                    numerators: numerators.to_vec(),
+                    denominator: determinant,
+                });
+            }
         }
-        return Ok(Some((p,q,r)));
-    }}}
-    Ok(None)
+    }
+
+    Ok(RecurrenceDerivation::RankDeficientSystem)
 }
 
 fn rolling_origin_linear_recurrence_order3_checks(training:&[i128])->Vec<AdversarialSequenceCheck>{
@@ -507,7 +656,7 @@ fn rolling_origin_linear_recurrence_order3_checks(training:&[i128])->Vec<Adversa
     for prefix_len in 6..training.len(){
         let observed=training[prefix_len];
         match derive_linear_recurrence_order3(&training[..prefix_len]){
-            Ok(Some((p,q,r)))=>{
+            Ok(RecurrenceDerivation::Identified((p,q,r)))=>{
                 let predicted=p.checked_mul(training[prefix_len-1]).and_then(|v|q.checked_mul(training[prefix_len-2]).and_then(|w|v.checked_add(w))).and_then(|v|r.checked_mul(training[prefix_len-3]).and_then(|w|v.checked_add(w)));
                 checks.push(AdversarialSequenceCheck{prefix_observation_count:prefix_len,model_degree:None,predicted,observed,status:match predicted{Some(v)if v==observed=>"SURVIVED".into(),Some(_)=>"REFUTED".into(),None=>"INCONCLUSIVE".into()}});
             }
@@ -522,7 +671,7 @@ fn rolling_origin_linear_recurrence_checks(training: &[i128]) -> Vec<Adversarial
     for prefix_len in 4..training.len() {
         let observed = training[prefix_len];
         match derive_linear_recurrence_order2(&training[..prefix_len]) {
-            Ok(Some((p, q))) => {
+            Ok(RecurrenceDerivation::Identified((p, q))) => {
                 let predicted = p.checked_mul(training[prefix_len - 1])
                     .and_then(|v| q.checked_mul(training[prefix_len - 2]).and_then(|w| v.checked_add(w)));
                 checks.push(AdversarialSequenceCheck {
@@ -663,17 +812,20 @@ fn compare_model_families(
     // Order-two integer linear recurrence is inferred independently and validated
     // against the same holdout used by every other model family.
     match derive_linear_recurrence_order2(training) {
-        Ok(Some((p, q))) => {
+        Ok(RecurrenceDerivation::Identified((p, q))) => {
             let holdout_prediction = p.checked_mul(*training.last().expect("training is non-empty"))
-                .and_then(|v| q.checked_mul(training[training.len() - 2]).and_then(|w| v.checked_add(w)));
+                .and_then(|value| q.checked_mul(training[training.len() - 2])
+                    .and_then(|other| value.checked_add(other)));
             match holdout_prediction {
                 Some(prediction) => {
                     let next_prediction = p.checked_mul(holdout)
-                        .and_then(|v| q.checked_mul(*training.last().expect("training is non-empty")).and_then(|w| v.checked_add(w)));
+                        .and_then(|value| q.checked_mul(*training.last().expect("training is non-empty"))
+                            .and_then(|other| value.checked_add(other)));
                     match next_prediction {
                         Some(next) => candidates.push(FamilyHypothesis {
                             family: "LINEAR_RECURRENCE_ORDER_2".into(),
-                            parameters: vec![format!("order=2"), format!("p={p}"), format!("q={q}")],                            training_exact_match: true,
+                            parameters: vec!["order=2".into(), format!("p={p}"), format!("q={q}")],
+                            training_exact_match: true,
                             holdout_prediction: prediction,
                             holdout_match: prediction == holdout,
                             next_prediction: next,
@@ -693,7 +845,12 @@ fn compare_model_families(
                 }),
             }
         }
-        Ok(None) => {}
+        Ok(RecurrenceDerivation::InsufficientData { .. }) => {}
+        Ok(rejection) => failures.push(FamilyEvaluationFailure {
+            family: "LINEAR_RECURRENCE_ORDER_2".into(),
+            stage: "MODEL_IDENTIFICATION".into(),
+            reason: rejection.diagnostic(),
+        }),
         Err(reason) => failures.push(FamilyEvaluationFailure {
             family: "LINEAR_RECURRENCE_ORDER_2".into(),
             stage: "MODEL_DERIVATION".into(),
@@ -703,21 +860,59 @@ fn compare_model_families(
 
     // Order-three recurrence is evaluated independently against the shared holdout.
     match derive_linear_recurrence_order3(training) {
-        Ok(Some((p,q,r))) => {
-            let holdout_prediction=p.checked_mul(training[training.len()-1]).and_then(|v|q.checked_mul(training[training.len()-2]).and_then(|w|v.checked_add(w))).and_then(|v|r.checked_mul(training[training.len()-3]).and_then(|w|v.checked_add(w)));
+        Ok(RecurrenceDerivation::Identified((p, q, r))) => {
+            let holdout_prediction = p.checked_mul(training[training.len() - 1])
+                .and_then(|value| q.checked_mul(training[training.len() - 2])
+                    .and_then(|other| value.checked_add(other)))
+                .and_then(|value| r.checked_mul(training[training.len() - 3])
+                    .and_then(|other| value.checked_add(other)));
             match holdout_prediction {
-                Some(prediction)=>{
-                    let next_prediction=p.checked_mul(holdout).and_then(|v|q.checked_mul(training[training.len()-1]).and_then(|w|v.checked_add(w))).and_then(|v|r.checked_mul(training[training.len()-2]).and_then(|w|v.checked_add(w)));
+                Some(prediction) => {
+                    let next_prediction = p.checked_mul(holdout)
+                        .and_then(|value| q.checked_mul(training[training.len() - 1])
+                            .and_then(|other| value.checked_add(other)))
+                        .and_then(|value| r.checked_mul(training[training.len() - 2])
+                            .and_then(|other| value.checked_add(other)));
                     match next_prediction {
-                        Some(next)=>candidates.push(FamilyHypothesis{family:"LINEAR_RECURRENCE_ORDER_3".into(),parameters:vec!["order=3".into(),format!("p={p}"),format!("q={q}"),format!("r={r}")],training_exact_match:true,holdout_prediction:prediction,holdout_match:prediction==holdout,next_prediction:next,status:if prediction==holdout{"HOLDOUT_SURVIVED"}else{"HOLDOUT_REFUTED"}.into()}),
-                        None=>failures.push(FamilyEvaluationFailure{family:"LINEAR_RECURRENCE_ORDER_3".into(),stage:"NEXT_PREDICTION".into(),reason:"order-three next-term evaluation overflowed i128".into()}),
+                        Some(next) => candidates.push(FamilyHypothesis {
+                            family: "LINEAR_RECURRENCE_ORDER_3".into(),
+                            parameters: vec![
+                                "order=3".into(),
+                                format!("p={p}"),
+                                format!("q={q}"),
+                                format!("r={r}"),
+                            ],
+                            training_exact_match: true,
+                            holdout_prediction: prediction,
+                            holdout_match: prediction == holdout,
+                            next_prediction: next,
+                            status: if prediction == holdout { "HOLDOUT_SURVIVED" } else { "HOLDOUT_REFUTED" }.into(),
+                        }),
+                        None => failures.push(FamilyEvaluationFailure {
+                            family: "LINEAR_RECURRENCE_ORDER_3".into(),
+                            stage: "NEXT_PREDICTION".into(),
+                            reason: "order-three next-term evaluation overflowed i128".into(),
+                        }),
                     }
                 }
-                None=>failures.push(FamilyEvaluationFailure{family:"LINEAR_RECURRENCE_ORDER_3".into(),stage:"HOLDOUT_PREDICTION".into(),reason:"order-three holdout evaluation overflowed i128".into()}),
+                None => failures.push(FamilyEvaluationFailure {
+                    family: "LINEAR_RECURRENCE_ORDER_3".into(),
+                    stage: "HOLDOUT_PREDICTION".into(),
+                    reason: "order-three holdout evaluation overflowed i128".into(),
+                }),
             }
         }
-        Ok(None)=>{}
-        Err(reason)=>failures.push(FamilyEvaluationFailure{family:"LINEAR_RECURRENCE_ORDER_3".into(),stage:"MODEL_DERIVATION".into(),reason}),
+        Ok(RecurrenceDerivation::InsufficientData { .. }) => {}
+        Ok(rejection) => failures.push(FamilyEvaluationFailure {
+            family: "LINEAR_RECURRENCE_ORDER_3".into(),
+            stage: "MODEL_IDENTIFICATION".into(),
+            reason: rejection.diagnostic(),
+        }),
+        Err(reason) => failures.push(FamilyEvaluationFailure {
+            family: "LINEAR_RECURRENCE_ORDER_3".into(),
+            stage: "MODEL_DERIVATION".into(),
+            reason,
+        }),
     }
 
     (candidates, failures)
@@ -960,9 +1155,18 @@ mod tests {
 
     #[test]
     fn order_three_solver_handles_negative_coefficients_and_singular_prefixes() {
-        assert_eq!(derive_linear_recurrence_order3(&[1,2,3,0,4,-7,15]),Ok(Some((-1,2,-1))));
-        assert_eq!(derive_linear_recurrence_order3(&[0,0,0,0,0,0]),Ok(None));
-        assert_eq!(derive_linear_recurrence_order3(&[1,2,3,4,5]),Ok(None));
+        assert_eq!(
+            derive_linear_recurrence_order3(&[1, 2, 3, 0, 4, -7, 15]),
+            Ok(RecurrenceDerivation::Identified((-1, 2, -1)))
+        );
+        assert_eq!(
+            derive_linear_recurrence_order3(&[0, 0, 0, 0, 0, 0]),
+            Ok(RecurrenceDerivation::RankDeficientSystem)
+        );
+        assert_eq!(
+            derive_linear_recurrence_order3(&[1, 2, 3, 4, 5]),
+            Ok(RecurrenceDerivation::InsufficientData { required: 6, actual: 5 })
+        );
     }
 
     #[test]
@@ -981,19 +1185,74 @@ mod tests {
     #[test]
     fn order_two_solver_rejects_singular_and_non_integral_systems() {
         // Constant data gives rank-deficient equations: p and q cannot be uniquely identified.
-        assert_eq!(derive_linear_recurrence_order2(&[1, 1, 1, 1, 1]), Ok(None));
+        assert_eq!(
+            derive_linear_recurrence_order2(&[1, 1, 1, 1, 1]),
+            Ok(RecurrenceDerivation::RankDeficientSystem)
+        );
 
         // The unique rational solution is p=q=1/3, not an integer recurrence.
-        assert_eq!(derive_linear_recurrence_order2(&[1, 2, 1, 1]), Ok(None));
+        assert_eq!(
+            derive_linear_recurrence_order2(&[1, 2, 1, 1]),
+            Ok(RecurrenceDerivation::NonIntegralCoefficients {
+                numerators: vec![1, 1],
+                denominator: 3,
+            })
+        );
     }
 
     #[test]
     fn order_three_solver_rejects_singular_and_non_integral_systems() {
         // A geometric prefix produces proportional equation rows, so no unique triple exists.
-        assert_eq!(derive_linear_recurrence_order3(&[1, 2, 4, 8, 16, 32]), Ok(None));
+        assert_eq!(
+            derive_linear_recurrence_order3(&[1, 2, 4, 8, 16, 32]),
+            Ok(RecurrenceDerivation::RankDeficientSystem)
+        );
 
         // The unique rational solution is (p,q,r)=(-1,-1,5/2), outside the integer domain.
-        assert_eq!(derive_linear_recurrence_order3(&[-2, -2, -2, -1, -2, -2]), Ok(None));
+        assert_eq!(
+            derive_linear_recurrence_order3(&[-2, -2, -2, -1, -2, -2]),
+            Ok(RecurrenceDerivation::NonIntegralCoefficients {
+                numerators: vec![2, 2, -5],
+                denominator: -2,
+            })
+        );
+    }
+
+    #[test]
+    fn recurrence_solvers_distinguish_inconsistent_training_equations() {
+        assert_eq!(
+            derive_linear_recurrence_order2(&[1, 2, 1, 1, 2]),
+            Ok(RecurrenceDerivation::InconsistentTrainingEquations)
+        );
+        assert_eq!(
+            derive_linear_recurrence_order3(&[-2, -2, -2, -1, -2, -2, -3]),
+            Ok(RecurrenceDerivation::InconsistentTrainingEquations)
+        );
+    }
+
+    #[test]
+    fn recurrence_rejection_reasons_are_persisted_in_family_evaluation_failures() {
+        let (_, order_two_singular_failures) =
+            compare_model_families(&[1, 1, 1, 1, 1], 1, 6, Some(&[1]));
+        assert!(order_two_singular_failures.iter().any(|failure|
+            failure.family == "LINEAR_RECURRENCE_ORDER_2"
+                && failure.stage == "MODEL_IDENTIFICATION"
+                && failure.reason.contains("rank-deficient")
+        ));
+
+        let (_, order_two_rational_failures) =
+            compare_model_families(&[1, 2, 1, 1], 1, 5, Some(&[1]));
+        assert!(order_two_rational_failures.iter().any(|failure|
+            failure.family == "LINEAR_RECURRENCE_ORDER_2"
+                && failure.reason.contains("1/3")
+        ));
+
+        let (_, order_three_rational_failures) =
+            compare_model_families(&[-2, -2, -2, -1, -2, -2], 1, 7, Some(&[1]));
+        assert!(order_three_rational_failures.iter().any(|failure|
+            failure.family == "LINEAR_RECURRENCE_ORDER_3"
+                && failure.reason.contains("5/-2")
+        ));
     }
 
     #[test]
@@ -1083,7 +1342,10 @@ mod tests {
     #[test]
     fn geometric_family_is_retained_when_holdout_refutes_it() {
         let (candidates, failures) = compare_model_families(&[2, 6, 18, 54], 160, 6, Some(&[2, 4, 8]));
-        assert!(failures.is_empty());
+        assert!(failures.iter().any(|failure|
+            failure.family == "LINEAR_RECURRENCE_ORDER_2"
+                && failure.reason.contains("rank-deficient")
+        ));
         let geometric = candidates.iter().find(|candidate| candidate.family == "GEOMETRIC_INTEGER_RATIO").unwrap();
         assert!(geometric.training_exact_match);
         assert_eq!(geometric.holdout_prediction, 162);
