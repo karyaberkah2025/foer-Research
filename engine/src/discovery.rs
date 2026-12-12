@@ -83,27 +83,66 @@ pub fn discover_sequence(values: &[i128]) -> Result<SequenceConjecture, String> 
     // TARTEEB: retain the original order and reserve the final observation as a holdout.
     let (training, holdout_observation) = methodology::tarteeb::partition_observations(values)?;
 
-    // Derive a stable Newton model when available. If no stable difference row exists,
-    // retain the exact finite interpolant as an explicitly overfit competing hypothesis;
-    // this must not prevent independent families (e.g. geometric) from being tested.
-    let (inference, newton_is_stable) = match methodology::istidlal::derive_newton_model(training) {
-        Ok(inference) => (inference, true),
-        Err(_) => (derive_newton_interpolant(training)?, false),
-    };
-    let degree = inference.degree;
-    let coefficients = inference.coefficients;
+    // Newton preparation is optional for the family comparison. A difference-table
+    // overflow must be recorded locally and must not prevent geometric evaluation.
+    let (inference, newton_is_stable, derivation_failure) =
+        match methodology::istidl::derive_newton_model(training) {
+            Ok(inference) => (Some(inference), true, None),
+            Err(stable_error) => match derive_newton_interpolant(training) {
+                Ok(inference) => (Some(inference), false, None),
+                Err(interpolation_error) => (
+                    None,
+                    false,
+                    Some(format!(
+                        "stable Newton derivation failed ({stable_error}); interpolation fallback failed ({interpolation_error})"
+                    )),
+                ),
+            },
+        };
+    let degree = inference.as_ref().map(|model| model.degree).unwrap_or(0);
+    let coefficients = inference.as_ref()
+        .map(|model| model.coefficients.clone())
+        .unwrap_or_default();
+    let finite_difference_table = inference.as_ref()
+        .map(|model| model.finite_difference_table.clone())
+        .unwrap_or_default();
     let holdout_index = training.len();
-    let hypotheses = compare_newton_hypotheses(training, holdout_observation, degree)?;
-    let selected_hypothesis_index = hypotheses
-        .iter()
-        .position(|hypothesis| hypothesis.degree == degree)
-        .ok_or_else(|| "selected Newton model is missing from hypothesis comparison".to_string())?;
+
+    let mut preparation_failures = Vec::new();
+    if let Some(reason) = derivation_failure {
+        preparation_failures.push(FamilyEvaluationFailure {
+            family: "NEWTON_INTEGER_POLYNOMIAL".into(),
+            stage: "MODEL_DERIVATION".into(),
+            reason,
+        });
+    }
+    let (hypotheses, selected_hypothesis_index) = match inference.as_ref() {
+        Some(model) => match compare_newton_hypotheses(training, holdout_observation, model.degree) {
+            Ok(hypotheses) => {
+                let selected_index = hypotheses.iter()
+                    .position(|hypothesis| hypothesis.degree == model.degree)
+                    .unwrap_or(0);
+                (hypotheses, selected_index)
+            }
+            Err(reason) => {
+                preparation_failures.push(FamilyEvaluationFailure {
+                    family: "NEWTON_INTEGER_POLYNOMIAL".into(),
+                    stage: "HYPOTHESIS_COMPARISON".into(),
+                    reason,
+                });
+                (Vec::new(), 0)
+            }
+        },
+        None => (Vec::new(), 0),
+    };
 
     // Compare distinct model families on the exact same train/holdout partition.
     // Newton remains the only family currently connected to the Lean formalizer.
-    let (family_hypotheses, family_evaluation_failures) = compare_model_families(
-        training, holdout_observation, values.len(), &coefficients,
+    let newton_coefficients = inference.as_ref().map(|model| model.coefficients.as_slice());
+    let (family_hypotheses, mut family_evaluation_failures) = compare_model_families(
+        training, holdout_observation, values.len(), newton_coefficients,
     );
+    family_evaluation_failures.extend(preparation_failures);
     if family_hypotheses.is_empty() {
         return Err(format!(
             "all model-family evaluations failed: {}",
@@ -192,9 +231,15 @@ pub fn discover_sequence(values: &[i128]) -> Result<SequenceConjecture, String> 
             .unwrap_or_default()
             .as_nanos()
     );
+    let newton_scope = if inference.is_some() {
+        format!("Newton interpolant stable={newton_is_stable}")
+    } else {
+        "Newton model unavailable because exact i128 derivation overflowed".to_string()
+    };
     let limitation = format!(
-        "{} Family comparison covers signed-integer Newton polynomials and identifiable integer-ratio geometric sequences; the Newton interpolant stable={newton_is_stable}; family selection is deterministic and is not a probability or proof of uniqueness.",
-        methodology::umran::scope_limit(values.len(), degree)
+        "{} Family comparison covers signed-integer Newton polynomials and identifiable integer-ratio geometric sequences; {}; family selection is deterministic and is not a probability or proof of uniqueness.",
+        methodology::umran::scope_limit(values.len(), degree),
+        newton_scope
     );
     let mut methodology_trace = methodology::trace(values.len(), training.len(), degree);
     let tahaqqiq_step = &mut methodology_trace[2];
@@ -220,7 +265,7 @@ pub fn discover_sequence(values: &[i128]) -> Result<SequenceConjecture, String> 
         observed_count: values.len(),
         polynomial_degree: degree,
         newton_coefficients: coefficients,
-        finite_difference_table: inference.finite_difference_table,
+        finite_difference_table,
         formula,
         holdout_index,
         holdout_prediction: selected_family_candidate.holdout_prediction,
@@ -321,35 +366,43 @@ fn compare_model_families(
     training: &[i128],
     holdout: i128,
     total_observations: usize,
-    newton_coefficients: &[i128],
+    newton_coefficients: Option<&[i128]>,
 ) -> (Vec<FamilyHypothesis>, Vec<FamilyEvaluationFailure>) {
     let mut candidates = Vec::new();
     let mut failures = Vec::new();
 
-    // Newton is evaluated and recorded independently. An overflow here must not
-    // prevent the geometric evaluator below from running.
-    match evaluate_newton(newton_coefficients, training.len()) {
-        Ok(newton_holdout) => match evaluate_newton(newton_coefficients, total_observations) {
-            Ok(newton_next) => candidates.push(FamilyHypothesis {
-                family: "NEWTON_INTEGER_POLYNOMIAL".into(),
-                parameters: newton_coefficients.iter().map(ToString::to_string).collect(),
-                training_exact_match: true,
-                holdout_prediction: newton_holdout,
-                holdout_match: newton_holdout == holdout,
-                next_prediction: newton_next,
-                status: if newton_holdout == holdout { "HOLDOUT_SURVIVED" } else { "HOLDOUT_REFUTED" }.into(),
-            }),
+    // Newton is evaluated and recorded independently. A missing or overflowing
+    // Newton model is local to this family; geometric evaluation still proceeds.
+    if let Some(newton_coefficients) = newton_coefficients {
+        match evaluate_newton(newton_coefficients, training.len()) {
+            Ok(newton_holdout) => match evaluate_newton(newton_coefficients, total_observations) {
+                Ok(newton_next) => candidates.push(FamilyHypothesis {
+                    family: "NEWTON_INTEGER_POLYNOMIAL".into(),
+                    parameters: newton_coefficients.iter().map(ToString::to_string).collect(),
+                    training_exact_match: true,
+                    holdout_prediction: newton_holdout,
+                    holdout_match: newton_holdout == holdout,
+                    next_prediction: newton_next,
+                    status: if newton_holdout == holdout { "HOLDOUT_SURVIVED" } else { "HOLDOUT_REFUTED" }.into(),
+                }),
+                Err(reason) => failures.push(FamilyEvaluationFailure {
+                    family: "NEWTON_INTEGER_POLYNOMIAL".into(),
+                    stage: "NEXT_PREDICTION".into(),
+                    reason,
+                }),
+            },
             Err(reason) => failures.push(FamilyEvaluationFailure {
                 family: "NEWTON_INTEGER_POLYNOMIAL".into(),
-                stage: "NEXT_PREDICTION".into(),
+                stage: "HOLDOUT_PREDICTION".into(),
                 reason,
             }),
-        },
-        Err(reason) => failures.push(FamilyEvaluationFailure {
+        }
+    } else {
+        failures.push(FamilyEvaluationFailure {
             family: "NEWTON_INTEGER_POLYNOMIAL".into(),
-            stage: "HOLDOUT_PREDICTION".into(),
-            reason,
-        }),
+            stage: "MODEL_DERIVATION".into(),
+            reason: "no representable Newton model was produced".into(),
+        });
     }
 
     // Geometric arithmetic is likewise local: a failed multiplication is retained
@@ -670,7 +723,7 @@ mod tests {
 
     #[test]
     fn geometric_family_is_retained_when_holdout_refutes_it() {
-        let (candidates, failures) = compare_model_families(&[2, 6, 18, 54], 160, 6, &[2, 4, 8]);
+        let (candidates, failures) = compare_model_families(&[2, 6, 18, 54], 160, 6, Some(&[2, 4, 8]));
         assert!(failures.is_empty());
         let geometric = candidates.iter().find(|candidate| candidate.family == "GEOMETRIC_INTEGER_RATIO").unwrap();
         assert!(geometric.training_exact_match);
@@ -694,7 +747,7 @@ mod tests {
             &[2, 6, 18, 54],
             162,
             5,
-            &[i128::MAX, 1],
+            Some(&[i128::MAX, 1]),
         );
         assert!(candidates.iter().all(|candidate| candidate.family != "NEWTON_INTEGER_POLYNOMIAL"));
         let geometric = candidates.iter()
@@ -714,7 +767,7 @@ mod tests {
             &[1, i128::MAX],
             0,
             3,
-            &[1],
+            Some(&[1]),
         );
         let newton = candidates.iter()
             .find(|candidate| candidate.family == "NEWTON_INTEGER_POLYNOMIAL")
@@ -724,6 +777,22 @@ mod tests {
         assert!(failures.iter().any(|failure|
             failure.family == "GEOMETRIC_INTEGER_RATIO"
                 && failure.stage == "HOLDOUT_PREDICTION"));
+    }
+
+    #[test]
+    fn newton_derivation_overflow_does_not_prevent_geometric_discovery() {
+        let candidate = discover_sequence(&[i128::MIN, 0, 0, 0])
+            .expect("geometric family must survive Newton difference overflow");
+        assert_eq!(candidate.selected_family, "GEOMETRIC_INTEGER_RATIO");
+        assert_eq!(candidate.family_selection_status, "ONE_FAMILY_SURVIVED_HOLDOUT");
+        assert_eq!(candidate.holdout_prediction, 0);
+        assert_eq!(candidate.next_prediction, 0);
+        assert!(candidate.newton_coefficients.is_empty());
+        assert!(candidate.hypotheses.is_empty());
+        assert!(candidate.family_evaluation_failures.iter().any(|failure|
+            failure.family == "NEWTON_INTEGER_POLYNOMIAL"
+                && failure.stage == "MODEL_DERIVATION"));
+        assert!(candidate.limitation.contains("Newton model unavailable"));
     }
 
     #[test]
