@@ -334,6 +334,7 @@ jobs:
           "$BIN" research-create examples/research/tobacco-smoking-lung-cancer-causality.json > .mizan/research-real-causality-created.json
           "$BIN" research-create examples/research/smoking-attributable-fraction-generalization.json > .mizan/research-real-generalization-created.json
           "$BIN" research-create examples/research/paclitaxel-plant-derived-anticancer.json > .mizan/research-real-paclitaxel-created.json
+          "$BIN" research-create examples/research/quran-honey-and-hadith-black-seed.json > .mizan/research-real-honey-black-seed-created.json
           "$BIN" research-verify > .mizan/research-real-dossier-chain.json
 
           CAUSAL_ID="$(python3 -c 'import json; print(json.load(open(".mizan/research-real-causality-created.json"))["dossier"]["dossier_id"])')"
@@ -372,6 +373,7 @@ jobs:
           causal = json.loads((root / "research-real-causality-created.json").read_text())
           generalization = json.loads((root / "research-real-generalization-created.json").read_text())
           paclitaxel = json.loads((root / "research-real-paclitaxel-created.json").read_text())
+          honey_black_seed = json.loads((root / "research-real-honey-black-seed-created.json").read_text())
           dossiers = json.loads((root / "research-real-dossier-chain.json").read_text())
           history = json.loads((root / "research-real-review-history.json").read_text())
           reviews = json.loads((root / "research-real-review-chain.json").read_text())
@@ -389,7 +391,16 @@ jobs:
           assert {item["hypothesis_id"]: item["disposition"] for item in plant["analysis"]["hypothesis_assessments"]}["h-crude-extract-equivalence"] == "INCONCLUSIVE_EVIDENCE_ONLY"
           assert {item["hypothesis_id"]: item["disposition"] for item in plant["analysis"]["hypothesis_assessments"]}["h-raw-bark-sustainable-supply"] == "REFUTING_EVIDENCE_RECORDED_REQUIRES_HUMAN_REVIEW"
           assert [step["module_id"] for step in plant["analysis"]["methodology_trace"]] == ["TARTEEB", "ISTIDLAL", "TAHAQQIQ", "UMRAN"]
-          assert dossiers["status"] == "RESEARCH_DOSSIER_CHAIN_VALID" and dossiers["verified_records"] == 4
+          traditional = honey_black_seed["dossier"]
+          assert traditional["human_review_status"] == "PENDING_HUMAN_REVIEW"
+          assert traditional["sources"][0]["epistemic_status"] == "REVELATION_QURAN_TEXT_NOT_BIOMEDICAL_TRIAL"
+          assert traditional["sources"][1]["epistemic_status"] == "PROPHETIC_HADITH_TEXT_NOT_QURAN_AND_NOT_BIOMEDICAL_TRIAL"
+          assert traditional["sources"][2]["url"] == "https://pmc.ncbi.nlm.nih.gov/articles/PMC11314015/"
+          assert traditional["sources"][3]["url"] == "https://pubmed.ncbi.nlm.nih.gov/37859312/"
+          assert {item["hypothesis_id"]: item["disposition"] for item in traditional["analysis"]["hypothesis_assessments"]}["h-honey-chronic-wound-outcomes"] == "MIXED_SUPPORTING_AND_REFUTING_EVIDENCE_REQUIRES_HUMAN_REVIEW"
+          assert {item["hypothesis_id"]: item["disposition"] for item in traditional["analysis"]["hypothesis_assessments"]}["h-nigella-high-certainty-generalized-efficacy"] == "REFUTING_EVIDENCE_RECORDED_REQUIRES_HUMAN_REVIEW"
+          assert [step["module_id"] for step in traditional["analysis"]["methodology_trace"]] == ["TARTEEB", "ISTIDLAL", "TAHAQQIQ", "UMRAN"]
+          assert dossiers["status"] == "RESEARCH_DOSSIER_CHAIN_VALID" and dossiers["verified_records"] == 5
           assert accepted["decision"] == "ACCEPTED" and accepted["actor"] == "test-authority-ci-only"
           assert rejected["decision"] == "REJECTED" and rejected["actor"] == "test-authority-ci-only"
           assert history["count"] == 2
