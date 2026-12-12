@@ -289,19 +289,23 @@ pub fn discover_sequence(values: &[i128]) -> Result<SequenceConjecture, String> 
         methodology::umran::scope_limit(values.len(), degree),
         newton_scope
     );
-    let mut methodology_trace = methodology::trace(values.len(), training.len(), degree);
-    let tahaqqiq_step = &mut methodology_trace[2];
-    tahaqqiq_step.operation = "Challenge prefix-derived lower-complexity models against their next unseen observation; separately test the final holdout".into();
-    tahaqqiq_step.evidence_basis = format!(
-        "{} rolling-origin model challenges; {} survived, {} refuted, {} inconclusive; family holdout disposition: {}",
-        adversarial_checks.len(),
-        adversarial_checks.iter().filter(|check| check.status == "SURVIVED").count(),
-        adversarial_checks.iter().filter(|check| check.status == "REFUTED").count(),
-        adversarial_checks.iter().filter(|check| check.status == "INCONCLUSIVE").count(),
-        family_selection_status
+    let methodology_evidence = methodology::MethodologyEvidence {
+        selected_family: selected_family.clone(),
+        candidate_record_count: family_hypotheses.len(),
+        holdout_survivor_count: surviving_families,
+        family_diagnostic_count: family_evaluation_failures.len(),
+        rolling_origin_count: adversarial_checks.len(),
+        rolling_origin_survived_count: adversarial_checks.iter().filter(|check| check.status == "SURVIVED").count(),
+        rolling_origin_refuted_count: adversarial_checks.iter().filter(|check| check.status == "REFUTED").count(),
+        rolling_origin_inconclusive_count: adversarial_checks.iter().filter(|check| check.status == "INCONCLUSIVE").count(),
+        tahaqqiq_status: tahaqqiq_status.clone(),
+    };
+    let methodology_trace = methodology::trace(
+        values.len(),
+        training.len(),
+        degree,
+        &methodology_evidence,
     );
-    tahaqqiq_step.status = tahaqqiq_status.clone();
-    tahaqqiq_step.epistemic_limit = "Rolling-origin checks challenge prefix-derived candidate models only; finite tests do not prove uniqueness or universal truth".into();
 
     Ok(SequenceConjecture {
         conjecture_id,
