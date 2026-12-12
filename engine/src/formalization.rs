@@ -1079,6 +1079,19 @@ mod tests {
     }
 
     #[test]
+    fn geometric_candidate_is_kept_empirical_and_never_claimed_as_lean_proven() {
+        let engine_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let config = MizanConfig::load(&engine_dir.join("mizan.toml")).unwrap();
+        let candidate = discover_sequence(&[2, 6, 18, 54, 162]).unwrap();
+        let report = prove_sequence_candidate(&config, &candidate, &engine_dir);
+        assert_eq!(candidate.selected_family, "GEOMETRIC_INTEGER_RATIO");
+        assert_eq!(report.status, "FORMALIZATION_UNSUPPORTED");
+        assert!(!report.is_proven());
+        assert_eq!(report.lean_version, "not-invoked");
+        assert!(report.diagnostics.iter().any(|item| item.contains("No family-specific Lean formalizer")));
+    }
+
+    #[test]
     fn rejects_candidates_outside_the_registered_formalization_domain() {
         let candidate = discover_sequence(&[1, 4, 9, 16, 25]).unwrap();
         assert!(validate_triangular_candidate(&candidate).is_err());
