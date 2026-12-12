@@ -61,6 +61,8 @@ pub struct SequenceConjecture {
     #[serde(default)]
     pub family_selection_status: String,
     #[serde(default)]
+    pub selected_family: String,
+    #[serde(default)]
     pub selected_hypothesis_index: usize,
     #[serde(default)]
     pub adversarial_checks: Vec<AdversarialSequenceCheck>,
@@ -72,8 +74,13 @@ pub fn discover_sequence(values: &[i128]) -> Result<SequenceConjecture, String> 
     // TARTEEB: retain the original order and reserve the final observation as a holdout.
     let (training, holdout_observation) = methodology::tarteeb::partition_observations(values)?;
 
-    // ISTIDLAL: derive a candidate and compare every lower-degree Newton truncation.
-    let inference = methodology::istidlal::derive_newton_model(training)?;
+    // Derive a stable Newton model when available. If no stable difference row exists,
+    // retain the exact finite interpolant as an explicitly overfit competing hypothesis;
+    // this must not prevent independent families (e.g. geometric) from being tested.
+    let (inference, newton_is_stable) = match methodology::istidlal::derive_newton_model(training) {
+        Ok(inference) => (inference, true),
+        Err(_) => (derive_newton_interpolant(training)?, false),
+    };
     let degree = inference.degree;
     let coefficients = inference.coefficients;
     let holdout_index = training.len();
@@ -88,6 +95,20 @@ pub fn discover_sequence(values: &[i128]) -> Result<SequenceConjecture, String> 
     let family_hypotheses = compare_model_families(
         training, holdout_observation, values.len(), &coefficients,
     )?;
+    let surviving_candidates = family_hypotheses.iter()
+        .filter(|candidate| candidate.holdout_match)
+        .collect::<Vec<_>>();
+    if surviving_candidates.is_empty() {
+        let detail = family_hypotheses.iter()
+            .map(|candidate| format!("{} predicted {}", candidate.family, candidate.holdout_prediction))
+            .collect::<Vec<_>>().join("; ");
+        return Err(format!("candidate rejected by one-step holdout: no model family survived; observed {holdout_observation}; {detail}"));
+    }
+    let selected_family = if surviving_candidates.len() > 1 {
+        "AMBIGUOUS_MULTIPLE_FAMILIES".to_string()
+    } else {
+        surviving_candidates[0].family.clone()
+    };
     let surviving_families = family_hypotheses.iter().filter(|candidate| candidate.holdout_match).count();
     let family_selection_status = if surviving_families > 1 {
         "AMBIGUOUS_MULTIPLE_FAMILIES_SURVIVE".to_string()
@@ -97,25 +118,52 @@ pub fn discover_sequence(values: &[i128]) -> Result<SequenceConjecture, String> 
         "NO_FAMILY_SURVIVED_HOLDOUT".to_string()
     };
 
-    // TAHAQQIQ: test the final holdout and challenge simpler prefix-derived models
-    // against the next observation they did not use during fitting.
+    // TAHAQQIQ: preserve each family's holdout result. The Newton interpolant may be
+    // refuted while a separately-derived geometric candidate survives.
     let holdout_prediction = evaluate_newton(&coefficients, holdout_index)?;
-    methodology::tahaqqiq::require_holdout_match(holdout_prediction, holdout_observation)?;
-    let adversarial_checks = rolling_origin_checks(training, degree)?;
-    let tahaqqiq_status = if adversarial_checks.iter().any(|check| check.status != "INCONCLUSIVE") {
-        "MULTI_ORIGIN_TESTED".to_string()
+    // Ambiguous results retain every prediction and do not promote one family.
+    // The scalar compatibility fields use Newton as a reference only in that case.
+    let selected_family_candidate = if selected_family == "AMBIGUOUS_MULTIPLE_FAMILIES" {
+        family_hypotheses.iter().find(|candidate| candidate.family == "NEWTON_INTEGER_POLYNOMIAL").unwrap()
     } else {
-        "INSUFFICIENT_ROLLING_HISTORY".to_string()
+        family_hypotheses.iter().find(|candidate| candidate.family == selected_family).unwrap()
+    };
+    let adversarial_checks = if selected_family == "NEWTON_INTEGER_POLYNOMIAL" {
+        methodology::tahaqqiq::require_holdout_match(holdout_prediction, holdout_observation)?;
+        rolling_origin_checks(training, degree)?
+    } else {
+        Vec::new()
+    };
+    let tahaqqiq_status = if selected_family == "AMBIGUOUS_MULTIPLE_FAMILIES" {
+        "AMBIGUOUS_FAMILY_HOLDOUTS".to_string()
+    } else if selected_family == "NEWTON_INTEGER_POLYNOMIAL" {
+        if adversarial_checks.iter().any(|check| check.status != "INCONCLUSIVE") {
+            "MULTI_ORIGIN_TESTED".to_string()
+        } else {
+            "INSUFFICIENT_ROLLING_HISTORY".to_string()
+        }
+    } else {
+        "ALTERNATE_FAMILY_HOLDOUT_SURVIVED".to_string()
     };
 
     let next_index = values.len();
-    let next_prediction = evaluate_newton(&coefficients, next_index)?;
+    let next_prediction = if selected_family == "NEWTON_INTEGER_POLYNOMIAL" || selected_family == "AMBIGUOUS_MULTIPLE_FAMILIES" {
+        evaluate_newton(&coefficients, next_index)?
+    } else {
+        selected_family_candidate.next_prediction
+    };
     let formula_terms = coefficients
         .iter()
         .enumerate()
         .map(|(order, coefficient)| format!("{coefficient}*C(n,{order})"))
         .collect::<Vec<_>>();
-    let formula = format!("a(n) = {}", formula_terms.join(" + "));
+    let formula = if selected_family == "GEOMETRIC_INTEGER_RATIO" {
+        format!("a(n) = {} * ({})^n", selected_family_candidate.parameters[0], selected_family_candidate.parameters[1])
+    } else if selected_family == "AMBIGUOUS_MULTIPLE_FAMILIES" {
+        format!("AMBIGUOUS: {} families survived the same holdout", surviving_candidates.len())
+    } else {
+        format!("a(n) = {}", formula_terms.join(" + "))
+    };
     let created_at_unix_ms = now_unix_ms();
     let conjecture_id = format!(
         "seq-{:x}",
@@ -125,7 +173,7 @@ pub fn discover_sequence(values: &[i128]) -> Result<SequenceConjecture, String> 
             .as_nanos()
     );
     let limitation = format!(
-        "{} Family comparison covers signed-integer Newton polynomials and identifiable integer-ratio geometric sequences; ranking is deterministic and is not a probability or proof of model uniqueness.",
+        "{} Family comparison covers signed-integer Newton polynomials and identifiable integer-ratio geometric sequences; the Newton interpolant stable={newton_is_stable}; family selection is deterministic and is not a probability or proof of uniqueness.",
         methodology::umran::scope_limit(values.len(), degree)
     );
     let mut methodology_trace = methodology::trace(values.len(), training.len(), degree);
@@ -145,7 +193,7 @@ pub fn discover_sequence(values: &[i128]) -> Result<SequenceConjecture, String> 
         conjecture_id,
         created_at_unix_ms,
         status: "UNPROVEN_CONJECTURE".into(),
-        method: "NEWTON_FORWARD_FINITE_DIFFERENCES_WITH_HOLDOUT".into(),
+        method: "MULTI_FAMILY_SEQUENCE_HYPOTHESES_WITH_SHARED_HOLDOUT".into(),
         observations: values.to_vec(),
         training_observations: training.to_vec(),
         observed_count: values.len(),
@@ -154,9 +202,9 @@ pub fn discover_sequence(values: &[i128]) -> Result<SequenceConjecture, String> 
         finite_difference_table: inference.finite_difference_table,
         formula,
         holdout_index,
-        holdout_prediction,
+        holdout_prediction: selected_family_candidate.holdout_prediction,
         holdout_observation,
-        holdout_match: true,
+        holdout_match: selected_family_candidate.holdout_match,
         next_index,
         next_prediction,
         limitation,
@@ -164,6 +212,7 @@ pub fn discover_sequence(values: &[i128]) -> Result<SequenceConjecture, String> 
         hypotheses,
         family_hypotheses,
         family_selection_status,
+        selected_family,
         selected_hypothesis_index,
         adversarial_checks,
         tahaqqiq_status,
@@ -215,6 +264,32 @@ fn rolling_origin_checks(training: &[i128], selected_degree: usize) -> Result<Ve
         }
     }
     Ok(checks)
+}
+
+/// Exact Newton-basis interpolation through every training observation. Unlike a
+/// stable finite-difference model, this is an interpolation fallback and carries no
+/// evidence that the same polynomial law continues beyond the observed prefix.
+fn derive_newton_interpolant(training: &[i128]) -> Result<methodology::NewtonInference, String> {
+    if training.len() < 3 {
+        return Err("at least three training observations are required".into());
+    }
+    let mut table = vec![training.to_vec()];
+    while table.last().expect("initial row exists").len() > 1 {
+        let previous = table.last().expect("previous row exists");
+        let mut next = Vec::with_capacity(previous.len() - 1);
+        for pair in previous.windows(2) {
+            next.push(pair[1].checked_sub(pair[0])
+                .ok_or_else(|| "Newton interpolation difference overflowed i128".to_string())?);
+        }
+        table.push(next);
+    }
+    let degree = table.len() - 1;
+    let coefficients = table.iter().map(|row| row[0]).collect();
+    Ok(methodology::NewtonInference {
+        degree,
+        coefficients,
+        finite_difference_table: table,
+    })
 }
 
 /// Compare independent sequence-model families using one shared train/holdout split.
@@ -285,8 +360,8 @@ fn compare_newton_hypotheses(
         table.push(next);
     }
 
-    if training.len() < 3 || max_degree > training.len() - 2 {
-        return Err("hypothesis degree bound is outside the available training evidence".into());
+    if training.len() < 3 || max_degree > training.len() - 1 {
+        return Err("hypothesis degree bound is outside the available interpolation evidence".into());
     }
     let mut hypotheses = Vec::with_capacity(max_degree + 1);
     for degree in 0..=max_degree {
@@ -457,8 +532,14 @@ mod tests {
     }
 
     #[test]
-    fn refuses_to_extrapolate_without_stable_difference_evidence() {
-        assert!(discover_sequence(&[1, 2, 4, 8]).is_err());
+    fn geometric_family_can_discover_when_newton_has_no_stable_difference_row() {
+        let candidate = discover_sequence(&[2, 6, 18, 54, 162]).unwrap();
+        assert_eq!(candidate.selected_family, "GEOMETRIC_INTEGER_RATIO");
+        assert_eq!(candidate.family_selection_status, "ONE_FAMILY_SURVIVED_HOLDOUT");
+        assert!(candidate.holdout_match, "the selected geometric candidate survived the holdout");
+        assert_eq!(candidate.next_prediction, 486);
+        assert_eq!(candidate.family_hypotheses.iter().find(|h| h.family == "GEOMETRIC_INTEGER_RATIO").unwrap().holdout_prediction, 162);
+        assert_eq!(candidate.tahaqqiq_status, "ALTERNATE_FAMILY_HOLDOUT_SURVIVED");
     }
 
     #[test]
@@ -483,6 +564,9 @@ mod tests {
         let mut legacy = serde_json::to_value(conjecture).unwrap();
         let object = legacy.as_object_mut().unwrap();
         object.remove("hypotheses");
+        object.remove("family_hypotheses");
+        object.remove("family_selection_status");
+        object.remove("selected_family");
         object.remove("selected_hypothesis_index");
         object.remove("adversarial_checks");
         object.remove("tahaqqiq_status");
@@ -528,6 +612,8 @@ mod tests {
         let candidate = discover_sequence(&[7, 7, 7, 7]).unwrap();
         assert_eq!(candidate.family_hypotheses.len(), 2);
         assert_eq!(candidate.family_selection_status, "AMBIGUOUS_MULTIPLE_FAMILIES_SURVIVE");
+        assert_eq!(candidate.selected_family, "AMBIGUOUS_MULTIPLE_FAMILIES");
+        assert_eq!(candidate.tahaqqiq_status, "AMBIGUOUS_FAMILY_HOLDOUTS");
     }
 
     #[test]

@@ -178,6 +178,26 @@ pub fn prove_sequence_candidate(
     candidate: &SequenceConjecture,
     engine_dir: &Path,
 ) -> SequenceProofReport {
+    if candidate.selected_family != "NEWTON_INTEGER_POLYNOMIAL" {
+        return SequenceProofReport {
+            proof_id: format!("proof-{}", candidate.conjecture_id.strip_prefix("seq-").unwrap_or("invalid")),
+            conjecture_id: candidate.conjecture_id.clone(),
+            created_at_unix_ms: now_unix_ms(),
+            status: "FORMALIZATION_UNSUPPORTED".into(),
+            formalization: "NO_FORMALIZER_FOR_SELECTED_FAMILY".into(),
+            theorem_name: String::new(),
+            statement: String::new(),
+            candidate_model: format!("{} with parameters {:?}", candidate.selected_family, candidate.family_hypotheses.iter().find(|h| h.family == candidate.selected_family).map(|h| &h.parameters)),
+            generated_lean_path: String::new(),
+            generated_lean_sha256: String::new(),
+            artifact_sha256: String::new(),
+            lean_version: "not-invoked".into(),
+            axiom_dependencies: Vec::new(),
+            checked_observations: candidate.training_observations.len(),
+            diagnostics: vec!["No family-specific Lean formalizer is registered; empirical holdout survival is not a formal proof.".into()],
+            scope_limit: "This candidate is an empirical sequence hypothesis only. No theorem-level claim was generated.".into(),
+        };
+    }
     if candidate.polynomial_degree <= 1
         && candidate.newton_coefficients.iter().all(|coefficient| *coefficient >= 0)
     {
