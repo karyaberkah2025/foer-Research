@@ -35,8 +35,12 @@ pub struct ResearchSource {
     pub citation: String,
     pub url: String,
     pub license: String,
+    #[serde(default = "default_source_class")]
+    pub source_class: String,
     pub epistemic_status: String,
 }
+
+fn default_source_class() -> String { "UNCLASSIFIED".into() }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ResearchHypothesis {
@@ -191,7 +195,12 @@ fn normalize(mut input: ResearchDossierInput) -> Result<ResearchDossierInput, St
         source.citation = source.citation.trim().to_string();
         source.url = source.url.trim().to_string();
         source.license = source.license.trim().to_string();
+        source.source_class = source.source_class.trim().to_ascii_uppercase();
         source.epistemic_status = source.epistemic_status.trim().to_string();
+        let allowed_source_classes = ["QURAN", "HADITH", "TAFSIR", "CLASSICAL_MEDICAL_TEXT", "HISTORICAL_ACCOUNT", "PRIMARY_EXPERIMENTAL_STUDY", "CLINICAL_TRIAL", "SYSTEMATIC_REVIEW", "META_ANALYSIS", "GUIDELINE", "REGULATORY_DOCUMENT", "OTHER", "UNCLASSIFIED"];
+        if !allowed_source_classes.contains(&source.source_class.as_str()) {
+            return Err(format!("unsupported research source class: {}", source.source_class));
+        }
         if source.source_id.is_empty() || source.citation.is_empty()
             || !source.url.starts_with("https://") || source.license.is_empty()
             || source.epistemic_status.is_empty() {
@@ -356,7 +365,7 @@ mod tests {
             domain: vec!["Biology".into(), " biology ".into()],
             variables: vec![ResearchVariable { name: "Y".into(), definition: "Measured outcome".into(), unit: Some("mg/L".into()) }],
             assumptions: vec!["  Stable measurement protocol ".into()],
-            sources: vec![ResearchSource { source_id: "s1".into(), citation: "Study 1".into(), url: "https://example.org/study".into(), license: "CC-BY-4.0".into(), epistemic_status: "UNVERIFIED".into() }],
+            sources: vec![ResearchSource { source_id: "s1".into(), citation: "Study 1".into(), url: "https://example.org/study".into(), license: "CC-BY-4.0".into(), source_class: "CLINICAL_TRIAL".into(), epistemic_status: "UNVERIFIED".into() }],
             hypotheses: vec![
                 ResearchHypothesis { hypothesis_id: "h1".into(), statement: "X increases Y".into(), premises: vec!["Premise A".into()] },
                 ResearchHypothesis { hypothesis_id: "h2".into(), statement: "X has no effect on Y".into(), premises: vec![] },
@@ -381,6 +390,16 @@ mod tests {
         assert_eq!(dossier.analysis.methodology_trace[3].status, "CONTEXT_AND_CAUSAL_MODEL_RECORDED_REQUIRES_REVIEW");
         assert_eq!(dossier.analysis.hypothesis_assessments[0].disposition, "SUPPORTED_BY_RECORDED_EVIDENCE");
         assert_eq!(dossier.analysis.hypothesis_assessments[1].disposition, "REFUTING_EVIDENCE_RECORDED_REQUIRES_HUMAN_REVIEW");
+    }
+
+    #[test]
+    fn source_classes_are_validated_and_legacy_inputs_default_to_unclassified() {
+        let mut value = input();
+        value.sources[0].source_class = "NOT_A_SOURCE_CLASS".into();
+        assert!(ResearchDossier::build(value).unwrap_err().contains("unsupported research source class"));
+        let mut legacy = input();
+        legacy.sources[0].source_class = default_source_class();
+        assert_eq!(ResearchDossier::build(legacy).unwrap().sources[0].source_class, "UNCLASSIFIED");
     }
 
     #[test]
