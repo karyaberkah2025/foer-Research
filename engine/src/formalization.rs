@@ -173,12 +173,23 @@ impl SequenceProofReport {
     }
 }
 
+fn is_supported_newton_discovery_method(method: &str) -> bool {
+    method == "NEWTON_FORWARD_FINITE_DIFFERENCES_WITH_HOLDOUT"
+        || method == "MULTI_FAMILY_SEQUENCE_HYPOTHESES_WITH_SHARED_HOLDOUT"
+}
+
 pub fn prove_sequence_candidate(
     config: &MizanConfig,
     candidate: &SequenceConjecture,
     engine_dir: &Path,
 ) -> SequenceProofReport {
-    if candidate.selected_family != "NEWTON_INTEGER_POLYNOMIAL" {
+    let newton_family_survived = candidate.family_hypotheses.iter()
+        .any(|hypothesis| hypothesis.family == "NEWTON_INTEGER_POLYNOMIAL" && hypothesis.holdout_match);
+    let selected_family_allows_newton_proof = candidate.selected_family == "NEWTON_INTEGER_POLYNOMIAL"
+        || (candidate.selected_family == "AMBIGUOUS_MULTIPLE_FAMILIES" && newton_family_survived)
+        || (candidate.selected_family.is_empty()
+            && candidate.method == "NEWTON_FORWARD_FINITE_DIFFERENCES_WITH_HOLDOUT");
+    if !selected_family_allows_newton_proof {
         return SequenceProofReport {
             proof_id: format!("proof-{}", candidate.conjecture_id.strip_prefix("seq-").unwrap_or("invalid")),
             conjecture_id: candidate.conjecture_id.clone(),
@@ -478,7 +489,7 @@ fn prove_general_newton_candidate(
     }
     if degree > 16 || coefficients.len() != degree + 1
         || candidate.status != "UNPROVEN_CONJECTURE"
-        || candidate.method != "NEWTON_FORWARD_FINITE_DIFFERENCES_WITH_HOLDOUT"
+        || !is_supported_newton_discovery_method(&candidate.method)
         || candidate.observations.len() < degree + 3
         || candidate.observed_count != candidate.observations.len()
         || candidate.training_observations != candidate.observations[..candidate.observations.len() - 1]
@@ -774,7 +785,7 @@ fn prove_low_degree_candidate(
     let degree = candidate.polynomial_degree;
     let coefficients = &candidate.newton_coefficients;
     if candidate.status != "UNPROVEN_CONJECTURE"
-        || candidate.method != "NEWTON_FORWARD_FINITE_DIFFERENCES_WITH_HOLDOUT"
+        || !is_supported_newton_discovery_method(&candidate.method)
         || !((degree == 0 && coefficients.len() == 1) || (degree == 1 && coefficients.len() == 2))
         || coefficients.iter().any(|value| *value < 0)
         || candidate.observations.len() < 4
@@ -957,7 +968,7 @@ fn prove_low_degree_candidate(
 
 fn validate_triangular_candidate(candidate: &SequenceConjecture) -> Result<(), String> {
     if candidate.status != "UNPROVEN_CONJECTURE"
-        || candidate.method != "NEWTON_FORWARD_FINITE_DIFFERENCES_WITH_HOLDOUT"
+        || !is_supported_newton_discovery_method(&candidate.method)
         || candidate.polynomial_degree != 2
         || candidate.newton_coefficients.as_slice() != &[0, 1, 1]
     {
