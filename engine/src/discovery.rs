@@ -715,7 +715,9 @@ mod tests {
         assert!(candidate.holdout_match, "the selected geometric candidate survived the holdout");
         assert_eq!(candidate.next_prediction, 486);
         assert_eq!(candidate.family_hypotheses.iter().find(|h| h.family == "GEOMETRIC_INTEGER_RATIO").unwrap().holdout_prediction, 162);
-        assert_eq!(candidate.tahaqqiq_status, "ALTERNATE_FAMILY_HOLDOUT_SURVIVED");
+        assert_eq!(candidate.tahaqqiq_status, "MULTI_ORIGIN_TESTED");
+        assert_eq!(candidate.adversarial_checks.len(), 2);
+        assert!(candidate.adversarial_checks.iter().all(|check| check.status == "SURVIVED"));
     }
 
     #[test]
