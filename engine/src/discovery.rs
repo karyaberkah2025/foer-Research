@@ -147,8 +147,7 @@ pub fn discover_sequence(values: &[i128]) -> Result<SequenceConjecture, String> 
         return Err(format!(
             "all model-family evaluations failed: {}",
             family_evaluation_failures.iter()
-                .map(|failure| format!("{} {}: {}", failure.family, failure.stage, failure.reason))
-                .collect::<Vec<_>>()
+                .map(|failure| format!("{} {}: {}", failure.family, failure.stage, failure.reason))                .collect::<Vec<_>>()
                 .join("; ")
         ));
     }
@@ -297,7 +296,6 @@ pub fn discover_sequence(values: &[i128]) -> Result<SequenceConjecture, String> 
         tahaqqiq_status,
     })
 }
-
 /// Challenge prefix-derived models against the next observation they did not use.
 /// A REFUTED result rejects that prefix model, not the final selected candidate.
 fn rolling_origin_checks(training: &[i128], selected_degree: usize) -> Result<Vec<AdversarialSequenceCheck>, String> {
@@ -447,8 +445,7 @@ fn derive_linear_recurrence_order2(training: &[i128]) -> Result<Option<(i128, i1
                 let predicted = p.checked_mul(training[index - 1])
                     .and_then(|v| q.checked_mul(training[index - 2]).and_then(|w| v.checked_add(w)))
                     .ok_or_else(|| "linear recurrence training evaluation overflowed i128".to_string())?;
-                if predicted != training[index] { exact = false; break; }
-            }
+                if predicted != training[index] { exact = false; break; }            }
             if exact { return Ok(Some((p, q))); }
         }
     }
@@ -597,8 +594,7 @@ fn compare_model_families(
                     match next_prediction {
                         Some(next) => candidates.push(FamilyHypothesis {
                             family: "LINEAR_RECURRENCE_ORDER_2".into(),
-                            parameters: vec![format!("order=2"), format!("p={p}"), format!("q={q}")],
-                            training_exact_match: true,
+                            parameters: vec![format!("order=2"), format!("p={p}"), format!("q={q}")],                            training_exact_match: true,
                             holdout_prediction: prediction,
                             holdout_match: prediction == holdout,
                             next_prediction: next,
@@ -747,7 +743,6 @@ fn now_unix_ms() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-
     #[test]
     fn discovers_triangular_number_polynomial_and_passes_holdout() {
         let conjecture = discover_sequence(&[0, 1, 3, 6, 10, 15]).unwrap();
@@ -782,8 +777,16 @@ mod tests {
         let conjecture = discover_sequence(&[2, 5, 8, 11, 14]).unwrap();
         assert_eq!(conjecture.hypotheses.len(), 2);
         assert_eq!(conjecture.hypotheses[0].degree, 1);
-        assert_eq!(conjecture.tahaqqiq_status, "MULTI_ORIGIN_TESTED");
-        assert!(conjecture.adversarial_checks.iter().any(|check| check.status == "SURVIVED"));
+        // The order-two recurrence a(n)=2a(n-1)-a(n-2) also explains
+        // every arithmetic progression. Preserve that second valid family
+        // rather than silently preferring the polynomial representation.
+        assert_eq!(conjecture.selected_family, "AMBIGUOUS_MULTIPLE_FAMILIES");
+        assert_eq!(conjecture.tahaqqiq_status, "AMBIGUOUS_FAMILY_HOLDOUTS");
+        let recurrence = conjecture.family_hypotheses.iter()
+            .find(|family| family.family == "LINEAR_RECURRENCE_ORDER_2")
+            .expect("arithmetic progression must also be represented as a recurrence");
+        assert_eq!(recurrence.parameters, vec!["order=2", "p=2", "q=-1"]);
+        assert!(recurrence.holdout_match);
         assert!(conjecture.hypotheses[0].training_exact_match);
         assert!(conjecture.hypotheses[0].holdout_match);
         assert_eq!(conjecture.hypotheses[0].holdout_prediction, 14);
@@ -831,9 +834,10 @@ mod tests {
             .find(|family| family.family == "LINEAR_RECURRENCE_ORDER_2")
             .expect("linear recurrence family should be evaluated");
         assert_eq!(recurrence.parameters, vec!["order=2", "p=1", "q=1"]);
-        assert_eq!(recurrence.holdout_prediction, 5);
+        // The final observation (8) is the holdout; the next unseen term is 13.
+        assert_eq!(recurrence.holdout_prediction, 8);
         assert!(recurrence.holdout_match);
-        assert_eq!(recurrence.next_prediction, 8);
+        assert_eq!(recurrence.next_prediction, 13);
         assert_eq!(candidate.selected_family, "LINEAR_RECURRENCE_ORDER_2");
         assert_eq!(candidate.formula, "a(n) = 1*a(n-1) + 1*a(n-2)");
         assert!(candidate.adversarial_checks.iter().any(|check| check.status == "SURVIVED"));
@@ -897,8 +901,7 @@ mod tests {
         assert_eq!(candidate.status, "UNPROVEN_CONJECTURE");
         assert_eq!(candidate.tahaqqiq_status, "MULTI_ORIGIN_TESTED");
         assert!(candidate.adversarial_checks.iter().any(|check|
-            check.model_degree == Some(0) && check.status == "REFUTED"
-                && check.predicted == Some(0) && check.observed == 6));
+            check.model_degree == Some(0) && check.status == "REFUTED"                && check.predicted == Some(0) && check.observed == 6));
         assert!(candidate.holdout_match);
     }
 
