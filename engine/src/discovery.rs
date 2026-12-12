@@ -13,6 +13,15 @@ pub struct SequenceHypothesis {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AdversarialSequenceCheck {
+    pub prefix_observation_count: usize,
+    pub model_degree: Option<usize>,
+    pub predicted: Option<i128>,
+    pub observed: i128,
+    pub status: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SequenceConjecture {
     pub conjecture_id: String,
     pub created_at_unix_ms: u64,
@@ -38,6 +47,10 @@ pub struct SequenceConjecture {
     pub hypotheses: Vec<SequenceHypothesis>,
     #[serde(default)]
     pub selected_hypothesis_index: usize,
+    #[serde(default)]
+    pub adversarial_checks: Vec<AdversarialSequenceCheck>,
+    #[serde(default)]
+    pub tahaqqiq_status: String,
 }
 
 pub fn discover_sequence(values: &[i128]) -> Result<SequenceConjecture, String> {
@@ -55,9 +68,16 @@ pub fn discover_sequence(values: &[i128]) -> Result<SequenceConjecture, String> 
         .position(|hypothesis| hypothesis.degree == degree)
         .ok_or_else(|| "selected Newton model is missing from hypothesis comparison".to_string())?;
 
-    // TAHAQQIQ: the selected candidate must survive the withheld observation.
+    // TAHAQQIQ: test the final holdout and challenge simpler prefix-derived models
+    // against the next observation they did not use during fitting.
     let holdout_prediction = evaluate_newton(&coefficients, holdout_index)?;
     methodology::tahaqqiq::require_holdout_match(holdout_prediction, holdout_observation)?;
+    let adversarial_checks = rolling_origin_checks(training, degree)?;
+    let tahaqqiq_status = if adversarial_checks.iter().any(|check| check.status != "INCONCLUSIVE") {
+        "MULTI_ORIGIN_TESTED".to_string()
+    } else {
+        "INSUFFICIENT_ROLLING_HISTORY".to_string()
+    };
 
     let next_index = values.len();
     let next_prediction = evaluate_newton(&coefficients, next_index)?;
@@ -79,7 +99,18 @@ pub fn discover_sequence(values: &[i128]) -> Result<SequenceConjecture, String> 
         "{} Candidate comparison covers only truncated Newton polynomials with integer coefficients; ranking is deterministic and is not a probability or proof of model uniqueness.",
         methodology::umran::scope_limit(values.len(), degree)
     );
-    let methodology_trace = methodology::trace(values.len(), training.len(), degree);
+    let mut methodology_trace = methodology::trace(values.len(), training.len(), degree);
+    let tahaqqiq_step = &mut methodology_trace[2];
+    tahaqqiq_step.operation = "Challenge prefix-derived lower-complexity models against their next unseen observation; separately test the final holdout".into();
+    tahaqqiq_step.evidence_basis = format!(
+        "{} rolling-origin model challenges; {} survived, {} refuted, {} inconclusive; final selected-model holdout matched",
+        adversarial_checks.len(),
+        adversarial_checks.iter().filter(|check| check.status == "SURVIVED").count(),
+        adversarial_checks.iter().filter(|check| check.status == "REFUTED").count(),
+        adversarial_checks.iter().filter(|check| check.status == "INCONCLUSIVE").count()
+    );
+    tahaqqiq_step.status = tahaqqiq_status.clone();
+    tahaqqiq_step.epistemic_limit = "Rolling-origin checks challenge prefix-derived candidate models only; finite tests do not prove uniqueness or universal truth".into();
 
     Ok(SequenceConjecture {
         conjecture_id,
@@ -103,7 +134,56 @@ pub fn discover_sequence(values: &[i128]) -> Result<SequenceConjecture, String> 
         methodology_trace,
         hypotheses,
         selected_hypothesis_index,
+        adversarial_checks,
+        tahaqqiq_status,
     })
+}
+
+/// Challenge prefix-derived models against the next observation they did not use.
+/// A REFUTED result rejects that prefix model, not the final selected candidate.
+fn rolling_origin_checks(training: &[i128], selected_degree: usize) -> Result<Vec<AdversarialSequenceCheck>, String> {
+    let mut checks = Vec::new();
+    if training.len() < 3 {
+        return Ok(checks);
+    }
+    for prefix_len in 2..training.len() {
+        let observed = training[prefix_len];
+        match methodology::istidlal::derive_newton_model(&training[..prefix_len]) {
+            Ok(inference) if inference.degree <= selected_degree => {
+                match evaluate_newton(&inference.coefficients, prefix_len) {
+                    Ok(predicted) => checks.push(AdversarialSequenceCheck {
+                        prefix_observation_count: prefix_len,
+                        model_degree: Some(inference.degree),
+                        predicted: Some(predicted),
+                        observed,
+                        status: if predicted == observed { "SURVIVED" } else { "REFUTED" }.into(),
+                    }),
+                    Err(_) => checks.push(AdversarialSequenceCheck {
+                        prefix_observation_count: prefix_len,
+                        model_degree: Some(inference.degree),
+                        predicted: None,
+                        observed,
+                        status: "INCONCLUSIVE".into(),
+                    }),
+                }
+            }
+            Ok(inference) => checks.push(AdversarialSequenceCheck {
+                prefix_observation_count: prefix_len,
+                model_degree: Some(inference.degree),
+                predicted: None,
+                observed,
+                status: "INCONCLUSIVE".into(),
+            }),
+            Err(_) => checks.push(AdversarialSequenceCheck {
+                prefix_observation_count: prefix_len,
+                model_degree: None,
+                predicted: None,
+                observed,
+                status: "INCONCLUSIVE".into(),
+            }),
+        }
+    }
+    Ok(checks)
 }
 
 /// Compare bounded Newton-basis candidates using exact integer arithmetic.
@@ -241,7 +321,10 @@ mod tests {
         assert!(conjecture.limitation.contains("does not prove uniqueness"));
         assert_eq!(conjecture.methodology_trace.iter().map(|step| step.module_id.as_str()).collect::<Vec<_>>(),
             vec!["TARTEEB", "ISTIDLAL", "TAHAQQIQ", "UMRAN"]);
-        assert_eq!(conjecture.methodology_trace[2].status, "HOLDOUT_PASSED");
+        assert_eq!(conjecture.methodology_trace[2].status, "MULTI_ORIGIN_TESTED");
+        assert_eq!(conjecture.adversarial_checks.len(), 2);
+        assert_eq!(conjecture.adversarial_checks[0].status, "INCONCLUSIVE");
+        assert_eq!(conjecture.adversarial_checks[1].status, "SURVIVED");
         assert_eq!(conjecture.methodology_trace[3].status, "SCOPE_LIMITED");
         assert_eq!(conjecture.hypotheses.len(), 3);
         assert_eq!(conjecture.hypotheses[0].degree, 2);
@@ -255,6 +338,8 @@ mod tests {
         let conjecture = discover_sequence(&[2, 5, 8, 11, 14]).unwrap();
         assert_eq!(conjecture.hypotheses.len(), 2);
         assert_eq!(conjecture.hypotheses[0].degree, 1);
+        assert_eq!(conjecture.tahaqqiq_status, "MULTI_ORIGIN_TESTED");
+        assert!(conjecture.adversarial_checks.iter().any(|check| check.status == "SURVIVED"));
         assert!(conjecture.hypotheses[0].training_exact_match);
         assert!(conjecture.hypotheses[0].holdout_match);
         assert_eq!(conjecture.hypotheses[0].holdout_prediction, 14);
@@ -318,10 +403,34 @@ mod tests {
         let object = legacy.as_object_mut().unwrap();
         object.remove("hypotheses");
         object.remove("selected_hypothesis_index");
+        object.remove("adversarial_checks");
+        object.remove("tahaqqiq_status");
         let restored: SequenceConjecture = serde_json::from_value(legacy).unwrap();
         assert!(restored.hypotheses.is_empty());
         assert_eq!(restored.selected_hypothesis_index, 0);
+        assert!(restored.adversarial_checks.is_empty());
+        assert!(restored.tahaqqiq_status.is_empty());
         assert_eq!(restored.polynomial_degree, 2);
+    }
+
+    #[test]
+    fn rolling_origin_refutes_simpler_prefix_model_without_refuting_selected_model() {
+        let candidate = discover_sequence(&[3, 1, 0, 0, 1, 3]).unwrap();
+        assert_eq!(candidate.polynomial_degree, 3);
+        assert_eq!(candidate.status, "UNPROVEN_CONJECTURE");
+        assert_eq!(candidate.tahaqqiq_status, "MULTI_ORIGIN_TESTED");
+        assert!(candidate.adversarial_checks.iter().any(|check|
+            check.model_degree == Some(2) && check.status == "REFUTED"
+                && check.predicted == Some(3) && check.observed == 1));
+        assert!(candidate.holdout_match);
+    }
+
+    #[test]
+    fn cubic_candidates_keep_rolling_challenges_inconclusive_when_prefix_cannot_identify_degree() {
+        let candidate = discover_sequence(&[3, 1, 0, 0, 1, 3]).unwrap();
+        assert_eq!(candidate.polynomial_degree, 3);
+        assert!(candidate.adversarial_checks.iter().all(|check|
+            check.status == "INCONCLUSIVE" || check.status == "REFUTED"));
     }
 
     #[test]
