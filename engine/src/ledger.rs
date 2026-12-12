@@ -793,6 +793,41 @@ mod tests {
     }
 
     #[test]
+    fn geometric_rolling_origin_diagnostics_survive_ledger_reopen() {
+        use crate::discovery::discover_sequence;
+        let path = db();
+        let candidate = discover_sequence(&[2, 6, 18, 54, 162]).unwrap();
+        assert_eq!(candidate.selected_family, "GEOMETRIC_INTEGER_RATIO");
+        assert_eq!(candidate.adversarial_checks.len(), 2);
+        assert!(candidate.adversarial_checks.iter().all(|check| check.status == "SURVIVED"));
+        let expected = serde_json::to_value(&candidate).unwrap();
+
+        {
+            let mut ledger = Ledger::open(&path).unwrap();
+            ledger.record_conjecture(&candidate).unwrap();
+        }
+
+        {
+            let ledger = Ledger::open(&path).unwrap();
+            let restored = ledger.conjectures(10).unwrap();
+            assert_eq!(restored.len(), 1);
+            assert_eq!(serde_json::to_value(&restored[0]).unwrap(), expected,
+                "persisted conjecture must retain every family and rolling-origin diagnostic");
+            assert_eq!(restored[0].tahaqqiq_status, "MULTI_ORIGIN_TESTED");
+            assert_eq!(restored[0].adversarial_checks[0].prefix_observation_count, 2);
+            assert_eq!(restored[0].adversarial_checks[0].predicted, Some(18));
+            assert_eq!(restored[0].adversarial_checks[0].observed, 18);
+            assert_eq!(restored[0].adversarial_checks[1].prefix_observation_count, 3);
+            assert_eq!(restored[0].adversarial_checks[1].predicted, Some(54));
+            assert_eq!(restored[0].adversarial_checks[1].observed, 54);
+        }
+
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(path.with_extension("sqlite3-wal"));
+        let _ = std::fs::remove_file(path.with_extension("sqlite3-shm"));
+    }
+
+    #[test]
     fn refuses_acceptance_of_unproven_run() {
         let path = db();
         let mut ledger = Ledger::open(&path).unwrap();
