@@ -828,6 +828,40 @@ mod tests {
     }
 
     #[test]
+    fn holdout_refuted_family_diagnostics_survive_ledger_reopen() {
+        use crate::discovery::discover_sequence;
+        let path = db();
+        let candidate = discover_sequence(&[0, 1, 4, 9, 17]).unwrap();
+        assert_eq!(candidate.status, "REFUTED_BY_HOLDOUT");
+        assert_eq!(candidate.selected_family, "NO_FAMILY_SURVIVED_HOLDOUT");
+        assert!(!candidate.family_hypotheses.is_empty());
+        assert!(candidate.family_hypotheses.iter().all(|family| !family.holdout_match));
+        let expected = serde_json::to_value(&candidate).unwrap();
+
+        {
+            let mut ledger = Ledger::open(&path).unwrap();
+            ledger.record_conjecture(&candidate).unwrap();
+        }
+
+        {
+            let ledger = Ledger::open(&path).unwrap();
+            let restored = ledger.conjectures(10).unwrap();
+            assert_eq!(restored.len(), 1);
+            assert_eq!(serde_json::to_value(&restored[0]).unwrap(), expected,
+                "a refuted candidate and all family diagnostics must remain auditable after restart");
+            assert_eq!(restored[0].status, "REFUTED_BY_HOLDOUT");
+            assert_eq!(restored[0].family_selection_status, "NO_FAMILY_SURVIVED_HOLDOUT");
+            assert!(restored[0].family_hypotheses.iter().all(|family| {
+                !family.holdout_match && family.status == "HOLDOUT_REFUTED"
+            }));
+        }
+
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(path.with_extension("sqlite3-wal"));
+        let _ = std::fs::remove_file(path.with_extension("sqlite3-shm"));
+    }
+
+    #[test]
     fn refuses_acceptance_of_unproven_run() {
         let path = db();
         let mut ledger = Ledger::open(&path).unwrap();
