@@ -1,0 +1,97 @@
+{
+  "question": "Does available evidence justify applying one fixed attributable fraction for cigarette-smoking-related lung cancer to every population and time period?",
+  "domain": [
+    "epidemiology",
+    "public health",
+    "causal_inference"
+  ],
+  "variables": [
+    {
+      "name": "population_attributable_fraction",
+      "definition": "Proportion of lung cancer cases in a specified population and period attributable to cigarette smoking under the stated causal model",
+      "unit": "proportion"
+    },
+    {
+      "name": "population_context",
+      "definition": "Population sex composition, geography, smoking prevalence, exposure intensity and calendar period",
+      "unit": null
+    }
+  ],
+  "assumptions": [
+    "Attributable fractions depend on population exposure distributions and the counterfactual definition.",
+    "Estimates from different populations and periods are not interchangeable without a transportability analysis."
+  ],
+  "sources": [
+    {
+      "source_id": "nci-lung-prevention-pdq",
+      "citation": "National Cancer Institute, Lung Cancer Prevention (PDQ) — sex-specific smoking-attributable estimates and risk evidence",
+      "url": "https://www.cancer.gov/types/lung/hp/lung-prevention-pdq",
+      "license": "US government public information; reuse subject to NCI website terms",
+      "epistemic_status": "AUTHORITATIVE_EVIDENCE_SYNTHESIS"
+    },
+    {
+      "source_id": "iarc-smoking-meta-analysis",
+      "citation": "IARC, Tobacco smoking and cancer: a meta-analysis — heterogeneity and pooled estimates across observational studies",
+      "url": "https://www.iarc.who.int/reference/tobacco-smoking-and-cancer-a-meta-analysis/",
+      "license": "IARC publication; reuse subject to IARC copyright terms",
+      "epistemic_status": "PEER_REVIEWED_META_ANALYSIS_SUMMARY"
+    }
+  ],
+  "hypotheses": [
+    {
+      "hypothesis_id": "h-universal-fraction",
+      "statement": "A single fixed smoking-attributable fraction can be applied without qualification across populations and time periods.",
+      "premises": [
+        "Exposure distributions and baseline risks are assumed to be sufficiently stable."
+      ]
+    },
+    {
+      "hypothesis_id": "h-context-dependent",
+      "statement": "Smoking-attributable fractions require population- and period-specific context and cannot be assumed universal.",
+      "premises": [
+        "Smoking prevalence, sex composition, study design and confounder adjustment vary."
+      ]
+    }
+  ],
+  "evidence": [
+    {
+      "evidence_id": "e-sex-specific-estimates",
+      "hypothesis_id": "h-context-dependent",
+      "description": "NCI PDQ reports different estimated proportions of lung cancers attributable to tobacco smoking in males and females, illustrating population-context dependence.",
+      "method": "EVIDENCE_SYNTHESIS",
+      "outcome": "SUPPORTS",
+      "source_id": "nci-lung-prevention-pdq"
+    },
+    {
+      "evidence_id": "e-meta-analysis-heterogeneity",
+      "hypothesis_id": "h-context-dependent",
+      "description": "IARC reports that study type, gender and adjustment for confounding factors significantly influence pooled relative-risk estimates and their reliability.",
+      "method": "META_ANALYSIS_HETEROGENEITY_ASSESSMENT",
+      "outcome": "SUPPORTS",
+      "source_id": "iarc-smoking-meta-analysis"
+    },
+    {
+      "evidence_id": "e-universal-transferability",
+      "hypothesis_id": "h-universal-fraction",
+      "description": "The reported sex-specific differences and study-level heterogeneity contradict an unqualified universal-fraction assumption.",
+      "method": "GENERALIZATION_BOUNDARY_TEST",
+      "outcome": "REFUTES",
+      "source_id": "nci-lung-prevention-pdq"
+    }
+  ],
+  "context": {
+    "population": "Populations represented in the NCI evidence synthesis and the studies included in the IARC meta-analysis.",
+    "time_period": "IARC meta-analysis covers studies published 1961–2003; NCI estimates reflect its cited evidence base and are not timeless constants.",
+    "geography": "The cited summaries combine evidence from multiple geographic settings; no single global population denominator is specified.",
+    "causal_mechanism": "Attributable fraction depends on causal effect estimates and the prevalence/distribution of exposure in the target population.",
+    "confounders": [
+      "Sex composition",
+      "Smoking prevalence and intensity",
+      "Calendar period",
+      "Geographic distribution",
+      "Study design",
+      "Adjustment for co-exposures and other confounders"
+    ],
+    "generalization_boundary": "No universal numerical fraction is inferred. A target-population estimate requires explicit population, time period, exposure prevalence, baseline risk and causal assumptions."
+  }
+}

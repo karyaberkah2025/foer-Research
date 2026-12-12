@@ -3,10 +3,28 @@ use sha2::{Digest, Sha256};
 use crate::model::VerificationReport;
 use std::{ffi::OsString, process::Command, time::{SystemTime, UNIX_EPOCH}};
 
-// The operator must replace this with the PEM public key whose private key is
-// held outside the MIZAN process and repository. Empty means fail closed.
+// Production trust anchor: owner pins only the public key here; private key
+// custody remains outside the MIZAN process and repository. Empty means fail closed.
 pub const TRUSTED_PUBLIC_KEY_PEM: &str = "";
+
+#[cfg(feature = "test-trust-anchor")]
+#[cfg(not(debug_assertions))]
+compile_error!("test-trust-anchor is forbidden in optimized/release builds");
+
+#[cfg(feature = "test-trust-anchor")]
+pub const AUTHORITY_KEY_ID: &str = "test-authority-ci-only";
+#[cfg(not(feature = "test-trust-anchor"))]
 pub const AUTHORITY_KEY_ID: &str = "human-authority-1";
+
+pub fn trusted_public_key_pem() -> String {
+    #[cfg(feature = "test-trust-anchor")]
+    {
+        if let Ok(key) = std::env::var("MIZAN_TEST_TRUSTED_PUBLIC_KEY_PEM") {
+            if !key.trim().is_empty() { return key; }
+        }
+    }
+    TRUSTED_PUBLIC_KEY_PEM.to_string()
+}
 fn openssl_binary() -> OsString {
     std::env::var_os("MIZAN_OPENSSL_BIN").unwrap_or_else(|| OsString::from("openssl"))
 }
@@ -123,7 +141,8 @@ pub fn sign_payload_with_private_key(payload: &[u8], private_key_path: &std::pat
 }
 
 pub fn verify_signature(payload: &[u8], signature_hex: &str) -> Result<(), String> {
-    verify_signature_with_key(payload, signature_hex, TRUSTED_PUBLIC_KEY_PEM)
+    let trusted_key = trusted_public_key_pem();
+    verify_signature_with_key(payload, signature_hex, &trusted_key)
 }
 
 pub fn verify_signature_with_key(payload: &[u8], signature_hex: &str, public_key_pem: &str) -> Result<(), String> {

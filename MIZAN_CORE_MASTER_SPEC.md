@@ -477,3 +477,13 @@ Validasi yang telah dilakukan: seluruh sembilan path artefak dapat dibaca kembal
 - CLI menyediakan pembuatan payload untuk ditandatangani secara offline, penerimaan/penolakan signed, daftar keputusan, dan verifikasi chain/signature.
 - Legacy checkpoint v3 tidak mengautentikasi tabel review baru; review chain merupakan domain integritas terpisah, bukan owner-signed external checkpoint.
 - **Production gate masih BLOCKED:** `TRUSTED_PUBLIC_KEY_PEM` tetap kosong dan fail-closed. Positive cryptographic tests menggunakan key TEST-ONLY yang dibuat saat tes; owner harus memasang public key produksi yang cocok dengan private key yang disimpan di luar MIZAN sebelum keputusan produksi dapat diterima. Private key/passphrase tidak boleh dimasukkan ke repository atau dibagikan.
+
+
+### 13 Desember 2026 — Ephemeral TEST-ONLY trust anchor dan source-backed Human Review E2E
+- Cargo feature test-trust-anchor hanya mengaktifkan public key runtime dari MIZAN_TEST_TRUSTED_PUBLIC_KEY_PEM pada binary debug; kombinasi feature ini dengan optimized/release build ditolak saat compile.
+- Workflow membuat pasangan Ed25519 baru setiap run di direktori RUNNER_TEMP di luar checkout. Private key bermode 0600, tidak dicetak, tidak diunggah sebagai artefak, dan dihapus melalui shell trap. Public PEM hanya diinjeksi ke proses debug.
+- Build TEST-ONLY memakai actor ID test-authority-ci-only; build produksi tanpa feature tetap memakai human-authority-1 dan TRUSTED_PUBLIC_KEY_PEM kosong sampai pemilik memasang public key produksi.
+- Dua dossier berbasis sumber nyata disediakan di engine/examples/research/: sintesis kausal merokok–kanker paru dari NCI/IARC dan dossier batas generalisasi attributable fraction. Ini merupakan evidence synthesis terkurasi dari sumber yang dirujuk, bukan pengambilan data otomatis oleh engine.
+- E2E menandatangani payload ACCEPT dan REJECT dengan private key ephemeral, menguji signature invalid dan replay lintas dossier, menyimpan dua keputusan ke review ledger, lalu memverifikasi dua signature dan hash-chain.
+- Keputusan CI adalah simulasi otorisasi TEST-ONLY untuk menguji jalur kriptografi dan ledger. Itu bukan keputusan manusia sungguhan, bukan persetujuan pemilik, bukan trust anchor produksi, dan bukan klaim kebenaran ilmiah.
+- Private key produksi pemilik tetap tidak boleh dibagikan, dimasukkan ke repository, atau dimasukkan ke CI. Production trust anchor tetap fail-closed sampai public key milik pemilik dipasang melalui prosedur tersendiri.

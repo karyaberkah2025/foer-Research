@@ -1,0 +1,105 @@
+{
+  "question": "Does current epidemiological and mechanistic evidence support cigarette smoking as a cause of lung cancer?",
+  "domain": [
+    "epidemiology",
+    "public health"
+  ],
+  "variables": [
+    {
+      "name": "tobacco_smoking_exposure",
+      "definition": "Exposure to cigarette smoke characterized by smoking status, duration and intensity",
+      "unit": null
+    },
+    {
+      "name": "lung_cancer_incidence",
+      "definition": "Occurrence of lung cancer in the studied population",
+      "unit": "cases per population"
+    }
+  ],
+  "assumptions": [
+    "The cited evidence summaries accurately represent the underlying studies.",
+    "Causal conclusions are limited to the populations, exposure definitions and periods represented by the cited evidence."
+  ],
+  "sources": [
+    {
+      "source_id": "nci-lung-prevention-pdq",
+      "citation": "National Cancer Institute, Lung Cancer Prevention (PDQ) — cigarette smoking risk evidence and mechanistic discussion",
+      "url": "https://www.cancer.gov/types/lung/hp/lung-prevention-pdq",
+      "license": "US government public information; reuse subject to NCI website terms",
+      "epistemic_status": "AUTHORITATIVE_EVIDENCE_SYNTHESIS"
+    },
+    {
+      "source_id": "iarc-smoking-meta-analysis",
+      "citation": "IARC, Tobacco smoking and cancer: a meta-analysis — synthesis of observational studies published 1961–2003",
+      "url": "https://www.iarc.who.int/reference/tobacco-smoking-and-cancer-a-meta-analysis/",
+      "license": "IARC publication; reuse subject to IARC copyright terms",
+      "epistemic_status": "PEER_REVIEWED_META_ANALYSIS_SUMMARY"
+    }
+  ],
+  "hypotheses": [
+    {
+      "hypothesis_id": "h-smoking-causal",
+      "statement": "Cigarette smoking is a causal contributor to lung cancer.",
+      "premises": [
+        "The association is consistent across multiple observational study designs.",
+        "The evidence includes dose-response and mechanistic support."
+      ]
+    },
+    {
+      "hypothesis_id": "h-confounding-only",
+      "statement": "The observed association between cigarette smoking and lung cancer is fully explained by confounding and is not causal.",
+      "premises": [
+        "Potential co-exposures and confounders must be considered."
+      ]
+    }
+  ],
+  "evidence": [
+    {
+      "evidence_id": "e-nci-causal-assessment",
+      "hypothesis_id": "h-smoking-causal",
+      "description": "NCI PDQ classifies the evidence that cigarette smoking causes lung cancer as solid and summarizes cohort, case-control and quasi-experimental evidence.",
+      "method": "AUTHORITATIVE_EVIDENCE_SYNTHESIS",
+      "outcome": "SUPPORTS",
+      "source_id": "nci-lung-prevention-pdq"
+    },
+    {
+      "evidence_id": "e-iarc-pooled-risk",
+      "hypothesis_id": "h-smoking-causal",
+      "description": "IARC summarizes a meta-analysis of 216 studies with reported estimates for current and/or former smokers; pooled lung-cancer relative risk for current smokers was 8.96 (95% CI 6.73–12.11).",
+      "method": "META_ANALYSIS_OF_OBSERVATIONAL_STUDIES",
+      "outcome": "SUPPORTS",
+      "source_id": "iarc-smoking-meta-analysis"
+    },
+    {
+      "evidence_id": "e-mechanistic-damage",
+      "hypothesis_id": "h-smoking-causal",
+      "description": "NCI describes genetic damage from chronic carcinogen exposure and DNA-adduct findings in human lung tissue as mechanistic support for lung carcinogenesis.",
+      "method": "MECHANISTIC_EVIDENCE_SUMMARY",
+      "outcome": "SUPPORTS",
+      "source_id": "nci-lung-prevention-pdq"
+    },
+    {
+      "evidence_id": "e-confounding-only-counterevidence",
+      "hypothesis_id": "h-confounding-only",
+      "description": "The NCI evidence assessment reports good internal validity, consistency and external validity for the cigarette-smoking association, inconsistent with a confounding-only explanation.",
+      "method": "EVIDENCE_ASSESSMENT",
+      "outcome": "REFUTES",
+      "source_id": "nci-lung-prevention-pdq"
+    }
+  ],
+  "context": {
+    "population": "Populations represented in the cited cohort and case-control studies; not a single uniform cohort.",
+    "time_period": "IARC meta-analysis includes studies published 1961–2003; NCI PDQ is a later evidence synthesis.",
+    "geography": "Multiple study settings summarized by IARC and NCI; individual estimates remain population-specific.",
+    "causal_mechanism": "Chronic exposure to tobacco-smoke carcinogens can cause genetic damage; NCI summarizes DNA-adduct evidence in human lung tissue.",
+    "confounders": [
+      "Secondhand smoke exposure",
+      "Outdoor air pollution",
+      "Radon",
+      "Occupational carcinogens such as asbestos",
+      "Differences in smoking intensity and duration",
+      "Study design and adjustment choices"
+    ],
+    "generalization_boundary": "This dossier supports a population-level causal conclusion within the cited evidence base; it does not calculate individual risk or establish one universal attributable fraction."
+  }
+}

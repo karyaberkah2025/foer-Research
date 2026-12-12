@@ -310,11 +310,102 @@ jobs:
           print("GDR persistence, signed-review challenge binding, fail-closed unsigned rejection, and review-chain readback passed")
           PY
 
+      - name: Exercise signed Human Review on source-backed research dossiers with ephemeral TEST-ONLY trust anchor
+        shell: bash
+        run: |
+          set -euo pipefail
+          test_key_dir="$(mktemp -d "${RUNNER_TEMP}/mizan-test-authority.XXXXXX")"
+          chmod 700 "$test_key_dir"
+          trap 'rm -rf "$test_key_dir"' EXIT
+          openssl genpkey -algorithm ED25519 -out "$test_key_dir/private.pem"
+          chmod 600 "$test_key_dir/private.pem"
+          openssl pkey -in "$test_key_dir/private.pem" -pubout -out "$test_key_dir/public.pem"
+          export MIZAN_TEST_TRUSTED_PUBLIC_KEY_PEM="$(cat "$test_key_dir/public.pem")"
+          printf '%s\n' "$MIZAN_TEST_TRUSTED_PUBLIC_KEY_PEM" > .mizan-test-anchor-public.pem
+
+          mkdir -p .mizan
+          if cargo check --locked --release --features test-trust-anchor > .mizan/test-anchor-release-guard.log 2>&1; then
+            echo "TEST-ONLY trust-anchor feature unexpectedly compiled in release mode" >&2
+            exit 1
+          fi
+          grep -q "test-trust-anchor is forbidden in optimized/release builds" .mizan/test-anchor-release-guard.log
+          cargo build --locked --features test-trust-anchor
+          BIN="target/debug/mizan-engine"
+          "$BIN" research-create examples/research/tobacco-smoking-lung-cancer-causality.json > .mizan/research-real-causality-created.json
+          "$BIN" research-create examples/research/smoking-attributable-fraction-generalization.json > .mizan/research-real-generalization-created.json
+          "$BIN" research-verify > .mizan/research-real-dossier-chain.json
+
+          CAUSAL_ID="$(python3 -c 'import json; print(json.load(open(".mizan/research-real-causality-created.json"))["dossier"]["dossier_id"])')"
+          GENERALIZATION_ID="$(python3 -c 'import json; print(json.load(open(".mizan/research-real-generalization-created.json"))["dossier"]["dossier_id"])')"
+          ACCEPT_RATIONALE="Accept this source-backed evidence synthesis for ledger use within its stated population and causal scope; it is not an individual risk prediction."
+          REJECT_RATIONALE="Reject the unqualified universal-fraction claim: the cited evidence is heterogeneous and does not establish a transferable global constant."
+
+          "$BIN" research-decision-payload "$CAUSAL_ID" accept "$ACCEPT_RATIONALE" > .mizan/research-real-accept-challenge.json
+          ACCEPT_TIMESTAMP="$(python3 -c 'import json; print(json.load(open(".mizan/research-real-accept-challenge.json"))["created_at_unix_ms"])')"
+          python3 -c 'import json,sys; open(sys.argv[2],"wb").write(bytes.fromhex(json.load(open(sys.argv[1]))["payload_hex"]))' .mizan/research-real-accept-challenge.json "$test_key_dir/accept.payload"
+          openssl pkeyutl -sign -inkey "$test_key_dir/private.pem" -rawin -in "$test_key_dir/accept.payload" -out "$test_key_dir/accept.sig"
+          ACCEPT_SIGNATURE="$(python3 -c 'import pathlib,sys; print(pathlib.Path(sys.argv[1]).read_bytes().hex())' "$test_key_dir/accept.sig")"
+
+          if "$BIN" research-accept "$CAUSAL_ID" "$ACCEPT_TIMESTAMP" 00 "$ACCEPT_RATIONALE"; then
+            echo "invalid signature unexpectedly accepted" >&2
+            exit 1
+          fi
+          if "$BIN" research-accept "$GENERALIZATION_ID" "$ACCEPT_TIMESTAMP" "$ACCEPT_SIGNATURE" "$ACCEPT_RATIONALE"; then
+            echo "signature replay across dossier identities unexpectedly accepted" >&2
+            exit 1
+          fi
+          "$BIN" research-accept "$CAUSAL_ID" "$ACCEPT_TIMESTAMP" "$ACCEPT_SIGNATURE" "$ACCEPT_RATIONALE" > .mizan/research-real-accept-result.json
+
+          "$BIN" research-decision-payload "$GENERALIZATION_ID" reject "$REJECT_RATIONALE" > .mizan/research-real-reject-challenge.json
+          REJECT_TIMESTAMP="$(python3 -c 'import json; print(json.load(open(".mizan/research-real-reject-challenge.json"))["created_at_unix_ms"])')"
+          python3 -c 'import json,sys; open(sys.argv[2],"wb").write(bytes.fromhex(json.load(open(sys.argv[1]))["payload_hex"]))' .mizan/research-real-reject-challenge.json "$test_key_dir/reject.payload"
+          openssl pkeyutl -sign -inkey "$test_key_dir/private.pem" -rawin -in "$test_key_dir/reject.payload" -out "$test_key_dir/reject.sig"
+          REJECT_SIGNATURE="$(python3 -c 'import pathlib,sys; print(pathlib.Path(sys.argv[1]).read_bytes().hex())' "$test_key_dir/reject.sig")"
+          "$BIN" research-reject "$GENERALIZATION_ID" "$REJECT_TIMESTAMP" "$REJECT_SIGNATURE" "$REJECT_RATIONALE" > .mizan/research-real-reject-result.json
+
+          "$BIN" research-review-list 10 > .mizan/research-real-review-history.json
+          "$BIN" research-review-verify > .mizan/research-real-review-chain.json
+          python3 - <<'PY'
+          import json, pathlib
+          root = pathlib.Path(".mizan")
+          causal = json.loads((root / "research-real-causality-created.json").read_text())
+          generalization = json.loads((root / "research-real-generalization-created.json").read_text())
+          dossiers = json.loads((root / "research-real-dossier-chain.json").read_text())
+          history = json.loads((root / "research-real-review-history.json").read_text())
+          reviews = json.loads((root / "research-real-review-chain.json").read_text())
+          accepted = json.loads((root / "research-real-accept-result.json").read_text())["decision"]
+          rejected = json.loads((root / "research-real-reject-result.json").read_text())["decision"]
+          assert causal["dossier"]["sources"][0]["url"].startswith("https://www.cancer.gov/")
+          assert generalization["dossier"]["sources"][1]["url"].startswith("https://www.iarc.who.int/")
+          assert causal["dossier"]["human_review_status"] == "PENDING_HUMAN_REVIEW"
+          assert generalization["dossier"]["human_review_status"] == "PENDING_HUMAN_REVIEW"
+          assert dossiers["status"] == "RESEARCH_DOSSIER_CHAIN_VALID" and dossiers["verified_records"] == 3
+          assert accepted["decision"] == "ACCEPTED" and accepted["actor"] == "test-authority-ci-only"
+          assert rejected["decision"] == "REJECTED" and rejected["actor"] == "test-authority-ci-only"
+          assert history["count"] == 2
+          assert {item["decision"] for item in history["decisions"]} == {"ACCEPTED", "REJECTED"}
+          assert all(item["actor"] == "test-authority-ci-only" for item in history["decisions"])
+          assert reviews["status"] == "RESEARCH_HUMAN_REVIEW_CHAIN_VALID"
+          assert reviews["verified_decisions"] == 2
+          assert reviews["signature_policy"] == "TEST_ONLY_EPHEMERAL_ED25519_TRUST_ANCHOR"
+          print("Source-backed dossier ACCEPT/REJECT, invalid-signature rejection, cross-dossier replay rejection, and two-record Ed25519 review-chain verification passed (TEST-ONLY; not a real human owner decision).")
+          PY
+
       - name: Build optimized Rust release binary
         run: cargo build --release --locked
 
       - name: Run optimized Rust release tests
         run: cargo test --release --locked -- --test-threads=1
+
+      - name: Confirm optimized production binary ignores TEST-ONLY trust-anchor override
+        shell: bash
+        run: |
+          if MIZAN_TEST_TRUSTED_PUBLIC_KEY_PEM="$(cat .mizan-test-anchor-public.pem)" target/release/mizan-engine research-review-verify > .mizan/production-trust-anchor-guard.json 2> .mizan/production-trust-anchor-guard.err; then
+            echo "optimized production binary unexpectedly accepted TEST-ONLY trust-anchor override" >&2
+            exit 1
+          fi
+          grep -q "human authorization is disabled" .mizan/production-trust-anchor-guard.err
+          echo "optimized production binary ignored TEST-ONLY environment override and remained fail-closed"
 
       - name: Verify MIZAN-owned .olean tamper recovery
         shell: bash

@@ -252,7 +252,8 @@ fn run_cli() -> i32 {
                 rationale: args[4..].join(" "), created_at_unix_ms: timestamp,
                 signature_hex: args[3].clone(),
             };
-            match ledger.record_research_decision_signed(&human_decision, authority::TRUSTED_PUBLIC_KEY_PEM) {
+            let trusted_key = authority::trusted_public_key_pem();
+            match ledger.record_research_decision_signed(&human_decision, &trusted_key) {
                 Ok(record_sha256) => {
                     println!("{}", serde_json::to_string_pretty(&serde_json::json!({
                         "decision": human_decision, "record_sha256": record_sha256,
@@ -277,11 +278,14 @@ fn run_cli() -> i32 {
         }
         "research-review-verify" => {
             if args.len() != 1 { eprintln!("research-review-verify accepts no arguments"); return 2; }
-            match ledger.verify_research_decision_chain(authority::TRUSTED_PUBLIC_KEY_PEM) {
+            let trusted_key = authority::trusted_public_key_pem();
+            match ledger.verify_research_decision_chain(&trusted_key) {
                 Ok(count) => { println!("{}", serde_json::json!({
                     "status": "RESEARCH_HUMAN_REVIEW_CHAIN_VALID",
                     "verified_decisions": count,
-                    "signature_policy": if count == 0 && authority::TRUSTED_PUBLIC_KEY_PEM.is_empty() { "NO_DECISIONS_YET_TRUST_ANCHOR_NOT_CONFIGURED" } else { "ED25519_SIGNATURES_VERIFIED" }
+                    "signature_policy": if count == 0 && trusted_key.trim().is_empty() { "NO_DECISIONS_YET_TRUST_ANCHOR_NOT_CONFIGURED" }
+                        else if cfg!(feature = "test-trust-anchor") { "TEST_ONLY_EPHEMERAL_ED25519_TRUST_ANCHOR" }
+                        else { "ED25519_SIGNATURES_VERIFIED" }
                 })); 0 }
                 Err(e) => { eprintln!("human review integrity verification failed: {e}"); 1 }
             }
