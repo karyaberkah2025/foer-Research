@@ -1,4 +1,4 @@
-use crate::{authority, discovery::SequenceConjecture, formalization::SequenceProofReport, model::{HumanDecision, VerificationReport}};
+use crate::{authority, discovery::SequenceConjecture, formalization::SequenceProofReport, model::{HumanDecision, VerificationReport}, research::ResearchDossier};
 use rusqlite::{params, types::ValueRef, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -168,7 +168,16 @@ impl Ledger {
              CREATE TRIGGER IF NOT EXISTS immutable_knowledge_chunks_update
              BEFORE UPDATE ON knowledge_chunks BEGIN SELECT RAISE(ABORT, 'knowledge chunks are append-only'); END;
              CREATE TRIGGER IF NOT EXISTS immutable_knowledge_chunks_delete
-             BEFORE DELETE ON knowledge_chunks BEGIN SELECT RAISE(ABORT, 'knowledge chunks are append-only'); END;"
+             BEFORE DELETE ON knowledge_chunks BEGIN SELECT RAISE(ABORT, 'knowledge chunks are append-only'); END;
+             CREATE TABLE IF NOT EXISTS research_dossiers (
+                dossier_id TEXT PRIMARY KEY, created_at_unix_ms INTEGER NOT NULL,
+                previous_sha256 TEXT NOT NULL, record_sha256 TEXT NOT NULL UNIQUE,
+                dossier_json TEXT NOT NULL
+             );
+             CREATE TRIGGER IF NOT EXISTS immutable_research_dossiers_update
+             BEFORE UPDATE ON research_dossiers BEGIN SELECT RAISE(ABORT, 'research dossiers are append-only'); END;
+             CREATE TRIGGER IF NOT EXISTS immutable_research_dossiers_delete
+             BEFORE DELETE ON research_dossiers BEGIN SELECT RAISE(ABORT, 'research dossiers are append-only'); END;"
         ).map_err(|e| format!("cannot initialize MIZAN ledger: {e}"))?;
         ensure_column(&connection, "human_decisions", "source_sha256", "TEXT NOT NULL DEFAULT ''")?;
         ensure_column(&connection, "human_decisions", "statement_sha256", "TEXT NOT NULL DEFAULT ''")?;
@@ -388,6 +397,76 @@ impl Ledger {
         Ok((sources, chunks))
     }
 
+    /// Persist a dossier in an append-only SHA-256 chain. The chain is a separate
+    /// integrity domain; legacy v3 checkpoints intentionally do not authenticate it.
+    pub fn record_research_dossier(&mut self, dossier: &ResearchDossier) -> Result<String, String> {
+        let previous: Option<String> = self.connection.query_row(
+            "SELECT record_sha256 FROM research_dossiers ORDER BY rowid DESC LIMIT 1", [],
+            |row| row.get(0)
+        ).optional().map_err(|e| format!("cannot read prior research dossier chain head: {e}"))?;
+        let previous_sha256 = previous.unwrap_or_else(|| "0".repeat(64));
+        let dossier_json = String::from_utf8(dossier.canonical_bytes()?)
+            .map_err(|e| format!("research dossier JSON is not UTF-8: {e}"))?;
+        let mut hasher = Sha256::new();
+        hasher.update(b"MIZAN-RESEARCH-DOSSIER-CHAIN-v1\\0");
+        hasher.update(previous_sha256.as_bytes());
+        hasher.update([0]);
+        hasher.update(dossier_json.as_bytes());
+        let record_sha256 = format!("{:x}", hasher.finalize());
+        self.connection.execute(
+            "INSERT INTO research_dossiers (dossier_id, created_at_unix_ms, previous_sha256, record_sha256, dossier_json)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![dossier.dossier_id, dossier.created_at_unix_ms as i64, previous_sha256, record_sha256, dossier_json]
+        ).map_err(|e| format!("cannot append research dossier: {e}"))?;
+        Ok(record_sha256)
+    }
+
+    pub fn research_dossiers(&self, limit: usize) -> Result<Vec<ResearchDossier>, String> {
+        let mut statement = self.connection.prepare(
+            "SELECT dossier_json FROM research_dossiers ORDER BY rowid DESC LIMIT ?1"
+        ).map_err(|e| format!("cannot prepare research dossier history: {e}"))?;
+        let rows = statement.query_map([limit as i64], |row| row.get::<_, String>(0))
+            .map_err(|e| format!("cannot query research dossier history: {e}"))?;
+        rows.map(|row| serde_json::from_str(&row.map_err(|e| e.to_string())?)
+            .map_err(|e| format!("stored research dossier is invalid: {e}"))).collect()
+    }
+
+    pub fn verify_research_dossier_chain(&self) -> Result<u64, String> {
+        let mut statement = self.connection.prepare(
+            "SELECT dossier_id, previous_sha256, record_sha256, dossier_json
+             FROM research_dossiers ORDER BY rowid"
+        ).map_err(|e| format!("cannot prepare research dossier integrity scan: {e}"))?;
+        let mut rows = statement.query([]).map_err(|e| format!("cannot scan research dossier chain: {e}"))?;
+        let mut expected_previous = "0".repeat(64);
+        let mut count = 0_u64;
+        while let Some(row) = rows.next().map_err(|e| format!("cannot read research dossier chain: {e}"))? {
+            let dossier_id: String = row.get(0).map_err(|e| e.to_string())?;
+            let previous_sha256: String = row.get(1).map_err(|e| e.to_string())?;
+            let record_sha256: String = row.get(2).map_err(|e| e.to_string())?;
+            let dossier_json: String = row.get(3).map_err(|e| e.to_string())?;
+            if previous_sha256 != expected_previous {
+                return Err(format!("research dossier chain predecessor mismatch at {dossier_id}"));
+            }
+            let dossier: ResearchDossier = serde_json::from_str(&dossier_json)
+                .map_err(|e| format!("research dossier {dossier_id} cannot be decoded: {e}"))?;
+            if dossier.dossier_id != dossier_id || dossier.human_review_status != "PENDING_HUMAN_REVIEW" {
+                return Err(format!("research dossier identity or human-review gate invalid at {dossier_id}"));
+            }
+            let mut hasher = Sha256::new();
+            hasher.update(b"MIZAN-RESEARCH-DOSSIER-CHAIN-v1\\0");
+            hasher.update(previous_sha256.as_bytes());
+            hasher.update([0]);
+            hasher.update(dossier_json.as_bytes());
+            let calculated = format!("{:x}", hasher.finalize());
+            if calculated != record_sha256 {
+                return Err(format!("research dossier content digest mismatch at {dossier_id}"));
+            }
+            expected_previous = record_sha256;
+            count += 1;
+        }
+        Ok(count)
+    }
+
     pub fn record_report(&mut self, report: &VerificationReport) -> Result<(), String> {
         let json = serde_json::to_string(report).map_err(|e| format!("cannot serialize verification report: {e}"))?;
         self.connection.execute(
@@ -544,7 +623,7 @@ fn sha256_hex(value: &[u8]) -> String {
 
 fn checkpoint_queries() -> [(&'static str, &'static str); 7] {
     [
-        ("schema_objects", "SELECT type, name, tbl_name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND type IN ('table', 'index', 'trigger') ORDER BY type, name"),
+        ("schema_objects", "SELECT type, name, tbl_name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND name NOT LIKE 'research_dossiers%' AND name NOT LIKE 'immutable_research_dossiers_%' AND type IN ('table', 'index', 'trigger') ORDER BY type, name"),
         ("verification_runs", "SELECT run_id, created_at_unix_ms, project, module_name, theorem_name, status, source_sha256, report_json FROM verification_runs ORDER BY rowid"),
         ("sequence_conjectures", "SELECT conjecture_id, created_at_unix_ms, status, method, conjecture_json FROM sequence_conjectures ORDER BY rowid"),
         ("sequence_proof_reports", "SELECT proof_id, conjecture_id, created_at_unix_ms, status, report_json FROM sequence_proof_reports ORDER BY rowid"),

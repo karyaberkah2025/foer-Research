@@ -1,6 +1,11 @@
 name: MIZAN — formal reasoning integrity
 
 on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "engine/**"
+      - ".github/workflows/mizan.yml"
   push:
     branches: [main]
     paths:
@@ -27,7 +32,7 @@ jobs:
       run:
         working-directory: engine
     steps:
-      - name: Checkout triggering commit on main
+      - name: Checkout exact triggering commit
         uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}

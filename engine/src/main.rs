@@ -5,10 +5,11 @@ mod formalization;
 mod ledger;
 mod methodology;
 mod model;
+mod research;
 mod verifier;
 
 use crate::{authority::{AUTHORITY_KEY_ID, hex_encode, now_unix_ms, payload_bytes, report_sha256},
-    config::MizanConfig, discovery::discover_sequence, formalization::{prove_sequence_candidate, SequenceProofReport}, ledger::{CorpusChunk, CorpusManifest, Ledger, LedgerCheckpoint}, model::HumanDecision, verifier::{artifact_digest, verify}};
+    config::MizanConfig, discovery::discover_sequence, formalization::{prove_sequence_candidate, SequenceProofReport}, ledger::{CorpusChunk, CorpusManifest, Ledger, LedgerCheckpoint}, model::HumanDecision, research::{ResearchDossier, ResearchDossierInput}, verifier::{artifact_digest, verify}};
 use serde::Serialize;
 use std::{env, path::PathBuf, process};
 
@@ -161,6 +162,65 @@ fn run_cli() -> i32 {
                     0
                 }
                 Err(e) => { eprintln!("corpus search failed: {e}"); 2 }
+            }
+        }
+        "research-create" => {
+            if args.len() != 2 {
+                eprintln!("research-create syntax: research-create <dossier-input.json>");
+                return 2;
+            }
+            let raw = match std::fs::read(&args[1]) {
+                Ok(value) => value,
+                Err(error) => { eprintln!("cannot read research dossier input: {error}"); return 2; }
+            };
+            let input: ResearchDossierInput = match serde_json::from_slice(&raw) {
+                Ok(value) => value,
+                Err(error) => { eprintln!("invalid research dossier input: {error}"); return 2; }
+            };
+            let dossier = match ResearchDossier::build(input) {
+                Ok(value) => value,
+                Err(error) => { eprintln!("research dossier rejected: {error}"); return 1; }
+            };
+            let record_sha256 = match ledger.record_research_dossier(&dossier) {
+                Ok(value) => value,
+                Err(error) => { eprintln!("research dossier persistence failed: {error}"); return 2; }
+            };
+            println!("{}", serde_json::to_string_pretty(&serde_json::json!({
+                "dossier": dossier,
+                "record_sha256": record_sha256,
+                "integrity_domain": "APPEND_ONLY_SHA256_CHAIN_NOT_OWNER_SIGNED",
+                "human_review_required": true
+            })).expect("serialize research dossier result"));
+            0
+        }
+        "research-list" => {
+            let limit = match args.get(1).map(|value| value.parse::<usize>()) {
+                None => 20, Some(Ok(value)) if (1..=100).contains(&value) => value,
+                _ => { eprintln!("research-list limit must be an integer from 1 to 100"); return 2; }
+            };
+            match ledger.research_dossiers(limit) {
+                Ok(dossiers) => {
+                    println!("{}", serde_json::to_string_pretty(&serde_json::json!({
+                        "count": dossiers.len(), "dossiers": dossiers,
+                        "human_review_required": true
+                    })).expect("serialize research dossier history"));
+                    0
+                }
+                Err(error) => { eprintln!("research dossier history failed: {error}"); 2 }
+            }
+        }
+        "research-verify" => {
+            if args.len() != 1 { eprintln!("research-verify accepts no arguments"); return 2; }
+            match ledger.verify_research_dossier_chain() {
+                Ok(count) => {
+                    println!("{}", serde_json::json!({
+                        "status": "RESEARCH_DOSSIER_CHAIN_VALID",
+                        "verified_records": count,
+                        "integrity_domain": "APPEND_ONLY_SHA256_CHAIN_NOT_OWNER_SIGNED"
+                    }));
+                    0
+                }
+                Err(error) => { eprintln!("research dossier integrity failure: {error}"); 1 }
             }
         }
         "corpus-stats" => {
@@ -324,7 +384,10 @@ fn print_usage() {
         mizan discover-sequence CSV\n\
         mizan discover-prove-sequence CSV\n\
         mizan candidates [1..100]\n\
-        mizan proofs [1..100]\n\
+        mizan proofs [1..100]\n\\
+        mizan research-create DOSSIER_INPUT_JSON\n\\
+        mizan research-list [1..100]\n\\
+        mizan research-verify\n\
         mizan checkpoint-payload\n\\
         mizan checkpoint-sign CHECKPOINT_JSON_FILE ENCRYPTED_PRIVATE_KEY_FILE\n\\
         mizan checkpoint-verify CHECKPOINT_JSON_FILE SIGNATURE_HEX\n\\
