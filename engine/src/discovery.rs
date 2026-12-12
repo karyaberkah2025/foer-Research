@@ -24,6 +24,13 @@ pub struct FamilyHypothesis {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FamilyEvaluationFailure {
+    pub family: String,
+    pub stage: String,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AdversarialSequenceCheck {
     pub prefix_observation_count: usize,
     pub model_degree: Option<usize>,
@@ -59,6 +66,8 @@ pub struct SequenceConjecture {
     #[serde(default)]
     pub family_hypotheses: Vec<FamilyHypothesis>,
     #[serde(default)]
+    pub family_evaluation_failures: Vec<FamilyEvaluationFailure>,
+    #[serde(default)]
     pub family_selection_status: String,
     #[serde(default)]
     pub selected_family: String,
@@ -92,9 +101,18 @@ pub fn discover_sequence(values: &[i128]) -> Result<SequenceConjecture, String> 
 
     // Compare distinct model families on the exact same train/holdout partition.
     // Newton remains the only family currently connected to the Lean formalizer.
-    let family_hypotheses = compare_model_families(
+    let (family_hypotheses, family_evaluation_failures) = compare_model_families(
         training, holdout_observation, values.len(), &coefficients,
-    )?;
+    );
+    if family_hypotheses.is_empty() {
+        return Err(format!(
+            "all model-family evaluations failed: {}",
+            family_evaluation_failures.iter()
+                .map(|failure| format!("{} {}: {}", failure.family, failure.stage, failure.reason))
+                .collect::<Vec<_>>()
+                .join("; ")
+        ));
+    }
     let surviving_candidates = family_hypotheses.iter()
         .filter(|candidate| candidate.holdout_match)
         .collect::<Vec<_>>();
@@ -116,17 +134,22 @@ pub fn discover_sequence(values: &[i128]) -> Result<SequenceConjecture, String> 
 
     // TAHAQQIQ: preserve each family's holdout result. The Newton interpolant may be
     // refuted while a separately-derived geometric candidate survives.
-    let holdout_prediction = evaluate_newton(&coefficients, holdout_index)?;
     // Ambiguous results retain every prediction and do not promote one family.
-    // The scalar compatibility fields use Newton as a reference only in that case.
+    // Prefer Newton for legacy scalar fields, but retain another evaluated family
+    // if Newton itself failed locally.
     let selected_family_candidate = if selected_family == "AMBIGUOUS_MULTIPLE_FAMILIES"
         || selected_family == "NO_FAMILY_SURVIVED_HOLDOUT" {
-        family_hypotheses.iter().find(|candidate| candidate.family == "NEWTON_INTEGER_POLYNOMIAL").unwrap()
+        family_hypotheses.iter()
+            .find(|candidate| candidate.family == "NEWTON_INTEGER_POLYNOMIAL")
+            .or_else(|| family_hypotheses.first())
+            .ok_or_else(|| "no model-family candidate remained after evaluation".to_string())?
     } else {
-        family_hypotheses.iter().find(|candidate| candidate.family == selected_family).unwrap()
+        family_hypotheses.iter()
+            .find(|candidate| candidate.family == selected_family)
+            .ok_or_else(|| format!("selected family {selected_family} has no evaluated candidate"))?
     };
     let adversarial_checks = if selected_family == "NEWTON_INTEGER_POLYNOMIAL" {
-        methodology::tahaqqiq::require_holdout_match(holdout_prediction, holdout_observation)?;
+        methodology::tahaqqiq::require_holdout_match(selected_family_candidate.holdout_prediction, holdout_observation)?;
         rolling_origin_checks(training, degree)?
     } else {
         Vec::new()
@@ -146,11 +169,7 @@ pub fn discover_sequence(values: &[i128]) -> Result<SequenceConjecture, String> 
     };
 
     let next_index = values.len();
-    let next_prediction = if selected_family == "NEWTON_INTEGER_POLYNOMIAL" || selected_family == "AMBIGUOUS_MULTIPLE_FAMILIES" || selected_family == "NO_FAMILY_SURVIVED_HOLDOUT" {
-        evaluate_newton(&coefficients, next_index)?
-    } else {
-        selected_family_candidate.next_prediction
-    };
+    let next_prediction = selected_family_candidate.next_prediction;
     let formula_terms = coefficients
         .iter()
         .enumerate()
@@ -161,7 +180,7 @@ pub fn discover_sequence(values: &[i128]) -> Result<SequenceConjecture, String> 
     } else if selected_family == "AMBIGUOUS_MULTIPLE_FAMILIES" {
         format!("AMBIGUOUS: {} families survived the same holdout", surviving_candidates.len())
     } else if selected_family == "NO_FAMILY_SURVIVED_HOLDOUT" {
-        "NO FAMILY SURVIVED HOLDOUT; Newton interpolation retained as a refuted reference".to_string()
+        format!("NO FAMILY SURVIVED HOLDOUT; {} retained as a refuted reference", selected_family_candidate.family)
     } else {
         format!("a(n) = {}", formula_terms.join(" + "))
     };
@@ -213,6 +232,7 @@ pub fn discover_sequence(values: &[i128]) -> Result<SequenceConjecture, String> 
         methodology_trace,
         hypotheses,
         family_hypotheses,
+        family_evaluation_failures,
         family_selection_status,
         selected_family,
         selected_hypothesis_index,
@@ -302,45 +322,88 @@ fn compare_model_families(
     holdout: i128,
     total_observations: usize,
     newton_coefficients: &[i128],
-) -> Result<Vec<FamilyHypothesis>, String> {
+) -> (Vec<FamilyHypothesis>, Vec<FamilyEvaluationFailure>) {
     let mut candidates = Vec::new();
-    let newton_holdout = evaluate_newton(newton_coefficients, training.len())?;
-    let newton_next = evaluate_newton(newton_coefficients, total_observations)?;
-    candidates.push(FamilyHypothesis {
-        family: "NEWTON_INTEGER_POLYNOMIAL".into(),
-        parameters: newton_coefficients.iter().map(ToString::to_string).collect(),
-        training_exact_match: true,
-        holdout_prediction: newton_holdout,
-        holdout_match: newton_holdout == holdout,
-        next_prediction: newton_next,
-        status: if newton_holdout == holdout { "HOLDOUT_SURVIVED" } else { "HOLDOUT_REFUTED" }.into(),
-    });
+    let mut failures = Vec::new();
 
+    // Newton is evaluated and recorded independently. An overflow here must not
+    // prevent the geometric evaluator below from running.
+    match evaluate_newton(newton_coefficients, training.len()) {
+        Ok(newton_holdout) => match evaluate_newton(newton_coefficients, total_observations) {
+            Ok(newton_next) => candidates.push(FamilyHypothesis {
+                family: "NEWTON_INTEGER_POLYNOMIAL".into(),
+                parameters: newton_coefficients.iter().map(ToString::to_string).collect(),
+                training_exact_match: true,
+                holdout_prediction: newton_holdout,
+                holdout_match: newton_holdout == holdout,
+                next_prediction: newton_next,
+                status: if newton_holdout == holdout { "HOLDOUT_SURVIVED" } else { "HOLDOUT_REFUTED" }.into(),
+            }),
+            Err(reason) => failures.push(FamilyEvaluationFailure {
+                family: "NEWTON_INTEGER_POLYNOMIAL".into(),
+                stage: "NEXT_PREDICTION".into(),
+                reason,
+            }),
+        },
+        Err(reason) => failures.push(FamilyEvaluationFailure {
+            family: "NEWTON_INTEGER_POLYNOMIAL".into(),
+            stage: "HOLDOUT_PREDICTION".into(),
+            reason,
+        }),
+    }
+
+    // Geometric arithmetic is likewise local: a failed multiplication is retained
+    // as a family failure rather than propagated across the shared comparison.
     if training.len() >= 2 && training[0] != 0 && training[1] % training[0] == 0 {
         let ratio = training[1] / training[0];
         let mut expected = training[0];
         let mut exact = true;
-        for observed in training {
-            if expected != *observed { exact = false; break; }
-            expected = expected.checked_mul(ratio)
-                .ok_or_else(|| "geometric hypothesis training evaluation overflowed i128".to_string())?;
+        let mut geometric_failure: Option<FamilyEvaluationFailure> = None;
+        for (index, observed) in training.iter().enumerate() {
+            if expected != *observed {
+                exact = false;
+                break;
+            }
+            match expected.checked_mul(ratio) {
+                Some(next) => expected = next,
+                None => {
+                    geometric_failure = Some(FamilyEvaluationFailure {
+                        family: "GEOMETRIC_INTEGER_RATIO".into(),
+                        stage: if index + 1 == training.len() {
+                            "HOLDOUT_PREDICTION".into()
+                        } else {
+                            "TRAINING_EVALUATION".into()
+                        },
+                        reason: "geometric hypothesis multiplication overflowed i128".into(),
+                    });
+                    break;
+                }
+            }
         }
-        if exact {
+        if let Some(failure) = geometric_failure {
+            failures.push(failure);
+        } else if exact {
             let holdout_prediction = expected;
-            let next_prediction = holdout_prediction.checked_mul(ratio)
-                .ok_or_else(|| "geometric hypothesis next-term evaluation overflowed i128".to_string())?;
-            candidates.push(FamilyHypothesis {
-                family: "GEOMETRIC_INTEGER_RATIO".into(),
-                parameters: vec![training[0].to_string(), ratio.to_string()],
-                training_exact_match: true,
-                holdout_prediction,
-                holdout_match: holdout_prediction == holdout,
-                next_prediction,
-                status: if holdout_prediction == holdout { "HOLDOUT_SURVIVED" } else { "HOLDOUT_REFUTED" }.into(),
-            });
+            match holdout_prediction.checked_mul(ratio) {
+                Some(next_prediction) => candidates.push(FamilyHypothesis {
+                    family: "GEOMETRIC_INTEGER_RATIO".into(),
+                    parameters: vec![training[0].to_string(), ratio.to_string()],
+                    training_exact_match: true,
+                    holdout_prediction,
+                    holdout_match: holdout_prediction == holdout,
+                    next_prediction,
+                    status: if holdout_prediction == holdout { "HOLDOUT_SURVIVED" } else { "HOLDOUT_REFUTED" }.into(),
+                }),
+                None => failures.push(FamilyEvaluationFailure {
+                    family: "GEOMETRIC_INTEGER_RATIO".into(),
+                    stage: "NEXT_PREDICTION".into(),
+                    reason: "geometric hypothesis next-term evaluation overflowed i128".into(),
+                }),
+            }
         }
     }
-    Ok(candidates)
+
+    (candidates, failures)
 }
 
 /// Compare bounded Newton-basis candidates using exact integer arithmetic.
@@ -571,6 +634,7 @@ mod tests {
         let object = legacy.as_object_mut().unwrap();
         object.remove("hypotheses");
         object.remove("family_hypotheses");
+        object.remove("family_evaluation_failures");
         object.remove("family_selection_status");
         object.remove("selected_family");
         object.remove("selected_hypothesis_index");
@@ -578,6 +642,7 @@ mod tests {
         object.remove("tahaqqiq_status");
         let restored: SequenceConjecture = serde_json::from_value(legacy).unwrap();
         assert!(restored.hypotheses.is_empty());
+        assert!(restored.family_evaluation_failures.is_empty());
         assert_eq!(restored.selected_hypothesis_index, 0);
         assert!(restored.adversarial_checks.is_empty());
         assert!(restored.tahaqqiq_status.is_empty());
@@ -605,7 +670,8 @@ mod tests {
 
     #[test]
     fn geometric_family_is_retained_when_holdout_refutes_it() {
-        let candidates = compare_model_families(&[2, 6, 18, 54], 160, 6, &[2, 4, 8]).unwrap();
+        let (candidates, failures) = compare_model_families(&[2, 6, 18, 54], 160, 6, &[2, 4, 8]);
+        assert!(failures.is_empty());
         let geometric = candidates.iter().find(|candidate| candidate.family == "GEOMETRIC_INTEGER_RATIO").unwrap();
         assert!(geometric.training_exact_match);
         assert_eq!(geometric.holdout_prediction, 162);
@@ -620,6 +686,44 @@ mod tests {
         assert_eq!(candidate.family_selection_status, "AMBIGUOUS_MULTIPLE_FAMILIES_SURVIVE");
         assert_eq!(candidate.selected_family, "AMBIGUOUS_MULTIPLE_FAMILIES");
         assert_eq!(candidate.tahaqqiq_status, "AMBIGUOUS_FAMILY_HOLDOUTS");
+    }
+
+    #[test]
+    fn newton_overflow_does_not_cancel_geometric_family_evaluation() {
+        let (candidates, failures) = compare_model_families(
+            &[2, 6, 18, 54],
+            162,
+            5,
+            &[i128::MAX, 1],
+        );
+        assert!(candidates.iter().all(|candidate| candidate.family != "NEWTON_INTEGER_POLYNOMIAL"));
+        let geometric = candidates.iter()
+            .find(|candidate| candidate.family == "GEOMETRIC_INTEGER_RATIO")
+            .expect("geometric family must still be evaluated");
+        assert!(geometric.holdout_match);
+        assert_eq!(geometric.holdout_prediction, 162);
+        assert_eq!(geometric.next_prediction, 486);
+        assert!(failures.iter().any(|failure|
+            failure.family == "NEWTON_INTEGER_POLYNOMIAL"
+                && failure.stage == "HOLDOUT_PREDICTION"));
+    }
+
+    #[test]
+    fn geometric_overflow_does_not_cancel_newton_family_evaluation() {
+        let (candidates, failures) = compare_model_families(
+            &[1, i128::MAX],
+            0,
+            3,
+            &[1],
+        );
+        let newton = candidates.iter()
+            .find(|candidate| candidate.family == "NEWTON_INTEGER_POLYNOMIAL")
+            .expect("Newton family must still be evaluated");
+        assert_eq!(newton.holdout_prediction, 1);
+        assert_eq!(newton.next_prediction, 1);
+        assert!(failures.iter().any(|failure|
+            failure.family == "GEOMETRIC_INTEGER_RATIO"
+                && failure.stage == "HOLDOUT_PREDICTION"));
     }
 
     #[test]
