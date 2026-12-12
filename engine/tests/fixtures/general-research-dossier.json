@@ -1,0 +1,48 @@
+{
+  "question": "Does intervention X change measured outcome Y in population P?",
+  "domain": ["biology", "experimental science"],
+  "variables": [
+    {"name": "X", "definition": "Intervention exposure", "unit": null},
+    {"name": "Y", "definition": "Measured outcome", "unit": "mg/L"}
+  ],
+  "assumptions": ["Measurement protocol is stable across observations."],
+  "sources": [
+    {
+      "source_id": "fixture-source-1",
+      "citation": "Synthetic fixture source for MIZAN integration testing",
+      "url": "https://example.org/mizan-fixture",
+      "license": "CC0-1.0",
+      "epistemic_status": "SYNTHETIC_TEST_FIXTURE_NOT_RESEARCH_EVIDENCE"
+    }
+  ],
+  "hypotheses": [
+    {"hypothesis_id": "h1", "statement": "Intervention X increases Y", "premises": ["Exposure is measured consistently."]},
+    {"hypothesis_id": "h2", "statement": "Intervention X has no effect on Y", "premises": []}
+  ],
+  "evidence": [
+    {
+      "evidence_id": "e1",
+      "hypothesis_id": "h1",
+      "description": "Synthetic controlled-test result supports the hypothesis.",
+      "method": "EXPERIMENT",
+      "outcome": "SUPPORTS",
+      "source_id": "fixture-source-1"
+    },
+    {
+      "evidence_id": "e2",
+      "hypothesis_id": "h2",
+      "description": "Synthetic counterexample contradicts the no-effect hypothesis.",
+      "method": "COUNTEREXAMPLE",
+      "outcome": "REFUTES",
+      "source_id": null
+    }
+  ],
+  "context": {
+    "population": "Population P",
+    "time_period": "Synthetic study period",
+    "geography": "Synthetic region",
+    "causal_mechanism": "Proposed mechanism M; not independently validated",
+    "confounders": ["Confounder C requires measurement"],
+    "generalization_boundary": "No generalization beyond the synthetic fixture population."
+  }
+}
