@@ -36,6 +36,7 @@ pub struct SequenceConjecture {
     pub methodology_trace: Vec<MethodologyStep>,
     #[serde(default)]
     pub hypotheses: Vec<SequenceHypothesis>,
+    #[serde(default)]
     pub selected_hypothesis_index: usize,
 }
 
@@ -294,6 +295,20 @@ mod tests {
     fn rejects_insufficient_or_overflowing_input() {
         assert!(discover_sequence(&[1, 2, 3]).is_err());
         assert!(discover_sequence(&[i128::MIN, i128::MAX, i128::MIN, 0]).is_err());
+    }
+
+
+    #[test]
+    fn deserializes_legacy_conjecture_records_without_hypothesis_comparison() {
+        let conjecture = discover_sequence(&[0, 1, 3, 6, 10, 15]).unwrap();
+        let mut legacy = serde_json::to_value(conjecture).unwrap();
+        let object = legacy.as_object_mut().unwrap();
+        object.remove("hypotheses");
+        object.remove("selected_hypothesis_index");
+        let restored: SequenceConjecture = serde_json::from_value(legacy).unwrap();
+        assert!(restored.hypotheses.is_empty());
+        assert_eq!(restored.selected_hypothesis_index, 0);
+        assert_eq!(restored.polynomial_degree, 2);
     }
 
     #[test]
