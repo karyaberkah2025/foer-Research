@@ -192,6 +192,8 @@ pub fn discover_sequence(values: &[i128]) -> Result<SequenceConjecture, String> 
         rolling_origin_checks(training, degree)?
     } else if selected_family == "GEOMETRIC_INTEGER_RATIO" {
         rolling_origin_geometric_checks(training)
+    } else if selected_family == "LINEAR_RECURRENCE_ORDER_2" {
+        rolling_origin_linear_recurrence_checks(training)
     } else {
         Vec::new()
     };
@@ -205,7 +207,7 @@ pub fn discover_sequence(values: &[i128]) -> Result<SequenceConjecture, String> 
         } else {
             "INSUFFICIENT_ROLLING_HISTORY".to_string()
         }
-    } else if selected_family == "GEOMETRIC_INTEGER_RATIO" {
+    } else if selected_family == "GEOMETRIC_INTEGER_RATIO" || selected_family == "LINEAR_RECURRENCE_ORDER_2" {
         if adversarial_checks.iter().any(|check| check.status != "INCONCLUSIVE") {
             "MULTI_ORIGIN_TESTED".to_string()
         } else {
@@ -224,6 +226,8 @@ pub fn discover_sequence(values: &[i128]) -> Result<SequenceConjecture, String> 
         .collect::<Vec<_>>();
     let formula = if selected_family == "GEOMETRIC_INTEGER_RATIO" {
         format!("a(n) = {} * ({})^n", selected_family_candidate.parameters[0], selected_family_candidate.parameters[1])
+    } else if selected_family == "LINEAR_RECURRENCE_ORDER_2" {
+        format!("a(n) = {}*a(n-1) + {}*a(n-2)", selected_family_candidate.parameters[1].trim_start_matches("p="), selected_family_candidate.parameters[2].trim_start_matches("q="))
     } else if selected_family == "AMBIGUOUS_MULTIPLE_FAMILIES" {
         format!("AMBIGUOUS: {} families survived the same holdout", surviving_candidates.len())
     } else if selected_family == "NO_FAMILY_SURVIVED_HOLDOUT" {
@@ -245,7 +249,7 @@ pub fn discover_sequence(values: &[i128]) -> Result<SequenceConjecture, String> 
         "Newton model unavailable because exact i128 derivation overflowed".to_string()
     };
     let limitation = format!(
-        "{} Family comparison covers signed-integer Newton polynomials and identifiable integer-ratio geometric sequences; {}; family selection is deterministic and is not a probability or proof of uniqueness.",
+        "{} Family comparison covers signed-integer Newton polynomials, identifiable integer-ratio geometric sequences, and identifiable order-two integer linear recurrences; {}; family selection is deterministic and is not a probability or proof of uniqueness.",
         methodology::umran::scope_limit(values.len(), degree),
         newton_scope
     );
@@ -413,6 +417,76 @@ fn derive_newton_interpolant(training: &[i128]) -> Result<methodology::NewtonInf
     })
 }
 
+/// Infer an exact order-two integer linear recurrence from the training prefix.
+/// Returns None when the coefficients are not uniquely identifiable or are non-integral.
+fn derive_linear_recurrence_order2(training: &[i128]) -> Result<Option<(i128, i128)>, String> {
+    if training.len() < 4 { return Ok(None); }
+    for left in 2..training.len() {
+        for right in (left + 1)..training.len() {
+            let a1 = training[left - 1];
+            let b1 = training[left - 2];
+            let y1 = training[left];
+            let a2 = training[right - 1];
+            let b2 = training[right - 2];
+            let y2 = training[right];
+            let determinant = a1.checked_mul(b2)
+                .and_then(|v| a2.checked_mul(b1).and_then(|w| v.checked_sub(w)))
+                .ok_or_else(|| "linear recurrence determinant overflowed i128".to_string())?;
+            if determinant == 0 { continue; }
+            let p_num = y1.checked_mul(b2)
+                .and_then(|v| y2.checked_mul(b1).and_then(|w| v.checked_sub(w)))
+                .ok_or_else(|| "linear recurrence coefficient numerator overflowed i128".to_string())?;
+            let q_num = a1.checked_mul(y2)
+                .and_then(|v| a2.checked_mul(y1).and_then(|w| v.checked_sub(w)))
+                .ok_or_else(|| "linear recurrence coefficient numerator overflowed i128".to_string())?;
+            if p_num % determinant != 0 || q_num % determinant != 0 { continue; }
+            let p = p_num / determinant;
+            let q = q_num / determinant;
+            let mut exact = true;
+            for index in 2..training.len() {
+                let predicted = p.checked_mul(training[index - 1])
+                    .and_then(|v| q.checked_mul(training[index - 2]).and_then(|w| v.checked_add(w)))
+                    .ok_or_else(|| "linear recurrence training evaluation overflowed i128".to_string())?;
+                if predicted != training[index] { exact = false; break; }
+            }
+            if exact { return Ok(Some((p, q))); }
+        }
+    }
+    Ok(None)
+}
+
+fn rolling_origin_linear_recurrence_checks(training: &[i128]) -> Vec<AdversarialSequenceCheck> {
+    let mut checks = Vec::new();
+    for prefix_len in 4..training.len() {
+        let observed = training[prefix_len];
+        match derive_linear_recurrence_order2(&training[..prefix_len]) {
+            Ok(Some((p, q))) => {
+                let predicted = p.checked_mul(training[prefix_len - 1])
+                    .and_then(|v| q.checked_mul(training[prefix_len - 2]).and_then(|w| v.checked_add(w)));
+                checks.push(AdversarialSequenceCheck {
+                    prefix_observation_count: prefix_len,
+                    model_degree: None,
+                    predicted,
+                    observed,
+                    status: match predicted {
+                        Some(value) if value == observed => "SURVIVED".into(),
+                        Some(_) => "REFUTED".into(),
+                        None => "INCONCLUSIVE".into(),
+                    },
+                });
+            }
+            _ => checks.push(AdversarialSequenceCheck {
+                prefix_observation_count: prefix_len,
+                model_degree: None,
+                predicted: None,
+                observed,
+                status: "INCONCLUSIVE".into(),
+            }),
+        }
+    }
+    checks
+}
+
 /// Compare independent sequence-model families using one shared train/holdout split.
 /// A geometric candidate is retained only when its integer ratio is identifiable and all
 /// training observations fit exactly. A failed holdout is recorded, not silently discarded.
@@ -508,6 +582,48 @@ fn compare_model_families(
                 }),
             }
         }
+    }
+
+    // Order-two integer linear recurrence is inferred independently and validated
+    // against the same holdout used by every other model family.
+    match derive_linear_recurrence_order2(training) {
+        Ok(Some((p, q))) => {
+            let holdout_prediction = p.checked_mul(*training.last().expect("training is non-empty"))
+                .and_then(|v| q.checked_mul(training[training.len() - 2]).and_then(|w| v.checked_add(w)));
+            match holdout_prediction {
+                Some(prediction) => {
+                    let next_prediction = p.checked_mul(holdout)
+                        .and_then(|v| q.checked_mul(*training.last().expect("training is non-empty")).and_then(|w| v.checked_add(w)));
+                    match next_prediction {
+                        Some(next) => candidates.push(FamilyHypothesis {
+                            family: "LINEAR_RECURRENCE_ORDER_2".into(),
+                            parameters: vec![format!("order=2"), format!("p={p}"), format!("q={q}")],
+                            training_exact_match: true,
+                            holdout_prediction: prediction,
+                            holdout_match: prediction == holdout,
+                            next_prediction: next,
+                            status: if prediction == holdout { "HOLDOUT_SURVIVED" } else { "HOLDOUT_REFUTED" }.into(),
+                        }),
+                        None => failures.push(FamilyEvaluationFailure {
+                            family: "LINEAR_RECURRENCE_ORDER_2".into(),
+                            stage: "NEXT_PREDICTION".into(),
+                            reason: "linear recurrence next-term evaluation overflowed i128".into(),
+                        }),
+                    }
+                }
+                None => failures.push(FamilyEvaluationFailure {
+                    family: "LINEAR_RECURRENCE_ORDER_2".into(),
+                    stage: "HOLDOUT_PREDICTION".into(),
+                    reason: "linear recurrence holdout evaluation overflowed i128".into(),
+                }),
+            }
+        }
+        Ok(None) => {}
+        Err(reason) => failures.push(FamilyEvaluationFailure {
+            family: "LINEAR_RECURRENCE_ORDER_2".into(),
+            stage: "MODEL_DERIVATION".into(),
+            reason,
+        }),
     }
 
     (candidates, failures)
@@ -705,6 +821,22 @@ mod tests {
         assert!(!candidate.holdout_match);
         assert_eq!(candidate.holdout_prediction, 16);
         assert!(candidate.family_hypotheses.iter().all(|h| !h.holdout_match));
+    }
+
+
+    #[test]
+    fn discovers_fibonacci_with_order_two_linear_recurrence() {
+        let candidate = discover_sequence(&[0, 1, 1, 2, 3, 5, 8]).unwrap();
+        let recurrence = candidate.family_hypotheses.iter()
+            .find(|family| family.family == "LINEAR_RECURRENCE_ORDER_2")
+            .expect("linear recurrence family should be evaluated");
+        assert_eq!(recurrence.parameters, vec!["order=2", "p=1", "q=1"]);
+        assert_eq!(recurrence.holdout_prediction, 5);
+        assert!(recurrence.holdout_match);
+        assert_eq!(recurrence.next_prediction, 8);
+        assert_eq!(candidate.selected_family, "LINEAR_RECURRENCE_ORDER_2");
+        assert_eq!(candidate.formula, "a(n) = 1*a(n-1) + 1*a(n-2)");
+        assert!(candidate.adversarial_checks.iter().any(|check| check.status == "SURVIVED"));
     }
 
     #[test]
