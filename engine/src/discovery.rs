@@ -190,6 +190,8 @@ pub fn discover_sequence(values: &[i128]) -> Result<SequenceConjecture, String> 
     let adversarial_checks = if selected_family == "NEWTON_INTEGER_POLYNOMIAL" {
         methodology::tahaqqiq::require_holdout_match(selected_family_candidate.holdout_prediction, holdout_observation)?;
         rolling_origin_checks(training, degree)?
+    } else if selected_family == "GEOMETRIC_INTEGER_RATIO" {
+        rolling_origin_geometric_checks(training)
     } else {
         Vec::new()
     };
@@ -198,6 +200,12 @@ pub fn discover_sequence(values: &[i128]) -> Result<SequenceConjecture, String> 
     } else if selected_family == "AMBIGUOUS_MULTIPLE_FAMILIES" {
         "AMBIGUOUS_FAMILY_HOLDOUTS".to_string()
     } else if selected_family == "NEWTON_INTEGER_POLYNOMIAL" {
+        if adversarial_checks.iter().any(|check| check.status != "INCONCLUSIVE") {
+            "MULTI_ORIGIN_TESTED".to_string()
+        } else {
+            "INSUFFICIENT_ROLLING_HISTORY".to_string()
+        }
+    } else if selected_family == "GEOMETRIC_INTEGER_RATIO" {
         if adversarial_checks.iter().any(|check| check.status != "INCONCLUSIVE") {
             "MULTI_ORIGIN_TESTED".to_string()
         } else {
@@ -331,6 +339,52 @@ fn rolling_origin_checks(training: &[i128], selected_degree: usize) -> Result<Ve
         }
     }
     Ok(checks)
+}
+
+/// Challenge a geometric ratio inferred from each observed prefix against the
+/// next observation. These checks complement (and do not replace) the final holdout.
+fn rolling_origin_geometric_checks(training: &[i128]) -> Vec<AdversarialSequenceCheck> {
+    let mut checks = Vec::new();
+    if training.len() < 3 || training[0] == 0 || training[1] % training[0] != 0 {
+        return checks;
+    }
+    let ratio = training[1] / training[0];
+    for prefix_len in 2..training.len() {
+        let observed = training[prefix_len];
+        let mut expected = training[0];
+        let mut prefix_exact = true;
+        for value in &training[..prefix_len] {
+            if expected != *value {
+                prefix_exact = false;
+                break;
+            }
+            match expected.checked_mul(ratio) {
+                Some(next) => expected = next,
+                None => {
+                    prefix_exact = false;
+                    break;
+                }
+            }
+        }
+        if !prefix_exact {
+            checks.push(AdversarialSequenceCheck {
+                prefix_observation_count: prefix_len,
+                model_degree: None,
+                predicted: None,
+                observed,
+                status: "INCONCLUSIVE".into(),
+            });
+            continue;
+        }
+        checks.push(AdversarialSequenceCheck {
+            prefix_observation_count: prefix_len,
+            model_degree: None,
+            predicted: Some(expected),
+            observed,
+            status: if expected == observed { "SURVIVED" } else { "REFUTED" }.into(),
+        });
+    }
+    checks
 }
 
 /// Exact Newton-basis interpolation through every training observation. Unlike a
@@ -719,6 +773,21 @@ mod tests {
         let candidate = discover_sequence(&[0, 0, 0, 6, 24, 60]).unwrap();
         assert_eq!(candidate.polynomial_degree, 3);
         assert!(candidate.adversarial_checks.iter().any(|check| check.status == "REFUTED"));
+    }
+
+    #[test]
+    fn geometric_candidates_receive_rolling_origin_adversarial_checks() {
+        let candidate = discover_sequence(&[2, 6, 18, 54, 162]).unwrap();
+        assert_eq!(candidate.selected_family, "GEOMETRIC_INTEGER_RATIO");
+        assert_eq!(candidate.tahaqqiq_status, "MULTI_ORIGIN_TESTED");
+        assert_eq!(candidate.adversarial_checks.len(), 2);
+        assert_eq!(candidate.adversarial_checks[0].prefix_observation_count, 2);
+        assert_eq!(candidate.adversarial_checks[0].predicted, Some(18));
+        assert_eq!(candidate.adversarial_checks[0].observed, 18);
+        assert_eq!(candidate.adversarial_checks[0].status, "SURVIVED");
+        assert_eq!(candidate.adversarial_checks[1].predicted, Some(54));
+        assert_eq!(candidate.adversarial_checks[1].observed, 54);
+        assert_eq!(candidate.adversarial_checks[1].status, "SURVIVED");
     }
 
     #[test]
