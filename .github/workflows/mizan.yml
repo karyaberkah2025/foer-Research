@@ -305,6 +305,47 @@ jobs:
           cargo run --locked -- discover-prove-sequence 2,5,12,23,38
           cargo run --locked -- discover-prove-sequence 3,1,0,0,1,3
 
+      - name: Verify recurrence discovery, Lean proofs, and SQLite persistence end to end
+        shell: bash
+        run: |
+          cargo run --locked -- discover-prove-sequence 1,2,0,4,-4,12,-20,44,-84 > .mizan/recurrence-order-two.json
+          cargo run --locked -- discover-prove-sequence 0,0,1,1,2,4,7,13 > .mizan/recurrence-order-three.json
+          cargo run --locked -- proofs 100 > .mizan/recurrence-proof-history.json
+          python3 - <<'PY'
+          import json, pathlib
+
+          root = pathlib.Path(".mizan")
+          order_two = json.loads((root / "recurrence-order-two.json").read_text(encoding="utf-8"))
+          order_three = json.loads((root / "recurrence-order-three.json").read_text(encoding="utf-8"))
+          persisted = json.loads((root / "recurrence-proof-history.json").read_text(encoding="utf-8"))
+
+          def verify_case(document, family, order, next_value, observation_count):
+              conjecture = document["conjecture"]
+              proof = document["proof"]
+              assert conjecture["selected_family"] == family
+              assert conjecture["family_selection_status"] == "ONE_FAMILY_SURVIVED_HOLDOUT"
+              assert conjecture["status"] == "UNPROVEN_CONJECTURE"
+              assert conjecture["next_prediction"] == next_value
+              assert proof["status"] == "FORMALLY_PROVEN"
+              assert proof["formalization"] == "INTEGER_LINEAR_RECURRENCE_KERNEL_V1"
+              assert proof["checked_observations"] == observation_count
+              assert "∀ n : Nat" in proof["statement"]
+              assert f"(n + {order})" in proof["statement"]
+              assert f"model {conjecture['next_index']} = ({next_value} : Int)" in proof["statement"]
+              assert "4.19.0" in proof["lean_version"]
+              assert len(proof["generated_lean_sha256"]) == 64
+              assert len(proof["artifact_sha256"]) == 64
+              assert set(proof["axiom_dependencies"]).issubset({"propext", "Classical.choice", "Quot.sound"})
+              assert proof["proof_id"] == f"proof-{conjecture['conjecture_id'].removeprefix('seq-')}"
+              matches = [item for item in persisted["proofs"] if item["proof_id"] == proof["proof_id"]]
+              assert len(matches) == 1, f"{family} proof was not persisted exactly once"
+              assert matches[0] == proof, f"{family} persisted proof differs from the CLI proof report"
+
+          verify_case(order_two, "LINEAR_RECURRENCE_ORDER_2", 2, 172, 9)
+          verify_case(order_three, "LINEAR_RECURRENCE_ORDER_3", 3, 24, 8)
+          print("order-two and order-three discovery, Lean kernel proofs, axiom audits, and SQLite proof persistence verified")
+          PY
+
       - name: Verify persisted conjecture candidates
         run: cargo run --locked -- candidates 5
 
