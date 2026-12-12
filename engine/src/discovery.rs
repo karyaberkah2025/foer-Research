@@ -193,6 +193,8 @@ pub fn discover_sequence(values: &[i128]) -> Result<SequenceConjecture, String> 
         rolling_origin_geometric_checks(training)
     } else if selected_family == "LINEAR_RECURRENCE_ORDER_2" {
         rolling_origin_linear_recurrence_checks(training)
+    } else if selected_family == "LINEAR_RECURRENCE_ORDER_3" {
+        rolling_origin_linear_recurrence_order3_checks(training)
     } else {
         Vec::new()
     };
@@ -206,7 +208,7 @@ pub fn discover_sequence(values: &[i128]) -> Result<SequenceConjecture, String> 
         } else {
             "INSUFFICIENT_ROLLING_HISTORY".to_string()
         }
-    } else if selected_family == "GEOMETRIC_INTEGER_RATIO" || selected_family == "LINEAR_RECURRENCE_ORDER_2" {
+    } else if selected_family == "GEOMETRIC_INTEGER_RATIO" || selected_family == "LINEAR_RECURRENCE_ORDER_2" || selected_family == "LINEAR_RECURRENCE_ORDER_3" {
         if adversarial_checks.iter().any(|check| check.status != "INCONCLUSIVE") {
             "MULTI_ORIGIN_TESTED".to_string()
         } else {
@@ -227,6 +229,8 @@ pub fn discover_sequence(values: &[i128]) -> Result<SequenceConjecture, String> 
         format!("a(n) = {} * ({})^n", selected_family_candidate.parameters[0], selected_family_candidate.parameters[1])
     } else if selected_family == "LINEAR_RECURRENCE_ORDER_2" {
         format!("a(n) = {}*a(n-1) + {}*a(n-2)", selected_family_candidate.parameters[1].trim_start_matches("p="), selected_family_candidate.parameters[2].trim_start_matches("q="))
+    } else if selected_family == "LINEAR_RECURRENCE_ORDER_3" {
+        format!("a(n) = {}*a(n-1) + {}*a(n-2) + {}*a(n-3)", selected_family_candidate.parameters[1].trim_start_matches("p="), selected_family_candidate.parameters[2].trim_start_matches("q="), selected_family_candidate.parameters[3].trim_start_matches("r="))
     } else if selected_family == "AMBIGUOUS_MULTIPLE_FAMILIES" {
         format!("AMBIGUOUS: {} families survived the same holdout", surviving_candidates.len())
     } else if selected_family == "NO_FAMILY_SURVIVED_HOLDOUT" {
@@ -248,7 +252,7 @@ pub fn discover_sequence(values: &[i128]) -> Result<SequenceConjecture, String> 
         "Newton model unavailable because exact i128 derivation overflowed".to_string()
     };
     let limitation = format!(
-        "{} Family comparison covers signed-integer Newton polynomials, identifiable integer-ratio geometric sequences, and identifiable order-two integer linear recurrences; {}; family selection is deterministic and is not a probability or proof of uniqueness.",
+        "{} Family comparison covers signed-integer Newton polynomials, identifiable integer-ratio geometric sequences, and identifiable order-two and order-three integer linear recurrences; {}; family selection is deterministic and is not a probability or proof of uniqueness.",
         methodology::umran::scope_limit(values.len(), degree),
         newton_scope
     );
@@ -464,6 +468,55 @@ fn derive_linear_recurrence_order2(training: &[i128]) -> Result<Option<(i128, i1
     Ok(None)
 }
 
+/// Checked determinant for a 3x3 integer matrix.
+fn determinant3(m: [[i128;3];3]) -> Result<i128,String> {
+    let x=m[1][1].checked_mul(m[2][2]).and_then(|v|m[1][2].checked_mul(m[2][1]).and_then(|w|v.checked_sub(w))).ok_or_else(||"order-three determinant minor overflowed i128".to_string())?;
+    let y=m[1][0].checked_mul(m[2][2]).and_then(|v|m[1][2].checked_mul(m[2][0]).and_then(|w|v.checked_sub(w))).ok_or_else(||"order-three determinant minor overflowed i128".to_string())?;
+    let z=m[1][0].checked_mul(m[2][1]).and_then(|v|m[1][1].checked_mul(m[2][0]).and_then(|w|v.checked_sub(w))).ok_or_else(||"order-three determinant minor overflowed i128".to_string())?;
+    m[0][0].checked_mul(x).and_then(|v|m[0][1].checked_mul(y).and_then(|w|v.checked_sub(w))).and_then(|v|m[0][2].checked_mul(z).and_then(|w|v.checked_add(w))).ok_or_else(||"order-three determinant overflowed i128".to_string())
+}
+
+/// Infer a unique exact integer recurrence a(n)=p*a(n-1)+q*a(n-2)+r*a(n-3).
+/// Cramer's rule uses checked integer arithmetic; every training equation is revalidated.
+fn derive_linear_recurrence_order3(training:&[i128])->Result<Option<(i128,i128,i128)>,String>{
+    if training.len()<6{return Ok(None);}
+    let equations=(3..training.len()).map(|n|([training[n-1],training[n-2],training[n-3]],training[n])).collect::<Vec<_>>();
+    for i in 0..equations.len(){for j in (i+1)..equations.len(){for k in (j+1)..equations.len(){
+        let rows=[equations[i],equations[j],equations[k]];
+        let m=[rows[0].0,rows[1].0,rows[2].0];
+        let d=determinant3(m)?;
+        if d==0{continue;}
+        let dp=determinant3([[rows[0].1,m[0][1],m[0][2]],[rows[1].1,m[1][1],m[1][2]],[rows[2].1,m[2][1],m[2][2]]])?;
+        let dq=determinant3([[m[0][0],rows[0].1,m[0][2]],[m[1][0],rows[1].1,m[1][2]],[m[2][0],rows[2].1,m[2][2]]])?;
+        let dr=determinant3([[m[0][0],m[0][1],rows[0].1],[m[1][0],m[1][1],rows[1].1],[m[2][0],m[2][1],rows[2].1]])?;
+        for numerator in [dp,dq,dr]{if numerator.checked_rem(d).ok_or_else(||"order-three coefficient remainder overflowed i128".to_string())?!=0{return Ok(None);}}
+        let p=dp.checked_div(d).ok_or_else(||"order-three p division overflowed i128".to_string())?;
+        let q=dq.checked_div(d).ok_or_else(||"order-three q division overflowed i128".to_string())?;
+        let r=dr.checked_div(d).ok_or_else(||"order-three r division overflowed i128".to_string())?;
+        for n in 3..training.len(){
+            let predicted=p.checked_mul(training[n-1]).and_then(|v|q.checked_mul(training[n-2]).and_then(|w|v.checked_add(w))).and_then(|v|r.checked_mul(training[n-3]).and_then(|w|v.checked_add(w))).ok_or_else(||"order-three training evaluation overflowed i128".to_string())?;
+            if predicted!=training[n]{return Ok(None);}
+        }
+        return Ok(Some((p,q,r)));
+    }}}
+    Ok(None)
+}
+
+fn rolling_origin_linear_recurrence_order3_checks(training:&[i128])->Vec<AdversarialSequenceCheck>{
+    let mut checks=Vec::new();
+    for prefix_len in 6..training.len(){
+        let observed=training[prefix_len];
+        match derive_linear_recurrence_order3(&training[..prefix_len]){
+            Ok(Some((p,q,r)))=>{
+                let predicted=p.checked_mul(training[prefix_len-1]).and_then(|v|q.checked_mul(training[prefix_len-2]).and_then(|w|v.checked_add(w))).and_then(|v|r.checked_mul(training[prefix_len-3]).and_then(|w|v.checked_add(w)));
+                checks.push(AdversarialSequenceCheck{prefix_observation_count:prefix_len,model_degree:None,predicted,observed,status:match predicted{Some(v)if v==observed=>"SURVIVED".into(),Some(_)=>"REFUTED".into(),None=>"INCONCLUSIVE".into()}});
+            }
+            _=>checks.push(AdversarialSequenceCheck{prefix_observation_count:prefix_len,model_degree:None,predicted:None,observed,status:"INCONCLUSIVE".into()}),
+        }
+    }
+    checks
+}
+
 fn rolling_origin_linear_recurrence_checks(training: &[i128]) -> Vec<AdversarialSequenceCheck> {
     let mut checks = Vec::new();
     for prefix_len in 4..training.len() {
@@ -646,6 +699,25 @@ fn compare_model_families(
             stage: "MODEL_DERIVATION".into(),
             reason,
         }),
+    }
+
+    // Order-three recurrence is evaluated independently against the shared holdout.
+    match derive_linear_recurrence_order3(training) {
+        Ok(Some((p,q,r))) => {
+            let holdout_prediction=p.checked_mul(training[training.len()-1]).and_then(|v|q.checked_mul(training[training.len()-2]).and_then(|w|v.checked_add(w))).and_then(|v|r.checked_mul(training[training.len()-3]).and_then(|w|v.checked_add(w)));
+            match holdout_prediction {
+                Some(prediction)=>{
+                    let next_prediction=p.checked_mul(holdout).and_then(|v|q.checked_mul(training[training.len()-1]).and_then(|w|v.checked_add(w))).and_then(|v|r.checked_mul(training[training.len()-2]).and_then(|w|v.checked_add(w)));
+                    match next_prediction {
+                        Some(next)=>candidates.push(FamilyHypothesis{family:"LINEAR_RECURRENCE_ORDER_3".into(),parameters:vec!["order=3".into(),format!("p={p}"),format!("q={q}"),format!("r={r}")],training_exact_match:true,holdout_prediction:prediction,holdout_match:prediction==holdout,next_prediction:next,status:if prediction==holdout{"HOLDOUT_SURVIVED"}else{"HOLDOUT_REFUTED"}.into()}),
+                        None=>failures.push(FamilyEvaluationFailure{family:"LINEAR_RECURRENCE_ORDER_3".into(),stage:"NEXT_PREDICTION".into(),reason:"order-three next-term evaluation overflowed i128".into()}),
+                    }
+                }
+                None=>failures.push(FamilyEvaluationFailure{family:"LINEAR_RECURRENCE_ORDER_3".into(),stage:"HOLDOUT_PREDICTION".into(),reason:"order-three holdout evaluation overflowed i128".into()}),
+            }
+        }
+        Ok(None)=>{}
+        Err(reason)=>failures.push(FamilyEvaluationFailure{family:"LINEAR_RECURRENCE_ORDER_3".into(),stage:"MODEL_DERIVATION".into(),reason}),
     }
 
     (candidates, failures)
@@ -867,6 +939,30 @@ mod tests {
         assert_eq!(candidate.selected_family, "LINEAR_RECURRENCE_ORDER_2");
         assert_eq!(candidate.formula, "a(n) = 1*a(n-1) + 1*a(n-2)");
         assert!(candidate.adversarial_checks.iter().any(|check| check.status == "SURVIVED"));
+    }
+
+    #[test]
+    fn discovers_tribonacci_with_order_three_integer_recurrence() {
+        let candidate=discover_sequence(&[0,0,1,1,2,4,7,13]).unwrap();
+        let h=candidate.family_hypotheses.iter().find(|h|h.family=="LINEAR_RECURRENCE_ORDER_3").expect("order-three family");
+        assert_eq!(h.parameters,vec!["order=3","p=1","q=1","r=1"]);
+        assert!(h.training_exact_match);
+        assert_eq!(h.holdout_prediction,13);
+        assert!(h.holdout_match);
+        assert_eq!(h.next_prediction,24);
+        assert_eq!(candidate.selected_family,"LINEAR_RECURRENCE_ORDER_3");
+        assert_eq!(candidate.formula,"a(n) = 1*a(n-1) + 1*a(n-2) + 1*a(n-3)");
+        assert_eq!(candidate.adversarial_checks.len(),1);
+        assert_eq!(candidate.adversarial_checks[0].predicted,Some(7));
+        assert_eq!(candidate.adversarial_checks[0].observed,7);
+        assert_eq!(candidate.adversarial_checks[0].status,"SURVIVED");
+    }
+
+    #[test]
+    fn order_three_solver_handles_negative_coefficients_and_singular_prefixes() {
+        assert_eq!(derive_linear_recurrence_order3(&[1,2,3,0,4,-7,15]),Ok(Some((-1,2,-1))));
+        assert_eq!(derive_linear_recurrence_order3(&[0,0,0,0,0,0]),Ok(None));
+        assert_eq!(derive_linear_recurrence_order3(&[1,2,3,4,5]),Ok(None));
     }
 
     #[test]
