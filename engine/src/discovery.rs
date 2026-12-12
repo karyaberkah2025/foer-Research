@@ -86,7 +86,7 @@ pub fn discover_sequence(values: &[i128]) -> Result<SequenceConjecture, String> 
     // Newton preparation is optional for the family comparison. A difference-table
     // overflow must be recorded locally and must not prevent geometric evaluation.
     let (inference, newton_is_stable, derivation_failure) =
-        match methodology::istidl::derive_newton_model(training) {
+        match methodology::istidlal::derive_newton_model(training) {
             Ok(inference) => (Some(inference), true, None),
             Err(stable_error) => match derive_newton_interpolant(training) {
                 Ok(inference) => (Some(inference), false, None),
