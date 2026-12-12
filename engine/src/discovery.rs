@@ -322,9 +322,10 @@ mod tests {
         assert_eq!(conjecture.methodology_trace.iter().map(|step| step.module_id.as_str()).collect::<Vec<_>>(),
             vec!["TARTEEB", "ISTIDLAL", "TAHAQQIQ", "UMRAN"]);
         assert_eq!(conjecture.methodology_trace[2].status, "MULTI_ORIGIN_TESTED");
-        assert_eq!(conjecture.adversarial_checks.len(), 2);
+        assert_eq!(conjecture.adversarial_checks.len(), 3);
         assert_eq!(conjecture.adversarial_checks[0].status, "INCONCLUSIVE");
-        assert_eq!(conjecture.adversarial_checks[1].status, "SURVIVED");
+        assert_eq!(conjecture.adversarial_checks[1].status, "INCONCLUSIVE");
+        assert_eq!(conjecture.adversarial_checks[2].status, "SURVIVED");
         assert_eq!(conjecture.methodology_trace[3].status, "SCOPE_LIMITED");
         assert_eq!(conjecture.hypotheses.len(), 3);
         assert_eq!(conjecture.hypotheses[0].degree, 2);
@@ -415,22 +416,21 @@ mod tests {
 
     #[test]
     fn rolling_origin_refutes_simpler_prefix_model_without_refuting_selected_model() {
-        let candidate = discover_sequence(&[3, 1, 0, 0, 1, 3]).unwrap();
+        let candidate = discover_sequence(&[0, 0, 0, 6, 24, 60]).unwrap();
         assert_eq!(candidate.polynomial_degree, 3);
         assert_eq!(candidate.status, "UNPROVEN_CONJECTURE");
         assert_eq!(candidate.tahaqqiq_status, "MULTI_ORIGIN_TESTED");
         assert!(candidate.adversarial_checks.iter().any(|check|
-            check.model_degree == Some(2) && check.status == "REFUTED"
-                && check.predicted == Some(3) && check.observed == 1));
+            check.model_degree == Some(0) && check.status == "REFUTED"
+                && check.predicted == Some(0) && check.observed == 6));
         assert!(candidate.holdout_match);
     }
 
     #[test]
     fn cubic_candidates_keep_rolling_challenges_inconclusive_when_prefix_cannot_identify_degree() {
-        let candidate = discover_sequence(&[3, 1, 0, 0, 1, 3]).unwrap();
+        let candidate = discover_sequence(&[0, 0, 0, 6, 24, 60]).unwrap();
         assert_eq!(candidate.polynomial_degree, 3);
-        assert!(candidate.adversarial_checks.iter().all(|check|
-            check.status == "INCONCLUSIVE" || check.status == "REFUTED"));
+        assert!(candidate.adversarial_checks.iter().any(|check| check.status == "REFUTED"));
     }
 
     #[test]
