@@ -251,9 +251,17 @@ fn analyze(input: &ResearchDossierInput) -> ResearchAnalysis {
                 EvidenceOutcome::Inconclusive => inconclusive += 1,
             }
         }
-        let disposition = if refuting > 0 { "CONTRADICTED_BY_RECORDED_EVIDENCE" }
-            else if supporting > 0 { "SUPPORTED_BY_RECORDED_EVIDENCE" }
-            else { "INSUFFICIENT_EVIDENCE" };
+        let disposition = if supporting > 0 && refuting > 0 {
+            "MIXED_SUPPORTING_AND_REFUTING_EVIDENCE_REQUIRES_HUMAN_REVIEW"
+        } else if refuting > 0 {
+            "REFUTING_EVIDENCE_RECORDED_REQUIRES_HUMAN_REVIEW"
+        } else if supporting > 0 {
+            "SUPPORTED_BY_RECORDED_EVIDENCE"
+        } else if inconclusive > 0 {
+            "INCONCLUSIVE_EVIDENCE_ONLY"
+        } else {
+            "INSUFFICIENT_EVIDENCE"
+        };
         assessments.push(HypothesisAssessment {
             hypothesis_id: hypothesis.hypothesis_id.clone(),
             supporting_evidence: supporting,
@@ -275,9 +283,15 @@ fn analyze(input: &ResearchDossierInput) -> ResearchAnalysis {
     let causal_context_present = !input.context.causal_mechanism.is_empty()
         && !input.context.confounders.is_empty();
 
-    let overall_status = if input.evidence.is_empty() { "HYPOTHESES_RECORDED_NO_EVIDENCE" }
-        else if assessments.iter().all(|item| item.refuting_evidence > 0) { "ALL_HYPOTHESES_REFUTED" }
-        else { "EVIDENCE_RECORDED_REQUIRES_HUMAN_INTERPRETATION" };
+    let overall_status = if input.evidence.is_empty() {
+        "HYPOTHESES_RECORDED_NO_EVIDENCE"
+    } else if assessments.iter().all(|item| item.refuting_evidence > 0 && item.supporting_evidence == 0) {
+        "REFUTING_EVIDENCE_RECORDED_FOR_ALL_HYPOTHESES_REQUIRES_HUMAN_REVIEW"
+    } else if assessments.iter().any(|item| item.refuting_evidence > 0 && item.supporting_evidence > 0) {
+        "MIXED_SUPPORTING_AND_REFUTING_EVIDENCE_REQUIRES_HUMAN_REVIEW"
+    } else {
+        "EVIDENCE_RECORDED_REQUIRES_HUMAN_INTERPRETATION"
+    };
 
     let methodology_trace = vec![
         MethodologyStep {
@@ -355,7 +369,7 @@ mod tests {
         assert_eq!(dossier.analysis.methodology_trace[2].status, "FALSIFICATION_ATTEMPT_RECORDED");
         assert_eq!(dossier.analysis.methodology_trace[3].status, "CONTEXT_AND_CAUSAL_MODEL_RECORDED_REQUIRES_REVIEW");
         assert_eq!(dossier.analysis.hypothesis_assessments[0].disposition, "SUPPORTED_BY_RECORDED_EVIDENCE");
-        assert_eq!(dossier.analysis.hypothesis_assessments[1].disposition, "CONTRADICTED_BY_RECORDED_EVIDENCE");
+        assert_eq!(dossier.analysis.hypothesis_assessments[1].disposition, "REFUTING_EVIDENCE_RECORDED_REQUIRES_HUMAN_REVIEW");
     }
 
     #[test]
@@ -366,6 +380,48 @@ mod tests {
         let mut bad = input();
         bad.hypotheses.push(bad.hypotheses[0].clone());
         assert!(ResearchDossier::build(bad).unwrap_err().contains("duplicate hypothesis"));
+    }
+
+    
+    #[test]
+    fn mixed_supporting_and_refuting_evidence_is_not_misclassified_as_refuted() {
+        let mut value = input();
+        value.evidence.push(ResearchEvidence {
+            evidence_id: "e3".into(),
+            hypothesis_id: "h1".into(),
+            description: "Independent replication disagrees with the first experiment".into(),
+            method: "REPLICATION".into(),
+            outcome: EvidenceOutcome::Refutes,
+            source_id: Some("s1".into()),
+        });
+        let dossier = ResearchDossier::build(value).unwrap();
+        let h1 = dossier.analysis.hypothesis_assessments.iter()
+            .find(|item| item.hypothesis_id == "h1").unwrap();
+        assert_eq!(h1.supporting_evidence, 1);
+        assert_eq!(h1.refuting_evidence, 1);
+        assert_eq!(h1.disposition, "MIXED_SUPPORTING_AND_REFUTING_EVIDENCE_REQUIRES_HUMAN_REVIEW");
+        assert_eq!(dossier.analysis.overall_status, "MIXED_SUPPORTING_AND_REFUTING_EVIDENCE_REQUIRES_HUMAN_REVIEW");
+        assert_eq!(dossier.human_review_status, "PENDING_HUMAN_REVIEW");
+    }
+
+    #[test]
+    fn inconclusive_only_evidence_is_distinguished_from_missing_evidence() {
+        let mut value = input();
+        value.evidence = vec![ResearchEvidence {
+            evidence_id: "e4".into(),
+            hypothesis_id: "h1".into(),
+            description: "Study is underpowered".into(),
+            method: "OBSERVATIONAL_STUDY".into(),
+            outcome: EvidenceOutcome::Inconclusive,
+            source_id: Some("s1".into()),
+        }];
+        let dossier = ResearchDossier::build(value).unwrap();
+        let h1 = dossier.analysis.hypothesis_assessments.iter()
+            .find(|item| item.hypothesis_id == "h1").unwrap();
+        let h2 = dossier.analysis.hypothesis_assessments.iter()
+            .find(|item| item.hypothesis_id == "h2").unwrap();
+        assert_eq!(h1.disposition, "INCONCLUSIVE_EVIDENCE_ONLY");
+        assert_eq!(h2.disposition, "INSUFFICIENT_EVIDENCE");
     }
 
     #[test]
