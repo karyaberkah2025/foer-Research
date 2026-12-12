@@ -49,7 +49,7 @@ pub fn discover_sequence(values: &[i128]) -> Result<SequenceConjecture, String> 
     let degree = inference.degree;
     let coefficients = inference.coefficients;
     let holdout_index = training.len();
-    let hypotheses = compare_newton_hypotheses(training, holdout_observation)?;
+    let hypotheses = compare_newton_hypotheses(training, holdout_observation, degree)?;
     let selected_hypothesis_index = hypotheses
         .iter()
         .position(|hypothesis| hypothesis.degree == degree)
@@ -112,6 +112,7 @@ pub fn discover_sequence(values: &[i128]) -> Result<SequenceConjecture, String> 
 fn compare_newton_hypotheses(
     training: &[i128],
     holdout_observation: i128,
+    max_degree: usize,
 ) -> Result<Vec<SequenceHypothesis>, String> {
     let mut table = vec![training.to_vec()];
     while table.last().expect("initial row exists").len() > 1 {
@@ -124,8 +125,11 @@ fn compare_newton_hypotheses(
         table.push(next);
     }
 
-    let mut hypotheses = Vec::with_capacity(training.len().saturating_sub(1));
-    for degree in 0..training.len() - 1 {
+    if training.len() < 3 || max_degree > training.len() - 2 {
+        return Err("hypothesis degree bound is outside the available training evidence".into());
+    }
+    let mut hypotheses = Vec::with_capacity(max_degree + 1);
+    for degree in 0..=max_degree {
         let coefficients = table.iter().take(degree + 1)
             .map(|row| row[0]).collect::<Vec<_>>();
         let mut max_absolute_training_error = 0i128;
@@ -239,7 +243,7 @@ mod tests {
             vec!["TARTEEB", "ISTIDLAL", "TAHAQQIQ", "UMRAN"]);
         assert_eq!(conjecture.methodology_trace[2].status, "HOLDOUT_PASSED");
         assert_eq!(conjecture.methodology_trace[3].status, "SCOPE_LIMITED");
-        assert_eq!(conjecture.hypotheses.len(), 4);
+        assert_eq!(conjecture.hypotheses.len(), 3);
         assert_eq!(conjecture.hypotheses[0].degree, 2);
         assert!(conjecture.hypotheses[0].training_exact_match);
         assert!(conjecture.hypotheses[0].holdout_match);
@@ -249,7 +253,7 @@ mod tests {
     #[test]
     fn compares_constant_and_linear_alternatives_without_claiming_probability() {
         let conjecture = discover_sequence(&[2, 5, 8, 11, 14]).unwrap();
-        assert_eq!(conjecture.hypotheses.len(), 3);
+        assert_eq!(conjecture.hypotheses.len(), 2);
         assert_eq!(conjecture.hypotheses[0].degree, 1);
         assert!(conjecture.hypotheses[0].training_exact_match);
         assert!(conjecture.hypotheses[0].holdout_match);
@@ -299,6 +303,15 @@ mod tests {
 
 
     #[test]
+    fn long_constant_sequence_does_not_evaluate_unselected_high_degrees() {
+        let conjecture = discover_sequence(&vec![7; 128]).unwrap();
+        assert_eq!(conjecture.polynomial_degree, 0);
+        assert_eq!(conjecture.hypotheses.len(), 1);
+        assert_eq!(conjecture.hypotheses[0].degree, 0);
+        assert_eq!(conjecture.next_prediction, 7);
+    }
+
+    #[test]
     fn deserializes_legacy_conjecture_records_without_hypothesis_comparison() {
         let conjecture = discover_sequence(&[0, 1, 3, 6, 10, 15]).unwrap();
         let mut legacy = serde_json::to_value(conjecture).unwrap();
@@ -315,7 +328,8 @@ mod tests {
     fn hypothesis_comparison_fails_closed_on_residual_overflow() {
         assert!(compare_newton_hypotheses(
             &[i128::MIN, i128::MAX, i128::MIN],
-            0
+            0,
+            1
         ).is_err());
     }
 }
