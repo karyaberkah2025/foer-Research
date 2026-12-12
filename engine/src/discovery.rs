@@ -979,6 +979,37 @@ mod tests {
     }
 
     #[test]
+    fn order_two_solver_rejects_singular_and_non_integral_systems() {
+        // Constant data gives rank-deficient equations: p and q cannot be uniquely identified.
+        assert_eq!(derive_linear_recurrence_order2(&[1, 1, 1, 1, 1]), Ok(None));
+
+        // The unique rational solution is p=q=1/3, not an integer recurrence.
+        assert_eq!(derive_linear_recurrence_order2(&[1, 2, 1, 1]), Ok(None));
+    }
+
+    #[test]
+    fn order_three_solver_rejects_singular_and_non_integral_systems() {
+        // A geometric prefix produces proportional equation rows, so no unique triple exists.
+        assert_eq!(derive_linear_recurrence_order3(&[1, 2, 4, 8, 16, 32]), Ok(None));
+
+        // The unique rational solution is (p,q,r)=(-1,-1,5/2), outside the integer domain.
+        assert_eq!(derive_linear_recurrence_order3(&[-2, -2, -2, -1, -2, -2]), Ok(None));
+    }
+
+    #[test]
+    fn order_two_and_three_solvers_fail_closed_on_i128_determinant_overflow() {
+        let order_two_error = derive_linear_recurrence_order2(&[
+            i128::MAX, i128::MIN, i128::MAX, i128::MIN,
+        ]).expect_err("order-two determinant overflow must be reported");
+        assert!(order_two_error.contains("determinant overflowed i128"));
+
+        let order_three_error = derive_linear_recurrence_order3(&[
+            i128::MAX, i128::MIN, i128::MAX, i128::MIN, i128::MAX, i128::MIN,
+        ]).expect_err("order-three determinant overflow must be reported");
+        assert!(order_three_error.contains("determinant minor overflowed i128"));
+    }
+
+    #[test]
     fn rejects_insufficient_or_overflowing_input() {
         assert!(discover_sequence(&[1, 2, 3]).is_err());
         assert!(discover_sequence(&[i128::MIN, i128::MAX, i128::MIN, 0]).is_err());
