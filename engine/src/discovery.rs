@@ -1061,7 +1061,10 @@ mod tests {
         assert_eq!(conjecture.adversarial_checks[0].status, "INCONCLUSIVE");
         assert_eq!(conjecture.adversarial_checks[1].status, "INCONCLUSIVE");
         assert_eq!(conjecture.adversarial_checks[2].status, "SURVIVED");
-        assert_eq!(conjecture.methodology_trace[3].status, "SCOPE_LIMITED");
+        assert_eq!(
+            conjecture.methodology_trace[3].status,
+            "SCOPE_RECORDED_CAUSAL_REVIEW_NOT_PERFORMED"
+        );
         assert_eq!(conjecture.hypotheses.len(), 3);
         assert_eq!(conjecture.hypotheses[0].degree, 2);
         assert!(conjecture.hypotheses[0].training_exact_match);
