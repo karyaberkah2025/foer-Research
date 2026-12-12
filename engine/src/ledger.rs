@@ -408,7 +408,7 @@ impl Ledger {
         let dossier_json = String::from_utf8(dossier.canonical_bytes()?)
             .map_err(|e| format!("research dossier JSON is not UTF-8: {e}"))?;
         let mut hasher = Sha256::new();
-        hasher.update(b"MIZAN-RESEARCH-DOSSIER-CHAIN-v1\\0");
+        hasher.update(b"MIZAN-RESEARCH-DOSSIER-CHAIN-v1\0");
         hasher.update(previous_sha256.as_bytes());
         hasher.update([0]);
         hasher.update(dossier_json.as_bytes());
@@ -453,7 +453,7 @@ impl Ledger {
                 return Err(format!("research dossier identity or human-review gate invalid at {dossier_id}"));
             }
             let mut hasher = Sha256::new();
-            hasher.update(b"MIZAN-RESEARCH-DOSSIER-CHAIN-v1\\0");
+            hasher.update(b"MIZAN-RESEARCH-DOSSIER-CHAIN-v1\0");
             hasher.update(previous_sha256.as_bytes());
             hasher.update([0]);
             hasher.update(dossier_json.as_bytes());
