@@ -13,6 +13,17 @@ pub struct SequenceHypothesis {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FamilyHypothesis {
+    pub family: String,
+    pub parameters: Vec<String>,
+    pub training_exact_match: bool,
+    pub holdout_prediction: i128,
+    pub holdout_match: bool,
+    pub next_prediction: i128,
+    pub status: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AdversarialSequenceCheck {
     pub prefix_observation_count: usize,
     pub model_degree: Option<usize>,
@@ -46,6 +57,10 @@ pub struct SequenceConjecture {
     #[serde(default)]
     pub hypotheses: Vec<SequenceHypothesis>,
     #[serde(default)]
+    pub family_hypotheses: Vec<FamilyHypothesis>,
+    #[serde(default)]
+    pub family_selection_status: String,
+    #[serde(default)]
     pub selected_hypothesis_index: usize,
     #[serde(default)]
     pub adversarial_checks: Vec<AdversarialSequenceCheck>,
@@ -67,6 +82,20 @@ pub fn discover_sequence(values: &[i128]) -> Result<SequenceConjecture, String> 
         .iter()
         .position(|hypothesis| hypothesis.degree == degree)
         .ok_or_else(|| "selected Newton model is missing from hypothesis comparison".to_string())?;
+
+    // Compare distinct model families on the exact same train/holdout partition.
+    // Newton remains the only family currently connected to the Lean formalizer.
+    let family_hypotheses = compare_model_families(
+        training, holdout_observation, values.len(), &coefficients,
+    )?;
+    let surviving_families = family_hypotheses.iter().filter(|candidate| candidate.holdout_match).count();
+    let family_selection_status = if surviving_families > 1 {
+        "AMBIGUOUS_MULTIPLE_FAMILIES_SURVIVE".to_string()
+    } else if surviving_families == 1 {
+        "ONE_FAMILY_SURVIVED_HOLDOUT".to_string()
+    } else {
+        "NO_FAMILY_SURVIVED_HOLDOUT".to_string()
+    };
 
     // TAHAQQIQ: test the final holdout and challenge simpler prefix-derived models
     // against the next observation they did not use during fitting.
@@ -96,7 +125,7 @@ pub fn discover_sequence(values: &[i128]) -> Result<SequenceConjecture, String> 
             .as_nanos()
     );
     let limitation = format!(
-        "{} Candidate comparison covers only truncated Newton polynomials with integer coefficients; ranking is deterministic and is not a probability or proof of model uniqueness.",
+        "{} Family comparison covers signed-integer Newton polynomials and identifiable integer-ratio geometric sequences; ranking is deterministic and is not a probability or proof of model uniqueness.",
         methodology::umran::scope_limit(values.len(), degree)
     );
     let mut methodology_trace = methodology::trace(values.len(), training.len(), degree);
@@ -133,6 +162,8 @@ pub fn discover_sequence(values: &[i128]) -> Result<SequenceConjecture, String> 
         limitation,
         methodology_trace,
         hypotheses,
+        family_hypotheses,
+        family_selection_status,
         selected_hypothesis_index,
         adversarial_checks,
         tahaqqiq_status,
@@ -184,6 +215,55 @@ fn rolling_origin_checks(training: &[i128], selected_degree: usize) -> Result<Ve
         }
     }
     Ok(checks)
+}
+
+/// Compare independent sequence-model families using one shared train/holdout split.
+/// A geometric candidate is retained only when its integer ratio is identifiable and all
+/// training observations fit exactly. A failed holdout is recorded, not silently discarded.
+fn compare_model_families(
+    training: &[i128],
+    holdout: i128,
+    total_observations: usize,
+    newton_coefficients: &[i128],
+) -> Result<Vec<FamilyHypothesis>, String> {
+    let mut candidates = Vec::new();
+    let newton_holdout = evaluate_newton(newton_coefficients, training.len())?;
+    let newton_next = evaluate_newton(newton_coefficients, total_observations)?;
+    candidates.push(FamilyHypothesis {
+        family: "NEWTON_INTEGER_POLYNOMIAL".into(),
+        parameters: newton_coefficients.iter().map(ToString::to_string).collect(),
+        training_exact_match: true,
+        holdout_prediction: newton_holdout,
+        holdout_match: newton_holdout == holdout,
+        next_prediction: newton_next,
+        status: if newton_holdout == holdout { "HOLDOUT_SURVIVED" } else { "HOLDOUT_REFUTED" }.into(),
+    });
+
+    if training.len() >= 2 && training[0] != 0 && training[1] % training[0] == 0 {
+        let ratio = training[1] / training[0];
+        let mut expected = training[0];
+        let mut exact = true;
+        for observed in training {
+            if expected != *observed { exact = false; break; }
+            expected = expected.checked_mul(ratio)
+                .ok_or_else(|| "geometric hypothesis training evaluation overflowed i128".to_string())?;
+        }
+        if exact {
+            let holdout_prediction = expected;
+            let next_prediction = holdout_prediction.checked_mul(ratio)
+                .ok_or_else(|| "geometric hypothesis next-term evaluation overflowed i128".to_string())?;
+            candidates.push(FamilyHypothesis {
+                family: "GEOMETRIC_INTEGER_RATIO".into(),
+                parameters: vec![training[0].to_string(), ratio.to_string()],
+                training_exact_match: true,
+                holdout_prediction,
+                holdout_match: holdout_prediction == holdout,
+                next_prediction,
+                status: if holdout_prediction == holdout { "HOLDOUT_SURVIVED" } else { "HOLDOUT_REFUTED" }.into(),
+            });
+        }
+    }
+    Ok(candidates)
 }
 
 /// Compare bounded Newton-basis candidates using exact integer arithmetic.
@@ -431,6 +511,23 @@ mod tests {
         let candidate = discover_sequence(&[0, 0, 0, 6, 24, 60]).unwrap();
         assert_eq!(candidate.polynomial_degree, 3);
         assert!(candidate.adversarial_checks.iter().any(|check| check.status == "REFUTED"));
+    }
+
+    #[test]
+    fn geometric_family_is_retained_when_holdout_refutes_it() {
+        let candidates = compare_model_families(&[2, 6, 18, 54], 160, 6, &[2, 4, 8]).unwrap();
+        let geometric = candidates.iter().find(|candidate| candidate.family == "GEOMETRIC_INTEGER_RATIO").unwrap();
+        assert!(geometric.training_exact_match);
+        assert_eq!(geometric.holdout_prediction, 162);
+        assert!(!geometric.holdout_match);
+        assert_eq!(geometric.status, "HOLDOUT_REFUTED");
+    }
+
+    #[test]
+    fn constant_data_is_ambiguous_between_newton_and_geometric_families() {
+        let candidate = discover_sequence(&[7, 7, 7, 7]).unwrap();
+        assert_eq!(candidate.family_hypotheses.len(), 2);
+        assert_eq!(candidate.family_selection_status, "AMBIGUOUS_MULTIPLE_FAMILIES_SURVIVE");
     }
 
     #[test]
