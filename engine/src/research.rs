@@ -115,6 +115,17 @@ pub struct ResearchDossier {
     pub human_review_status: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ResearchHumanDecision {
+    pub dossier_id: String,
+    pub dossier_record_sha256: String,
+    pub decision: String,
+    pub actor: String,
+    pub rationale: String,
+    pub created_at_unix_ms: u64,
+    pub signature_hex: String,
+}
+
 impl ResearchDossier {
     pub fn build(input: ResearchDossierInput) -> Result<Self, String> {
         let normalized = normalize(input)?;

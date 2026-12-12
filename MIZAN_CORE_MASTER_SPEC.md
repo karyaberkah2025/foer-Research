@@ -468,3 +468,12 @@ Validasi yang telah dilakukan: seluruh sembilan path artefak dapat dibaca kembal
 - Audit kode GDR menemukan bahwa penilaian hipotesis mengutamakan bukti penyangkal dan mengabaikan bukti pendukung yang tercatat bersamaan; status keseluruhan juga dapat menyebut semua hipotesis refuted hanya berdasarkan keberadaan catatan penyangkal.
 - Perbaikan mengklasifikasikan bukti pendukung + penyangkal sebagai `MIXED_SUPPORTING_AND_REFUTING_EVIDENCE_REQUIRES_HUMAN_REVIEW`, membedakan bukti inconclusive dari ketiadaan bukti, dan tidak menyatakan hipotesis refuted hanya dari hitungan catatan.
 - Tes regresi ditambahkan untuk kasus bukti campuran dan bukti inconclusive-only. Validasi workflow untuk commit ini harus dicatat setelah hasil GitHub Actions selesai; tidak ada klaim GREEN sebelum hasil aktual tersedia.
+
+
+### 13 Desember 2026 — Human Review GDR v1 (implementasi awal)
+- Human review GDR dipisahkan dari status analisis dossier. Record dossier asli tetap immutable dan tetap menyatakan `PENDING_HUMAN_REVIEW`; keputusan manusia disimpan sebagai record append-only terpisah dan status review diturunkan dari record tersebut.
+- Keputusan `ACCEPTED` atau `REJECTED` ditandatangani Ed25519, memuat actor authority ID, alasan, timestamp, dossier ID dan digest record dossier. Signature payload memakai domain separation `MIZAN-RESEARCH-HUMAN-DECISION-v1`; review chain memakai domain terpisah dan mengikat predecessor hash.
+- Satu keputusan pertama per dossier; koreksi keputusan memerlukan dossier revisi baru, bukan mutasi atau penghapusan histori. Penerimaan berarti persetujuan manusia atas penanganan dossier di ledger, bukan deklarasi bahwa klaim ilmiahnya pasti benar.
+- CLI menyediakan pembuatan payload untuk ditandatangani secara offline, penerimaan/penolakan signed, daftar keputusan, dan verifikasi chain/signature.
+- Legacy checkpoint v3 tidak mengautentikasi tabel review baru; review chain merupakan domain integritas terpisah, bukan owner-signed external checkpoint.
+- **Production gate masih BLOCKED:** `TRUSTED_PUBLIC_KEY_PEM` tetap kosong dan fail-closed. Positive cryptographic tests menggunakan key TEST-ONLY yang dibuat saat tes; owner harus memasang public key produksi yang cocok dengan private key yang disimpan di luar MIZAN sebelum keputusan produksi dapat diterima. Private key/passphrase tidak boleh dimasukkan ke repository atau dibagikan.

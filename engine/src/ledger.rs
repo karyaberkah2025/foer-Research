@@ -1,4 +1,4 @@
-use crate::{authority, discovery::SequenceConjecture, formalization::SequenceProofReport, model::{HumanDecision, VerificationReport}, research::ResearchDossier};
+use crate::{authority, discovery::SequenceConjecture, formalization::SequenceProofReport, model::{HumanDecision, VerificationReport}, research::{ResearchDossier, ResearchHumanDecision}};
 use rusqlite::{params, types::ValueRef, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -177,7 +177,17 @@ impl Ledger {
              CREATE TRIGGER IF NOT EXISTS immutable_research_dossiers_update
              BEFORE UPDATE ON research_dossiers BEGIN SELECT RAISE(ABORT, 'research dossiers are append-only'); END;
              CREATE TRIGGER IF NOT EXISTS immutable_research_dossiers_delete
-             BEFORE DELETE ON research_dossiers BEGIN SELECT RAISE(ABORT, 'research dossiers are append-only'); END;"
+             BEFORE DELETE ON research_dossiers BEGIN SELECT RAISE(ABORT, 'research dossiers are append-only'); END;
+             CREATE TABLE IF NOT EXISTS research_dossier_decisions (
+                decision_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                dossier_id TEXT NOT NULL UNIQUE REFERENCES research_dossiers(dossier_id),
+                previous_sha256 TEXT NOT NULL, record_sha256 TEXT NOT NULL UNIQUE,
+                decision_json TEXT NOT NULL
+             );
+             CREATE TRIGGER IF NOT EXISTS immutable_research_dossier_decisions_update
+             BEFORE UPDATE ON research_dossier_decisions BEGIN SELECT RAISE(ABORT, 'research dossier decisions are append-only'); END;
+             CREATE TRIGGER IF NOT EXISTS immutable_research_dossier_decisions_delete
+             BEFORE DELETE ON research_dossier_decisions BEGIN SELECT RAISE(ABORT, 'research dossier decisions are append-only'); END;"
         ).map_err(|e| format!("cannot initialize MIZAN ledger: {e}"))?;
         ensure_column(&connection, "human_decisions", "source_sha256", "TEXT NOT NULL DEFAULT ''")?;
         ensure_column(&connection, "human_decisions", "statement_sha256", "TEXT NOT NULL DEFAULT ''")?;
@@ -467,6 +477,127 @@ impl Ledger {
         Ok(count)
     }
 
+
+    pub fn research_dossier_record_sha256(&self, dossier_id: &str) -> Result<String, String> {
+        self.connection.query_row(
+            "SELECT record_sha256 FROM research_dossiers WHERE dossier_id=?1",
+            [dossier_id], |row| row.get(0)
+        ).optional().map_err(|e| format!("cannot read research dossier digest: {e}"))?
+            .ok_or_else(|| format!("research dossier not found: {dossier_id}"))
+    }
+
+    pub fn record_research_decision_signed(
+        &mut self, decision: &ResearchHumanDecision, public_key_pem: &str,
+    ) -> Result<String, String> {
+        if decision.actor != authority::AUTHORITY_KEY_ID {
+            return Err("research decision actor must match the configured authority key ID".into());
+        }
+        if decision.rationale.trim().is_empty() {
+            return Err("human review rationale is mandatory".into());
+        }
+        if decision.decision != "ACCEPTED" && decision.decision != "REJECTED" {
+            return Err("research decision must be ACCEPTED or REJECTED".into());
+        }
+        let current_digest = self.research_dossier_record_sha256(&decision.dossier_id)?;
+        if current_digest != decision.dossier_record_sha256 {
+            return Err("dossier digest changed; signed human review rejected".into());
+        }
+        let payload = authority::research_decision_payload_bytes(
+            &decision.dossier_id, &decision.dossier_record_sha256, &decision.decision,
+            &decision.rationale, decision.created_at_unix_ms
+        )?;
+        authority::verify_signature_with_key(&payload, &decision.signature_hex, public_key_pem)?;
+
+        let tx = self.connection.transaction()
+            .map_err(|e| format!("cannot begin research decision transaction: {e}"))?;
+        let dossier_json: String = tx.query_row(
+            "SELECT dossier_json FROM research_dossiers WHERE dossier_id=?1",
+            [&decision.dossier_id], |row| row.get(0)
+        ).map_err(|e| format!("cannot reload dossier for review: {e}"))?;
+        let dossier: ResearchDossier = serde_json::from_str(&dossier_json)
+            .map_err(|e| format!("stored dossier is invalid: {e}"))?;
+        if dossier.human_review_status != "PENDING_HUMAN_REVIEW" {
+            return Err("dossier is not awaiting its first human review".into());
+        }
+        let previous: Option<String> = tx.query_row(
+            "SELECT record_sha256 FROM research_dossier_decisions ORDER BY decision_id DESC LIMIT 1",
+            [], |row| row.get(0)
+        ).optional().map_err(|e| format!("cannot read research decision chain head: {e}"))?;
+        let previous_sha256 = previous.unwrap_or_else(|| "0".repeat(64));
+        let decision_json = serde_json::to_string(decision)
+            .map_err(|e| format!("cannot serialize signed research decision: {e}"))?;
+        let mut hasher = Sha256::new();
+        hasher.update(b"MIZAN-RESEARCH-HUMAN-REVIEW-CHAIN-v1\0");
+        hasher.update(previous_sha256.as_bytes());
+        hasher.update([0]);
+        hasher.update(decision_json.as_bytes());
+        let record_sha256 = format!("{:x}", hasher.finalize());
+        tx.execute(
+            "INSERT INTO research_dossier_decisions (dossier_id, previous_sha256, record_sha256, decision_json)
+             VALUES (?1, ?2, ?3, ?4)",
+            params![decision.dossier_id, previous_sha256, record_sha256, decision_json]
+        ).map_err(|e| format!("signed research decision was not recorded: {e}"))?;
+        tx.commit().map_err(|e| format!("cannot commit human review decision: {e}"))?;
+        Ok(record_sha256)
+    }
+
+    pub fn research_decisions(&self, limit: usize) -> Result<Vec<ResearchHumanDecision>, String> {
+        let mut statement = self.connection.prepare(
+            "SELECT decision_json FROM research_dossier_decisions ORDER BY decision_id DESC LIMIT ?1"
+        ).map_err(|e| format!("cannot prepare human review history: {e}"))?;
+        let rows = statement.query_map([limit as i64], |row| row.get::<_, String>(0))
+            .map_err(|e| format!("cannot query human review history: {e}"))?;
+        rows.map(|row| serde_json::from_str(&row.map_err(|e| e.to_string())?)
+            .map_err(|e| format!("stored human review decision is invalid: {e}"))).collect()
+    }
+
+    pub fn verify_research_decision_chain(&self, public_key_pem: &str) -> Result<u64, String> {
+        let mut statement = self.connection.prepare(
+            "SELECT dossier_id, previous_sha256, record_sha256, decision_json
+             FROM research_dossier_decisions ORDER BY decision_id"
+        ).map_err(|e| format!("cannot prepare human review integrity scan: {e}"))?;
+        let mut rows = statement.query([]).map_err(|e| format!("cannot scan human review chain: {e}"))?;
+        let mut expected_previous = "0".repeat(64);
+        let mut count = 0_u64;
+        while let Some(row) = rows.next().map_err(|e| format!("cannot read human review chain: {e}"))? {
+            let dossier_id: String = row.get(0).map_err(|e| e.to_string())?;
+            let previous_sha256: String = row.get(1).map_err(|e| e.to_string())?;
+            let record_sha256: String = row.get(2).map_err(|e| e.to_string())?;
+            let decision_json: String = row.get(3).map_err(|e| e.to_string())?;
+            if previous_sha256 != expected_previous {
+                return Err(format!("human review chain predecessor mismatch at {dossier_id}"));
+            }
+            let decision: ResearchHumanDecision = serde_json::from_str(&decision_json)
+                .map_err(|e| format!("human review record {dossier_id} cannot be decoded: {e}"))?;
+            if decision.dossier_id != dossier_id || decision.actor != authority::AUTHORITY_KEY_ID
+                || !matches!(decision.decision.as_str(), "ACCEPTED" | "REJECTED")
+                || decision.rationale.trim().is_empty() {
+                return Err(format!("human review identity or decision invalid at {dossier_id}"));
+            }
+            let dossier_digest = self.research_dossier_record_sha256(&dossier_id)?;
+            if dossier_digest != decision.dossier_record_sha256 {
+                return Err(format!("human review is bound to a different dossier digest at {dossier_id}"));
+            }
+            let payload = authority::research_decision_payload_bytes(
+                &decision.dossier_id, &decision.dossier_record_sha256, &decision.decision,
+                &decision.rationale, decision.created_at_unix_ms
+            )?;
+            authority::verify_signature_with_key(&payload, &decision.signature_hex, public_key_pem)?;
+            let mut hasher = Sha256::new();
+            hasher.update(b"MIZAN-RESEARCH-HUMAN-REVIEW-CHAIN-v1\0");
+            hasher.update(previous_sha256.as_bytes());
+            hasher.update([0]);
+            hasher.update(decision_json.as_bytes());
+            let calculated = format!("{:x}", hasher.finalize());
+            if calculated != record_sha256 {
+                return Err(format!("human review content digest mismatch at {dossier_id}"));
+            }
+            expected_previous = record_sha256;
+            count += 1;
+        }
+        Ok(count)
+    }
+
     pub fn record_report(&mut self, report: &VerificationReport) -> Result<(), String> {
         let json = serde_json::to_string(report).map_err(|e| format!("cannot serialize verification report: {e}"))?;
         self.connection.execute(
@@ -623,7 +754,7 @@ fn sha256_hex(value: &[u8]) -> String {
 
 fn checkpoint_queries() -> [(&'static str, &'static str); 7] {
     [
-        ("schema_objects", "SELECT type, name, tbl_name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND name NOT LIKE 'research_dossiers%' AND name NOT LIKE 'immutable_research_dossiers_%' AND type IN ('table', 'index', 'trigger') ORDER BY type, name"),
+        ("schema_objects", "SELECT type, name, tbl_name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND name NOT LIKE 'research_dossiers%' AND name NOT LIKE 'immutable_research_dossiers_%' AND name NOT LIKE 'research_dossier_decisions%' AND name NOT LIKE 'immutable_research_dossier_decisions_%' AND type IN ('table', 'index', 'trigger') ORDER BY type, name"),
         ("verification_runs", "SELECT run_id, created_at_unix_ms, project, module_name, theorem_name, status, source_sha256, report_json FROM verification_runs ORDER BY rowid"),
         ("sequence_conjectures", "SELECT conjecture_id, created_at_unix_ms, status, method, conjecture_json FROM sequence_conjectures ORDER BY rowid"),
         ("sequence_proof_reports", "SELECT proof_id, conjecture_id, created_at_unix_ms, status, report_json FROM sequence_proof_reports ORDER BY rowid"),
@@ -951,5 +1082,93 @@ mod tests {
             report_sha256: authority::report_sha256(&report(ProofStatus::ProofFailed("sorryAx".into()))).unwrap(), signature_hex: "signed".into() };
         assert!(ledger.decide_signed(&decision, "artifact").is_err());
         drop(ledger); let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn research_human_review_requires_ed25519_and_is_bound_to_immutable_dossier() {
+        use crate::research::{ResearchContext, ResearchDossierInput, ResearchHypothesis, ResearchHumanDecision};
+        use std::process::Command;
+        let path = db();
+        let key_dir = std::env::temp_dir().join(format!("mizan-review-key-{}-{}", std::process::id(), authority::now_unix_ms()));
+        std::fs::create_dir_all(&key_dir).unwrap();
+        let private = key_dir.join("review-private.pem");
+        let public = key_dir.join("review-public.pem");
+        let generated = Command::new("openssl")
+            .args(["genpkey", "-algorithm", "ED25519", "-out"]).arg(&private).output().unwrap();
+        assert!(generated.status.success(), "{}", String::from_utf8_lossy(&generated.stderr));
+        let exported = Command::new("openssl").arg("pkey").arg("-in").arg(&private)
+            .args(["-pubout", "-out"]).arg(&public).output().unwrap();
+        assert!(exported.status.success(), "{}", String::from_utf8_lossy(&exported.stderr));
+        #[cfg(unix)] {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&private, std::fs::Permissions::from_mode(0o600)).unwrap();
+        }
+        let public_pem = std::fs::read_to_string(&public).unwrap();
+        let input = ResearchDossierInput {
+            question: "Does X affect Y?".into(), domain: vec!["biology".into()],
+            variables: vec![], assumptions: vec![], sources: vec![],
+            hypotheses: vec![ResearchHypothesis { hypothesis_id: "h1".into(), statement: "X affects Y".into(), premises: vec![] }],
+            evidence: vec![], context: ResearchContext::default(),
+        };
+        let dossier = ResearchDossier::build(input).unwrap();
+        let mut ledger = Ledger::open(&path).unwrap();
+        let checkpoint = ledger.checkpoint().unwrap();
+        let dossier_digest = ledger.record_research_dossier(&dossier).unwrap();
+        assert!(ledger.matches_checkpoint_prefix(&checkpoint).unwrap(),
+            "new human-review tables must not silently alter legacy v3 checkpoint scope");
+        let timestamp = authority::now_unix_ms();
+        let rationale = "Human reviewer examined the dossier and its limits.";
+        let payload = authority::research_decision_payload_bytes(
+            &dossier.dossier_id, &dossier_digest, "ACCEPTED", rationale, timestamp
+        ).unwrap();
+        let signature = authority::sign_payload_with_private_key(&payload, &private).unwrap();
+        let decision = ResearchHumanDecision {
+            dossier_id: dossier.dossier_id.clone(), dossier_record_sha256: dossier_digest,
+            decision: "ACCEPTED".into(), actor: authority::AUTHORITY_KEY_ID.into(),
+            rationale: rationale.into(), created_at_unix_ms: timestamp, signature_hex: signature,
+        };
+        let record_digest = ledger.record_research_decision_signed(&decision, &public_pem).unwrap();
+        assert_eq!(record_digest.len(), 64);
+        assert_eq!(ledger.research_decisions(10).unwrap(), vec![decision.clone()]);
+        assert_eq!(ledger.verify_research_decision_chain(&public_pem).unwrap(), 1);
+        assert!(ledger.matches_checkpoint_prefix(&checkpoint).unwrap(),
+            "human-review append must remain outside the legacy v3 checkpoint scope");
+        assert!(ledger.record_research_decision_signed(&decision, &public_pem).is_err(),
+            "one immutable first decision per dossier prevents silent replacement");
+        assert!(ledger.connection.execute(
+            "UPDATE research_dossier_decisions SET decision_json='{}' WHERE dossier_id=?1", [&dossier.dossier_id]
+        ).is_err());
+        assert!(ledger.connection.execute(
+            "DELETE FROM research_dossier_decisions WHERE dossier_id=?1", [&dossier.dossier_id]
+        ).is_err());
+        assert_eq!(ledger.verify_research_dossier_chain().unwrap(), 1);
+        drop(ledger);
+        let _ = std::fs::remove_file(path);
+        let _ = std::fs::remove_dir_all(key_dir);
+    }
+
+    #[test]
+    fn research_human_review_rejects_wrong_dossier_digest_and_unsigned_decisions() {
+        use crate::research::{ResearchContext, ResearchDossierInput, ResearchHypothesis, ResearchHumanDecision};
+        let path = db();
+        let input = ResearchDossierInput {
+            question: "Can a claim be reproduced?".into(), domain: vec!["science".into()],
+            variables: vec![], assumptions: vec![], sources: vec![],
+            hypotheses: vec![ResearchHypothesis { hypothesis_id: "h1".into(), statement: "Claim".into(), premises: vec![] }],
+            evidence: vec![], context: ResearchContext::default(),
+        };
+        let dossier = ResearchDossier::build(input).unwrap();
+        let mut ledger = Ledger::open(&path).unwrap();
+        let dossier_digest = ledger.record_research_dossier(&dossier).unwrap();
+        let decision = ResearchHumanDecision {
+            dossier_id: dossier.dossier_id.clone(), dossier_record_sha256: dossier_digest,
+            decision: "REJECTED".into(), actor: authority::AUTHORITY_KEY_ID.into(),
+            rationale: "Reviewed".into(), created_at_unix_ms: 7, signature_hex: "00".into(),
+        };
+        let error = ledger.record_research_decision_signed(&decision, "").unwrap_err();
+        assert!(error.contains("disabled"), "empty production trust anchor must fail closed: {error}");
+        assert_eq!(ledger.research_decisions(10).unwrap().len(), 0);
+        drop(ledger);
+        let _ = std::fs::remove_file(path);
     }
 }

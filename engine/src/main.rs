@@ -9,7 +9,7 @@ mod research;
 mod verifier;
 
 use crate::{authority::{AUTHORITY_KEY_ID, hex_encode, now_unix_ms, payload_bytes, report_sha256},
-    config::MizanConfig, discovery::discover_sequence, formalization::{prove_sequence_candidate, SequenceProofReport}, ledger::{CorpusChunk, CorpusManifest, Ledger, LedgerCheckpoint}, model::HumanDecision, research::{ResearchDossier, ResearchDossierInput}, verifier::{artifact_digest, verify}};
+    config::MizanConfig, discovery::discover_sequence, formalization::{prove_sequence_candidate, SequenceProofReport}, ledger::{CorpusChunk, CorpusManifest, Ledger, LedgerCheckpoint}, model::HumanDecision, research::{ResearchDossier, ResearchDossierInput, ResearchHumanDecision}, verifier::{artifact_digest, verify}};
 use serde::Serialize;
 use std::{env, path::PathBuf, process};
 
@@ -223,6 +223,70 @@ fn run_cli() -> i32 {
                 Err(error) => { eprintln!("research dossier integrity failure: {error}"); 1 }
             }
         }
+
+        "research-decision-payload" => {
+            if args.len() < 4 {
+                eprintln!("research-decision-payload syntax: <dossier-id> <accept|reject> <rationale...>");
+                return 2;
+            }
+            let decision = match normalize_decision(&args[2]) { Ok(v) => v, Err(e) => { eprintln!("{e}"); return 2; } };
+            let rationale = args[3..].join(" ");
+            match make_research_challenge(&ledger, &args[1], decision, &rationale) {
+                Ok(output) => { println!("{}", serde_json::to_string_pretty(&output).unwrap()); 0 }
+                Err(e) => { eprintln!("research decision challenge rejected: {e}"); 1 }
+            }
+        }
+        "research-accept" | "research-reject" => {
+            if args.len() < 5 {
+                eprintln!("{command} syntax: <dossier-id> <timestamp-ms> <signature-hex> <rationale...>");
+                return 2;
+            }
+            let decision = if command == "research-accept" { "ACCEPTED" } else { "REJECTED" };
+            let timestamp = match args[2].parse::<u64>() { Ok(v) => v, Err(e) => { eprintln!("invalid timestamp: {e}"); return 2; } };
+            let human_decision = ResearchHumanDecision {
+                dossier_id: args[1].clone(),
+                dossier_record_sha256: match ledger.research_dossier_record_sha256(&args[1]) {
+                    Ok(value) => value, Err(e) => { eprintln!("{e}"); return 1; }
+                },
+                decision: decision.into(), actor: AUTHORITY_KEY_ID.into(),
+                rationale: args[4..].join(" "), created_at_unix_ms: timestamp,
+                signature_hex: args[3].clone(),
+            };
+            match ledger.record_research_decision_signed(&human_decision, authority::TRUSTED_PUBLIC_KEY_PEM) {
+                Ok(record_sha256) => {
+                    println!("{}", serde_json::to_string_pretty(&serde_json::json!({
+                        "decision": human_decision, "record_sha256": record_sha256,
+                        "meaning": "Human acceptance/rejection of this dossier for the research ledger; not an autonomous truth claim."
+                    })).unwrap());
+                    0
+                }
+                Err(e) => { eprintln!("signed human research review rejected: {e}"); 1 }
+            }
+        }
+        "research-review-list" => {
+            let limit = match args.get(1).map(|v| v.parse::<usize>()) {
+                None => 20, Some(Ok(v)) if (1..=100).contains(&v) => v,
+                _ => { eprintln!("research-review-list limit must be 1..100"); return 2; }
+            };
+            match ledger.research_decisions(limit) {
+                Ok(decisions) => { println!("{}", serde_json::to_string_pretty(&serde_json::json!({
+                    "count": decisions.len(), "decisions": decisions
+                })).unwrap()); 0 }
+                Err(e) => { eprintln!("{e}"); 1 }
+            }
+        }
+        "research-review-verify" => {
+            if args.len() != 1 { eprintln!("research-review-verify accepts no arguments"); return 2; }
+            match ledger.verify_research_decision_chain(authority::TRUSTED_PUBLIC_KEY_PEM) {
+                Ok(count) => { println!("{}", serde_json::json!({
+                    "status": "RESEARCH_HUMAN_REVIEW_CHAIN_VALID",
+                    "verified_decisions": count,
+                    "signature_policy": if count == 0 && authority::TRUSTED_PUBLIC_KEY_PEM.is_empty() { "NO_DECISIONS_YET_TRUST_ANCHOR_NOT_CONFIGURED" } else { "ED25519_SIGNATURES_VERIFIED" }
+                })); 0 }
+                Err(e) => { eprintln!("human review integrity verification failed: {e}"); 1 }
+            }
+        }
+
         "corpus-stats" => {
             if args.len() != 1 { eprintln!("corpus-stats accepts no arguments"); return 2; }
             match ledger.knowledge_counts() {
@@ -376,6 +440,22 @@ mod path_tests {
     }
 }
 
+fn make_research_challenge(
+    ledger: &Ledger, dossier_id: &str, decision: &str, rationale: &str,
+) -> Result<DecisionChallengeOutput, String> {
+    if rationale.trim().is_empty() { return Err("human review rationale is mandatory".into()); }
+    let dossier_record_sha256 = ledger.research_dossier_record_sha256(dossier_id)?;
+    let created_at_unix_ms = now_unix_ms();
+    let bytes = authority::research_decision_payload_bytes(
+        dossier_id, &dossier_record_sha256, decision, rationale, created_at_unix_ms
+    )?;
+    Ok(DecisionChallengeOutput {
+        created_at_unix_ms,
+        payload: String::from_utf8(bytes.clone()).map_err(|e| e.to_string())?,
+        payload_hex: hex_encode(&bytes),
+    })
+}
+
 fn print_usage() {
     println!("MIZAN — offline-first formal reasoning engine\n\
       Commands:\n\
@@ -396,4 +476,9 @@ fn print_usage() {
         mizan reject RUN_ID TIMESTAMP_MS SIGNATURE_HEX RATIONALE...\n\
         mizan help");
     println!("        mizan checkpoint-prefix-verify CHECKPOINT_JSON_FILE");
+    println!("        mizan research-decision-payload DOSSIER_ID accept|reject RATIONALE...");
+    println!("        mizan research-accept DOSSIER_ID TIMESTAMP_MS SIGNATURE_HEX RATIONALE...");
+    println!("        mizan research-reject DOSSIER_ID TIMESTAMP_MS SIGNATURE_HEX RATIONALE...");
+    println!("        mizan research-review-list [1..100]");
+    println!("        mizan research-review-verify");
 }

@@ -41,6 +41,29 @@ pub fn payload_bytes<'a>(
     serde_json::to_vec(&payload).map_err(|e| format!("cannot encode decision payload: {e}"))
 }
 
+#[derive(Debug, Serialize)]
+pub struct ResearchDecisionPayload<'a> {
+    pub domain: &'static str,
+    pub dossier_id: &'a str,
+    pub dossier_record_sha256: &'a str,
+    pub decision: &'a str,
+    pub actor: &'static str,
+    pub rationale: &'a str,
+    pub created_at_unix_ms: u64,
+}
+
+pub fn research_decision_payload_bytes(
+    dossier_id: &str, dossier_record_sha256: &str, decision: &str,
+    rationale: &str, created_at_unix_ms: u64,
+) -> Result<Vec<u8>, String> {
+    let payload = ResearchDecisionPayload {
+        domain: "MIZAN-RESEARCH-HUMAN-DECISION-v1",
+        dossier_id, dossier_record_sha256, decision, actor: AUTHORITY_KEY_ID,
+        rationale, created_at_unix_ms,
+    };
+    serde_json::to_vec(&payload).map_err(|e| format!("cannot encode research decision payload: {e}"))
+}
+
 pub fn report_sha256(report: &VerificationReport) -> Result<String, String> {
     let bytes = serde_json::to_vec(report).map_err(|e| format!("cannot encode verification report digest: {e}"))?;
     Ok(format!("{:x}", Sha256::digest(bytes)))
@@ -103,7 +126,7 @@ pub fn verify_signature(payload: &[u8], signature_hex: &str) -> Result<(), Strin
     verify_signature_with_key(payload, signature_hex, TRUSTED_PUBLIC_KEY_PEM)
 }
 
-fn verify_signature_with_key(payload: &[u8], signature_hex: &str, public_key_pem: &str) -> Result<(), String> {
+pub fn verify_signature_with_key(payload: &[u8], signature_hex: &str, public_key_pem: &str) -> Result<(), String> {
     if public_key_pem.trim().is_empty() {
         return Err("human authorization is disabled: pin the operator's public key in authority.rs; unsigned/free-text decisions are not accepted".into());
     }

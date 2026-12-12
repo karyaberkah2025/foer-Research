@@ -275,12 +275,24 @@ jobs:
           cargo run --locked -- research-create tests/fixtures/general-research-dossier.json > .mizan/research-dossier-created.json
           cargo run --locked -- research-list 10 > .mizan/research-dossier-history.json
           cargo run --locked -- research-verify > .mizan/research-dossier-chain.json
+          DOSSIER_ID=$(python3 -c 'import json; print(json.load(open(".mizan/research-dossier-created.json"))["dossier"]["dossier_id"])')
+          cargo run --locked -- research-decision-payload "$DOSSIER_ID" accept "CI negative test for owner authorization gate" > .mizan/research-review-challenge.json
+          TIMESTAMP=$(python3 -c 'import json; print(json.load(open(".mizan/research-review-challenge.json"))["created_at_unix_ms"])')
+          if cargo run --locked -- research-accept "$DOSSIER_ID" "$TIMESTAMP" 00 "CI negative test for owner authorization gate"; then
+            echo "unsigned/invalid human decision unexpectedly succeeded" >&2
+            exit 1
+          fi
+          cargo run --locked -- research-review-list 10 > .mizan/research-review-history.json
+          cargo run --locked -- research-review-verify > .mizan/research-review-chain.json
           python3 - <<'PY'
           import json, pathlib
           root = pathlib.Path(".mizan")
           created = json.loads((root / "research-dossier-created.json").read_text(encoding="utf-8"))
           history = json.loads((root / "research-dossier-history.json").read_text(encoding="utf-8"))
           chain = json.loads((root / "research-dossier-chain.json").read_text(encoding="utf-8"))
+          challenge = json.loads((root / "research-review-challenge.json").read_text(encoding="utf-8"))
+          review_history = json.loads((root / "research-review-history.json").read_text(encoding="utf-8"))
+          review_chain = json.loads((root / "research-review-chain.json").read_text(encoding="utf-8"))
           dossier = created["dossier"]
           assert dossier["schema_version"] == 1
           assert dossier["human_review_status"] == "PENDING_HUMAN_REVIEW"
@@ -291,7 +303,11 @@ jobs:
           assert created["integrity_domain"] == "APPEND_ONLY_SHA256_CHAIN_NOT_OWNER_SIGNED"
           assert history["count"] == 1 and history["dossiers"][0]["dossier_id"] == dossier["dossier_id"]
           assert chain["status"] == "RESEARCH_DOSSIER_CHAIN_VALID" and chain["verified_records"] == 1
-          print("general research dossier normalization, four-method analysis, SQLite persistence, human-review gate, and hash-chain verification passed")
+          assert challenge["payload_hex"] and json.loads(challenge["payload"])["dossier_record_sha256"] == created["record_sha256"]
+          assert review_history["count"] == 0
+          assert review_chain["status"] == "RESEARCH_HUMAN_REVIEW_CHAIN_VALID" and review_chain["verified_decisions"] == 0
+          assert review_chain["signature_policy"] == "NO_DECISIONS_YET_TRUST_ANCHOR_NOT_CONFIGURED"
+          print("GDR persistence, signed-review challenge binding, fail-closed unsigned rejection, and review-chain readback passed")
           PY
 
       - name: Build optimized Rust release binary
