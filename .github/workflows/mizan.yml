@@ -333,6 +333,7 @@ jobs:
           BIN="target/debug/mizan-engine"
           "$BIN" research-create examples/research/tobacco-smoking-lung-cancer-causality.json > .mizan/research-real-causality-created.json
           "$BIN" research-create examples/research/smoking-attributable-fraction-generalization.json > .mizan/research-real-generalization-created.json
+          "$BIN" research-create examples/research/paclitaxel-plant-derived-anticancer.json > .mizan/research-real-paclitaxel-created.json
           "$BIN" research-verify > .mizan/research-real-dossier-chain.json
 
           CAUSAL_ID="$(python3 -c 'import json; print(json.load(open(".mizan/research-real-causality-created.json"))["dossier"]["dossier_id"])')"
@@ -370,6 +371,7 @@ jobs:
           root = pathlib.Path(".mizan")
           causal = json.loads((root / "research-real-causality-created.json").read_text())
           generalization = json.loads((root / "research-real-generalization-created.json").read_text())
+          paclitaxel = json.loads((root / "research-real-paclitaxel-created.json").read_text())
           dossiers = json.loads((root / "research-real-dossier-chain.json").read_text())
           history = json.loads((root / "research-real-review-history.json").read_text())
           reviews = json.loads((root / "research-real-review-chain.json").read_text())
@@ -379,7 +381,15 @@ jobs:
           assert generalization["dossier"]["sources"][1]["url"].startswith("https://www.iarc.who.int/")
           assert causal["dossier"]["human_review_status"] == "PENDING_HUMAN_REVIEW"
           assert generalization["dossier"]["human_review_status"] == "PENDING_HUMAN_REVIEW"
-          assert dossiers["status"] == "RESEARCH_DOSSIER_CHAIN_VALID" and dossiers["verified_records"] == 3
+          plant = paclitaxel["dossier"]
+          assert plant["human_review_status"] == "PENDING_HUMAN_REVIEW"
+          assert {"oncology", "natural_products", "pharmacology"}.issubset(set(plant["domain"]))
+          assert plant["sources"][0]["url"] == "https://www.cancer.gov/research/progress/discovery/taxol"
+          assert plant["sources"][1]["url"] == "https://www.accessdata.fda.gov/drugsatfda_docs/label/2023/216338s001lbl.pdf"
+          assert {item["hypothesis_id"]: item["disposition"] for item in plant["analysis"]["hypothesis_assessments"]}["h-crude-extract-equivalence"] == "INCONCLUSIVE_EVIDENCE_ONLY"
+          assert {item["hypothesis_id"]: item["disposition"] for item in plant["analysis"]["hypothesis_assessments"]}["h-raw-bark-sustainable-supply"] == "REFUTING_EVIDENCE_RECORDED_REQUIRES_HUMAN_REVIEW"
+          assert [step["module_id"] for step in plant["analysis"]["methodology_trace"]] == ["TARTEEB", "ISTIDLAL", "TAHAQQIQ", "UMRAN"]
+          assert dossiers["status"] == "RESEARCH_DOSSIER_CHAIN_VALID" and dossiers["verified_records"] == 4
           assert accepted["decision"] == "ACCEPTED" and accepted["actor"] == "test-authority-ci-only"
           assert rejected["decision"] == "REJECTED" and rejected["actor"] == "test-authority-ci-only"
           assert history["count"] == 2

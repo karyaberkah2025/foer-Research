@@ -1,0 +1,133 @@
+{
+  "question": "What does the development of paclitaxel demonstrate about converting a plant-derived natural product into an evidence-based anticancer medicine, and what does it not establish about crude plant remedies?",
+  "domain": [
+    "oncology",
+    "natural_products",
+    "pharmacology"
+  ],
+  "variables": [
+    {
+      "name": "paclitaxel_identity",
+      "definition": "Purified and chemically characterized active pharmaceutical ingredient derived originally from Pacific yew natural-product research",
+      "unit": null
+    },
+    {
+      "name": "development_evidence_stage",
+      "definition": "Evidence stage documented for discovery, preclinical testing, clinical evaluation, regulatory use, and mechanism",
+      "unit": null
+    },
+    {
+      "name": "raw_bark_or_crude_extract",
+      "definition": "Unstandardized Pacific yew bark or crude plant extract, distinct from purified paclitaxel and approved drug formulations",
+      "unit": null
+    }
+  ],
+  "assumptions": [
+    "The NCI historical account is used as an authoritative secondary account of the discovery and development pathway, not as a substitute for the underlying trial reports.",
+    "The FDA prescribing information describes a defined paclitaxel formulation and mechanism; it does not establish efficacy or safety of raw plant material or unstandardized extracts.",
+    "Evidence about Pacific yew and paclitaxel cannot be generalized to other plants, diseases, or traditional preparations."
+  ],
+  "sources": [
+    {
+      "source_id": "nci-paclitaxel-discovery",
+      "citation": "National Cancer Institute, A Story of Discovery: Natural Compound Helps Treat Breast and Ovarian Cancers — discovery, preclinical and clinical development, supply constraints, and approval history.",
+      "url": "https://www.cancer.gov/research/progress/discovery/taxol",
+      "license": "US government public information; reuse subject to NCI website terms",
+      "epistemic_status": "AUTHORITATIVE_HISTORICAL_RESEARCH_AND_DEVELOPMENT_ACCOUNT"
+    },
+    {
+      "source_id": "fda-paclitaxel-label",
+      "citation": "US Food and Drug Administration, Paclitaxel Protein-Bound Particles for Injectable Suspension prescribing information, Clinical Pharmacology — mechanism of action.",
+      "url": "https://www.accessdata.fda.gov/drugsatfda_docs/label/2023/216338s001lbl.pdf",
+      "license": "US government regulatory document; verify document-specific reuse terms",
+      "epistemic_status": "REGULATORY_PRESCRIBING_INFORMATION"
+    },
+    {
+      "source_id": "nci-paclitaxel-drug",
+      "citation": "National Cancer Institute, Paclitaxel — drug class, microtubule mechanism, and cancer indications.",
+      "url": "https://www.cancer.gov/about-cancer/treatment/drugs/paclitaxel",
+      "license": "US government public information; reuse subject to NCI website terms",
+      "epistemic_status": "AUTHORITATIVE_CANCER_DRUG_INFORMATION"
+    }
+  ],
+  "hypotheses": [
+    {
+      "hypothesis_id": "h-plant-natural-product-development",
+      "statement": "A plant-derived natural product can become an evidence-based anticancer medicine through isolation, characterization, preclinical evaluation, clinical development, and controlled pharmaceutical production.",
+      "premises": [
+        "The active compound is identified and characterized rather than treating the whole plant as a uniform substance.",
+        "Evidence progresses across distinct stages and is evaluated within the relevant cancer indications."
+      ]
+    },
+    {
+      "hypothesis_id": "h-crude-extract-equivalence",
+      "statement": "The evidence for paclitaxel establishes that crude Pacific yew bark or an unstandardized traditional plant extract is clinically equivalent to approved paclitaxel formulations.",
+      "premises": [
+        "This claim would require direct comparative evidence for the crude preparation, dose, composition, safety, and clinical outcomes."
+      ]
+    },
+    {
+      "hypothesis_id": "h-raw-bark-sustainable-supply",
+      "statement": "Harvesting Pacific yew bark is by itself a sustainable and scalable way to supply therapeutic paclitaxel.",
+      "premises": [
+        "A supply strategy must account for biological regeneration, extraction yield, ecological impact, and manufacturing requirements."
+      ]
+    }
+  ],
+  "evidence": [
+    {
+      "evidence_id": "e-nci-natural-product-pathway",
+      "hypothesis_id": "h-plant-natural-product-development",
+      "description": "NCI documents collection and screening of Pacific yew material, isolation of paclitaxel, preclinical antitumor testing, clinical trials, and subsequent drug development.",
+      "method": "HISTORICAL_RESEARCH_DEVELOPMENT_EVIDENCE",
+      "outcome": "SUPPORTS",
+      "source_id": "nci-paclitaxel-discovery"
+    },
+    {
+      "evidence_id": "e-fda-defined-mechanism",
+      "hypothesis_id": "h-plant-natural-product-development",
+      "description": "FDA prescribing information describes a defined paclitaxel formulation and its microtubule-stabilizing mechanism; this is evidence about the pharmaceutical compound and formulation, not raw bark.",
+      "method": "REGULATORY_PHARMACOLOGY_EVIDENCE",
+      "outcome": "SUPPORTS",
+      "source_id": "fda-paclitaxel-label"
+    },
+    {
+      "evidence_id": "e-nci-approved-drug-scope",
+      "hypothesis_id": "h-plant-natural-product-development",
+      "description": "NCI identifies paclitaxel as a taxane used for specified cancer indications, supporting that the isolated natural-product lead progressed into established cancer treatment.",
+      "method": "AUTHORITATIVE_DRUG_INFORMATION",
+      "outcome": "SUPPORTS",
+      "source_id": "nci-paclitaxel-drug"
+    },
+    {
+      "evidence_id": "e-no-crude-extract-equivalence",
+      "hypothesis_id": "h-crude-extract-equivalence",
+      "description": "The cited NCI and FDA sources document an isolated active compound and defined pharmaceutical product; they do not provide a clinical equivalence trial showing that raw bark or an unstandardized extract matches the approved formulation. Absence of such evidence here is not proof of ineffectiveness.",
+      "method": "EVIDENCE_GAP_AND_SCOPE_CHECK",
+      "outcome": "INCONCLUSIVE",
+      "source_id": "nci-paclitaxel-discovery"
+    },
+    {
+      "evidence_id": "e-bark-supply-ecological-constraint",
+      "hypothesis_id": "h-raw-bark-sustainable-supply",
+      "description": "NCI reports that slow tree growth, the amount of bark needed, supply constraints, and the fact that bark harvesting kills the tree created development and ecological problems, motivating alternative production approaches.",
+      "method": "HISTORICAL_SUPPLY_CHAIN_AND_ECOLOGICAL_EVIDENCE",
+      "outcome": "REFUTES",
+      "source_id": "nci-paclitaxel-discovery"
+    }
+  ],
+  "context": {
+    "population": "Evidence concerns paclitaxel development and its specified cancer indications; it is not a treatment recommendation for an individual patient.",
+    "time_period": "Discovery program beginning in the 1960s, subsequent preclinical and clinical development, and current regulatory drug information cited in the FDA/NCI sources.",
+    "geography": "Pacific yew discovery in the United States; clinical and regulatory development described in the cited US sources.",
+    "causal_mechanism": "Paclitaxel promotes microtubule assembly and prevents depolymerization, disrupting the microtubule dynamics needed for cell division.",
+    "confounders": [
+      "Differences between purified active ingredient and crude botanical mixtures",
+      "Formulation, dose, route, bioavailability, and product quality",
+      "Cancer type, stage, prior treatment, and patient characteristics",
+      "Preclinical model limitations and clinical trial design",
+      "Ecological supply constraints and manufacturing route"
+    ],
+    "generalization_boundary": "This is a historical and pharmacological case study of one plant-derived compound. It does not prove that traditional plant remedies generally treat cancer, does not validate raw Pacific yew bark as a medicine, and does not support self-medication. The crude-extract equivalence hypothesis remains inconclusive because the cited sources do not test it directly."
+  }
+}
