@@ -592,6 +592,12 @@ fn compare_model_families(
                     reason: "geometric hypothesis next-term evaluation overflowed i128".into(),
                 }),
             }
+        } else {
+            failures.push(FamilyEvaluationFailure {
+                family: "GEOMETRIC_INTEGER_RATIO".into(),
+                stage: "MODEL_DERIVATION".into(),
+                reason: "geometric integer-ratio division overflowed i128".into(),
+            });
         }
         }
     }
