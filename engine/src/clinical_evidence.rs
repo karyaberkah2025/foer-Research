@@ -217,6 +217,7 @@ pub fn assess_clinical_evidence_json(input_raw: &str, registry_raw: &str) -> Res
             "target_id": target_id,
             "source_id": source_id,
             "study_design": design,
+            "intake_record": record.clone(),
             "source_reference": source_reference,
             "record_validation_status": "SCHEMA_AND_PROVENANCE_VALIDATED",
             "source_link_status": "SOURCE_LINKED_TO_TARGET_AND_DISEASE",
@@ -320,6 +321,8 @@ mod tests {
         assert_eq!(report["records"][0]["human_review_status"], "PENDING_HUMAN_APPRAISAL");
         assert_eq!(report["records"][0]["clinical_scope_status"], "GUIDELINE_OR_EVIDENCE_SUMMARY_NOT_GRADED");
         assert_eq!(report["records"][0]["source_content_verified_by_mizan"], false);
+        assert!(report["records"][0]["intake_record"]["population"].as_str().unwrap().contains("Guideline-defined"));
+        assert!(report["records"][0]["intake_record"]["limitations"].as_str().unwrap().contains("Synthetic unit-test record"));
         assert_eq!(report["clinical_conclusion_inferred"], false);
         assert_eq!(report["clinical_recommendation_generated"], false);
         assert_eq!(report["automatic_certainty_grade"], "NOT_GRADED_BY_MIZAN");
@@ -394,7 +397,8 @@ mod tests {
     #[test]
     fn rejects_duplicate_record_ids() {
         let mut input = valid_input();
-        input["records"].as_array_mut().unwrap().push(input["records"][0].clone());
+        let duplicate_record = input["records"][0].clone();
+        input["records"].as_array_mut().unwrap().push(duplicate_record);
         assert!(assess(&input, &registry_value()).unwrap_err().contains("duplicate clinical evidence record_id"));
     }
 }
