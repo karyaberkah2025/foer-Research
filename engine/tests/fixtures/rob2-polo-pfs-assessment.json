@@ -70,6 +70,12 @@
           "evidence_excerpt_ids": []
         },
         {
+          "question_id": "2.7",
+          "response": "NOT_ANSWERED",
+          "justification": "",
+          "evidence_excerpt_ids": []
+        },
+        {
           "question_id": "2.6",
           "response": "NOT_ANSWERED",
           "justification": "",

@@ -290,7 +290,7 @@ jobs:
           assert report["report_status"] == "ROB2_WORKSHEET_VALIDATED_NOT_ASSESSED"
           assert report["tool"] == "ROB_2" and report["study_design"] == "RANDOMIZED_CONTROLLED_TRIAL"
           assert report["result_id"] == "POLO-DCO1-PFS-BICR"
-          assert report["domain_count"] == 5 and report["signalling_question_count"] == 21
+          assert report["domain_count"] == 5 and report["signalling_question_count"] == 22
           assert report["answered_question_count"] == 0
           assert report["overall_judgement"] == "NOT_CALCULATED"
           assert report["human_review_required"] is True

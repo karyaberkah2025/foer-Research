@@ -21,8 +21,9 @@ const DOMAINS: &[Domain] = &[
         Question { id: "2.2", prompt: "Were carers and people delivering the interventions aware of participants' assigned intervention?" },
         Question { id: "2.3", prompt: "If Y/PY to 2.1 or 2.2: did trial-context deviations from intended intervention arise?" },
         Question { id: "2.4", prompt: "If Y/PY to 2.3: were these deviations likely to affect the outcome?" },
-        Question { id: "2.5", prompt: "If Y/PY to 2.3: were these deviations balanced between groups?" },
-        Question { id: "2.6", prompt: "Was an appropriate analysis used to estimate the effect of assignment to intervention?" },
+        Question { id: "2.5", prompt: "If Y/PY/NI to 2.4: were these deviations from intended intervention balanced between groups?" },
+        Question { id: "2.6", prompt: "Was an appropriate analysis used to estimate the effect of intervention?" },
+        Question { id: "2.7", prompt: "If N/PN/NI to 2.6: was there potential for a substantial impact on the result from failure to analyse participants in their randomized groups?" },
     ]},
     Domain { id: "D3", name: "Bias due to missing outcome data", questions: &[
         Question { id: "3.1", prompt: "Were data for this outcome available for all, or nearly all, randomized participants?" },
@@ -150,6 +151,16 @@ pub fn validate_rob2_assessment_json(input_raw: &str, registry_raw: &str) -> Res
             "domain_id": expected.id,
             "domain_name": expected.name,
             "question_count": expected.questions.len(),
+            "signalling_questions": expected.questions.iter().map(|spec| {
+                let answer = questions.iter().find(|q| q["question_id"].as_str() == Some(spec.id)).expect("validated signalling question");
+                json!({
+                    "question_id": spec.id,
+                    "prompt": spec.prompt,
+                    "response": answer["response"],
+                    "justification": answer["justification"],
+                    "evidence_excerpt_ids": answer["evidence_excerpt_ids"]
+                })
+            }).collect::<Vec<_>>(),
             "judgement": "NOT_CALCULATED",
             "judgement_status": "OFFICIAL_ALGORITHM_NOT_IMPLEMENTED",
         }));
