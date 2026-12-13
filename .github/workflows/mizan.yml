@@ -286,6 +286,31 @@ jobs:
           assert target["source_ids"] == ["med-pancreas-fda"]
           print("bounded number theory CLI and FDA RAS approval source validation passed")
           PY
+      - name: Create source-linked disease research starter dossier
+        shell: bash
+        run: |
+          cargo test --locked registry::tests::disease_research_starter -- --test-threads=1
+          cargo run --locked -- disease-research-create primary-pyruvate-dehydrogenase-complex-deficiency > .mizan/pdcd-disease-starter.json
+          cargo run --locked -- research-list 100 > .mizan/research-starters.json
+          cargo run --locked -- research-verify > .mizan/research-chain-verify.json
+          python3 - <<'PY'
+          import json, pathlib
+          starter=json.loads(pathlib.Path(".mizan/pdcd-disease-starter.json").read_text())
+          dossier=starter["dossier"]
+          assert starter["status"] == "RESEARCH_STARTER_CREATED_NO_EVIDENCE"
+          assert starter["human_review_required"] is True
+          assert dossier["human_review_status"] == "PENDING_HUMAN_REVIEW"
+          assert dossier["analysis"]["overall_status"] == "HYPOTHESES_RECORDED_NO_EVIDENCE"
+          assert len(dossier["analysis"]["methodology_trace"]) == 4
+          assert dossier["evidence"] == [] and dossier["drug_development"] is None
+          assert any(s["source_id"]=="med-pdcd-fda" for s in dossier["sources"])
+          assert any(h["hypothesis_id"]=="H-PDCD_PDH_COMPLEX" for h in dossier["hypotheses"])
+          history=json.loads(pathlib.Path(".mizan/research-starters.json").read_text())
+          assert any(item["dossier_id"]==dossier["dossier_id"] for item in history["dossiers"])
+          verify=json.loads(pathlib.Path(".mizan/research-chain-verify.json").read_text())
+          assert verify["status"] == "RESEARCH_DOSSIER_CHAIN_VALID"
+          print("registry-to-source-linked research dossier, four methodologies, human-pending state, and append-only ledger verification passed")
+          PY
       - name: Validate external S3 Object Lock WORM anchor client
         shell: bash
         run: |

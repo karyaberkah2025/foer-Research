@@ -1,4 +1,5 @@
 use serde_json::{json, Value};
+use crate::research::{ResearchContext, ResearchDossierInput, ResearchHypothesis, ResearchSource, ResearchVariable};
 
 fn parse_registry(raw: &str, expected_id: &str) -> Result<Value, String> {
     let value: Value = serde_json::from_str(raw).map_err(|error| format!("invalid registry JSON: {error}"))?;
@@ -145,4 +146,171 @@ mod tests {
         let mut bad_url=value; bad_url["sources"][0]["url"]=json!("http://example.org/source");
         assert!(filter_disease_target_registry_json(&bad_url.to_string(),None).is_err());
     }
+}
+
+
+/// Create a source-linked, evidence-empty research starter for a registered disease.
+/// It deliberately creates hypotheses, not treatment advice or a claim of efficacy.
+pub fn build_disease_research_input(raw: &str, disease_id: &str) -> Result<ResearchDossierInput, String> {
+    let filtered = filter_disease_target_registry_json(raw, Some(disease_id))?;
+    let diseases = required_array(&filtered, "diseases")?;
+    let disease = diseases.iter()
+        .find(|row| row.get("disease_id").and_then(Value::as_str) == Some(disease_id))
+        .ok_or_else(|| format!("unknown disease registry ID: {disease_id}"))?;
+    let targets = required_array(&filtered, "targets")?;
+    let sources = required_array(&filtered, "sources")?;
+
+    let disease_name = disease.get("disease_name").and_then(Value::as_str)
+        .ok_or_else(|| "disease entry is missing disease_name".to_string())?;
+    let subtype = disease.get("subtype").and_then(Value::as_str).unwrap_or("subtype not specified");
+    let research_focus = disease.get("research_focus").and_then(Value::as_str).unwrap_or("");
+    let snapshot_date = filtered.get("snapshot_date").and_then(Value::as_str).unwrap_or("date not recorded");
+
+    let mut hypotheses = Vec::new();
+    let mut source_ids = std::collections::BTreeSet::new();
+    for source_id in disease.get("source_ids").and_then(Value::as_array)
+        .ok_or_else(|| "disease entry is missing source_ids".to_string())? {
+        source_ids.insert(source_id.as_str()
+            .ok_or_else(|| "disease source ID must be a string".to_string())?.to_string());
+    }
+
+    let mut target_symbols = Vec::new();
+    let mut mechanism_notes = Vec::new();
+    for target in targets {
+        let target_id = target.get("target_id").and_then(Value::as_str)
+            .ok_or_else(|| "target entry is missing target_id".to_string())?;
+        let symbol = target.get("target_symbol").and_then(Value::as_str)
+            .ok_or_else(|| format!("target {target_id} is missing target_symbol"))?;
+        let role = target.get("target_role").and_then(Value::as_str).unwrap_or("ROLE_NOT_CLASSIFIED");
+        let rationale = target.get("rationale").and_then(Value::as_str).unwrap_or("No rationale registered.");
+        let evidence_state = target.get("evidence_state").and_then(Value::as_str).unwrap_or("EVIDENCE_STATE_NOT_CLASSIFIED");
+
+        target_symbols.push(symbol.to_string());
+        mechanism_notes.push(format!("{symbol}: {rationale}"));
+
+        for source_id in target.get("source_ids").and_then(Value::as_array)
+            .ok_or_else(|| format!("target {target_id} is missing source_ids"))? {
+            source_ids.insert(source_id.as_str()
+                .ok_or_else(|| format!("target {target_id} source ID must be a string"))?.to_string());
+        }
+
+        let hypothesis_id = format!("H-{}", target_id.to_ascii_uppercase().replace('-', "_"));
+        hypotheses.push(ResearchHypothesis {
+            hypothesis_id,
+            statement: format!(
+                "For the registered {disease_name} subgroup, {symbol} ({role}) is a relevant biological mechanism, biomarker, or research target that warrants independent evaluation; this is a testable research hypothesis, not a treatment recommendation."
+            ),
+            premises: vec![
+                format!("Registry evidence state: {evidence_state}."),
+                rationale.to_string(),
+                format!("Registry subgroup context: {subtype}."),
+            ],
+        });
+    }
+
+    if hypotheses.is_empty() {
+        return Err(format!("disease {disease_id} has no registered research targets; a starter dossier cannot be generated"));
+    }
+
+    let mut research_sources = Vec::new();
+    for source in sources {
+        let source_id = source.get("source_id").and_then(Value::as_str)
+            .ok_or_else(|| "source entry is missing source_id".to_string())?;
+        if !source_ids.contains(source_id) {
+            continue;
+        }
+        let source_type = source.get("source_type").and_then(Value::as_str).unwrap_or("OTHER");
+        let source_class = match source_type {
+            "REGULATORY_ANNOUNCEMENT" | "REGULATORY_APPROVAL" | "REGULATORY_LABEL" => "REGULATORY_DOCUMENT",
+            "PROFESSIONAL_GUIDELINE" => "GUIDELINE",
+            _ => "OTHER",
+        };
+        research_sources.push(ResearchSource {
+            source_id: source_id.to_string(),
+            citation: source.get("title").and_then(Value::as_str).unwrap_or(source_id).to_string(),
+            url: source.get("url").and_then(Value::as_str).unwrap_or("").to_string(),
+            license: "REFERENCE_LINK_ONLY_RIGHTS_NOT_REVIEWED".into(),
+            source_class: source_class.into(),
+            epistemic_status: "SOURCE_REGISTERED_NOT_INDEPENDENTLY_APPRAISED".into(),
+            witness_id: None,
+            page_or_folio: None,
+            text_verification_status: None,
+            iiif_manifest_url: None,
+        });
+    }
+    if research_sources.len() != source_ids.len() {
+        return Err("disease or target references a source missing from the registry response".into());
+    }
+
+    let variables = vec![
+        ResearchVariable {
+            name: "disease".into(),
+            definition: format!("{disease_name}; registry ID {disease_id}; subtype: {subtype}"),
+            unit: None,
+        },
+        ResearchVariable {
+            name: "registered_target_set".into(),
+            definition: target_symbols.join("; "),
+            unit: None,
+        },
+    ];
+    let assumptions = vec![
+        "This starter is generated from a source-bounded registry snapshot; sources have not been independently appraised by MIZAN.".into(),
+        "Every target statement is a research hypothesis or biomarker classification, not a clinical recommendation.".into(),
+        "No experimental, preclinical, animal, or clinical result has been generated by MIZAN for this dossier.".into(),
+        "United States regulatory status must not be generalized to Indonesia or another jurisdiction.".into(),
+        "No human dose, treatment schedule, or patient-specific prescribing instruction may be inferred from this dossier.".into(),
+    ];
+    let causal_mechanism = mechanism_notes.join(" ");
+    let context = ResearchContext {
+        population: subtype.to_string(),
+        time_period: snapshot_date.to_string(),
+        geography: "Source jurisdictions vary; FDA approvals refer to the United States. Indonesian approval, availability, reimbursement, and local practice have not been assessed.".into(),
+        causal_mechanism,
+        confounders: vec![
+            "Disease and molecular-subtype heterogeneity".into(),
+            "Age, stage, disease severity, and comorbidities".into(),
+            "Prior and concurrent treatments".into(),
+            "Evidence-source date, study design, selection bias, and endpoint choice".into(),
+            "Regulatory jurisdiction and access differences".into(),
+        ],
+        generalization_boundary: "Research starter only. No efficacy, safety, dose, diagnosis, or treatment conclusion is established. Each hypothesis requires primary-source review, quality appraisal, adversarial evaluation, and explicit human authorization.".into(),
+    };
+
+    Ok(ResearchDossierInput {
+        question: format!(
+            "Which source-backed biological mechanisms, biomarkers, and research targets should be prioritized for further independent investigation in {disease_name} ({subtype})? This dossier does not request patient treatment advice or human dosing."
+        ),
+        domain: vec!["medicine".into(), "molecular_biology".into(), "disease_research".into()],
+        variables,
+        assumptions,
+        sources: research_sources,
+        hypotheses,
+        evidence: Vec::new(),
+        context,
+        drug_development: None,
+    })
+    #[test]
+    fn disease_research_starter_is_source_linked_empty_of_evidence_and_human_pending() {
+        use crate::research::ResearchDossier;
+        let raw=include_str!("../corpus/disease_research_targets.json");
+        let input=build_disease_research_input(raw,"primary-pyruvate-dehydrogenase-complex-deficiency").unwrap();
+        assert!(!input.sources.is_empty());
+        assert!(!input.hypotheses.is_empty());
+        assert!(input.evidence.is_empty());
+        assert!(input.drug_development.is_none());
+        assert!(input.sources.iter().any(|source|source.source_id=="med-pdcd-fda" && source.source_class=="REGULATORY_DOCUMENT"));
+        let dossier=ResearchDossier::build(input).unwrap();
+        assert_eq!(dossier.human_review_status,"PENDING_HUMAN_REVIEW");
+        assert_eq!(dossier.analysis.overall_status,"HYPOTHESES_RECORDED_NO_EVIDENCE");
+        assert_eq!(dossier.analysis.methodology_trace.len(),4);
+        assert!(dossier.analysis.methodology_trace.iter().any(|step|step.module_id=="TAHAQQIQ" && step.status=="FALSIFICATION_NOT_PERFORMED"));
+    }
+
+    #[test]
+    fn disease_research_starter_rejects_unknown_disease() {
+        let raw=include_str!("../corpus/disease_research_targets.json");
+        assert!(build_disease_research_input(raw,"unknown-disease").is_err());
+    }
+
 }

@@ -155,6 +155,29 @@ fn run_cli() -> i32 {
                 Err(error) => { eprintln!("mathematics registry rejected: {error}"); 1 }
             }
         }
+        "disease-research-create" => {
+            if args.len() != 2 { eprintln!("disease-research-create syntax: disease-research-create <disease-id>"); return 2; }
+            let path = engine_dir.join("corpus/disease_research_targets.json");
+            let raw = match std::fs::read_to_string(&path) { Ok(value) => value, Err(error) => { eprintln!("cannot read disease registry {}: {error}", path.display()); return 2; } };
+            let input = match registry::build_disease_research_input(&raw, &args[1]) {
+                Ok(value) => value, Err(error) => { eprintln!("disease research starter rejected: {error}"); return 1; }
+            };
+            let dossier = match ResearchDossier::build(input) {
+                Ok(value) => value, Err(error) => { eprintln!("disease research dossier rejected: {error}"); return 1; }
+            };
+            let record_sha256 = match ledger.record_research_dossier(&dossier) {
+                Ok(value) => value, Err(error) => { eprintln!("disease research dossier persistence failed: {error}"); return 2; }
+            };
+            println!("{}", serde_json::to_string_pretty(&serde_json::json!({
+                "status": "RESEARCH_STARTER_CREATED_NO_EVIDENCE",
+                "disease_id": args[1],
+                "dossier": dossier,
+                "record_sha256": record_sha256,
+                "human_review_required": true,
+                "no_clinical_recommendation": true
+            })).expect("serialize disease research starter"));
+            0
+        }
         "disease-targets" => {
             if args.len() > 2 { eprintln!("disease-targets syntax: disease-targets [disease-or-target-query]"); return 2; }
             let path = engine_dir.join("corpus/disease_research_targets.json");
@@ -641,6 +664,7 @@ fn print_usage() {
     println!("        mizan number-theory <POSITIVE_INTEGER_UP_TO_1E12>");
     println!("        mizan amicable-pairs <LIMIT_2_TO_1000000>");
     println!("        mizan disease-targets [DISEASE_OR_TARGET_QUERY]");
+    println!("        mizan disease-research-create DISEASE_ID");
     println!("        mizan corpus-import MANIFEST_JSON CHUNKS_JSONL");
     println!("        mizan corpus-search TEXT [LIMIT]");
     println!("        mizan corpus-stats");
