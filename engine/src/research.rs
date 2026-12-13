@@ -46,6 +46,8 @@ pub struct ResearchSource {
     pub page_or_folio: Option<String>,
     #[serde(default)]
     pub text_verification_status: Option<String>,
+    #[serde(default)]
+    pub iiif_manifest_url: Option<String>,
 }
 
 fn default_source_class() -> String { "UNCLASSIFIED".into() }
@@ -290,6 +292,10 @@ fn normalize(mut input: ResearchDossierInput) -> Result<ResearchDossierInput, St
         source.witness_id = source.witness_id.take().map(|value| value.trim().to_string()).filter(|value| !value.is_empty());
         source.page_or_folio = source.page_or_folio.take().map(|value| value.trim().to_string()).filter(|value| !value.is_empty());
         source.text_verification_status = source.text_verification_status.take().map(|value| value.trim().to_ascii_uppercase()).filter(|value| !value.is_empty());
+        source.iiif_manifest_url = source.iiif_manifest_url.take().map(|value| value.trim().to_string()).filter(|value| !value.is_empty());
+        if source.iiif_manifest_url.as_deref().map(|url| !url.starts_with("https://")).unwrap_or(false) {
+            return Err(format!("source {} has a non-HTTPS IIIF manifest URL", source.source_id));
+        }
         let allowed_source_classes = ["QURAN", "HADITH", "TAFSIR", "CLASSICAL_MEDICAL_TEXT", "MANUSCRIPT_CATALOGUE", "HISTORICAL_ACCOUNT", "PRIMARY_EXPERIMENTAL_STUDY", "PRECLINICAL_STUDY", "CLINICAL_TRIAL", "SYSTEMATIC_REVIEW", "META_ANALYSIS", "GUIDELINE", "REGULATORY_DOCUMENT", "PHARMACOPEIA_STANDARD", "OTHER", "UNCLASSIFIED"];
         if !allowed_source_classes.contains(&source.source_class.as_str()) {
             return Err(format!("unsupported research source class: {}", source.source_class));
@@ -659,7 +665,7 @@ mod tests {
             domain: vec!["Biology".into(), " biology ".into()],
             variables: vec![ResearchVariable { name: "Y".into(), definition: "Measured outcome".into(), unit: Some("mg/L".into()) }],
             assumptions: vec!["  Stable measurement protocol ".into()],
-            sources: vec![ResearchSource { source_id: "s1".into(), citation: "Study 1".into(), url: "https://example.org/study".into(), license: "CC-BY-4.0".into(), source_class: "CLINICAL_TRIAL".into(), epistemic_status: "UNVERIFIED".into(), witness_id: None, page_or_folio: None, text_verification_status: None }],
+            sources: vec![ResearchSource { source_id: "s1".into(), citation: "Study 1".into(), url: "https://example.org/study".into(), license: "CC-BY-4.0".into(), source_class: "CLINICAL_TRIAL".into(), epistemic_status: "UNVERIFIED".into(), witness_id: None, page_or_folio: None, text_verification_status: None, iiif_manifest_url: None }],
             hypotheses: vec![
                 ResearchHypothesis { hypothesis_id: "h1".into(), statement: "X increases Y".into(), premises: vec!["Premise A".into()] },
                 ResearchHypothesis { hypothesis_id: "h2".into(), statement: "X has no effect on Y".into(), premises: vec![] },
@@ -774,6 +780,7 @@ mod tests {
             witness_id: Some("BL Or 9128".into()),
             page_or_folio: Some("87v".into()),
             text_verification_status: Some("IMAGE_ONLY_NOT_TRANSCRIBED".into()),
+            iiif_manifest_url: Some("https://www.qdl.qa/en/iiif/81055/vdc_100048155982.0x000001/manifest".into()),
         });
         value.evidence[0].source_id = Some("historical-ms".into());
         assert!(ResearchDossier::build(value.clone()).unwrap_err().contains("without chunk, page/folio, and excerpt SHA-256"));
