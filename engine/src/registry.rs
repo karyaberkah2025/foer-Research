@@ -290,6 +290,12 @@ pub fn build_disease_research_input(raw: &str, disease_id: &str) -> Result<Resea
         context,
         drug_development: None,
     })
+}
+
+#[cfg(test)]
+mod disease_starter_tests {
+    use super::*;
+
     #[test]
     fn disease_research_starter_is_source_linked_empty_of_evidence_and_human_pending() {
         use crate::research::ResearchDossier;
