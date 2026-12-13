@@ -994,6 +994,7 @@ mod tests {
                     witness_id: Some("British Library Oriental Manuscripts, Or 9128".into()),
                     page_or_folio: Some("87v".into()),
                     text_verification_status: Some("TRANSCRIPTION_UNVERIFIED".into()),
+                    iiif_manifest_url: Some("https://www.qdl.qa/en/iiif/81055/vdc_100048155982.0x000001/manifest".into()),
                 }],
                 hypotheses: vec![ResearchHypothesis {
                     hypothesis_id: "h-historical-passage".into(),
