@@ -19,7 +19,7 @@ const DOMAINS: &[Domain] = &[
     Domain { id: "D2", name: "Bias due to deviations from intended interventions", questions: &[
         Question { id: "2.1", prompt: "Were participants aware of their assigned intervention during the trial?" },
         Question { id: "2.2", prompt: "Were carers and people delivering the interventions aware of participants' assigned intervention?" },
-        Question { id: "2.3", prompt: "If Y/PY to 2.1 or 2.2: did trial-context deviations from intended intervention arise?" },
+        Question { id: "2.3", prompt: "If Y/PY/NI to 2.1 or 2.2: did deviations from intended intervention arise because of the trial context?" },
         Question { id: "2.4", prompt: "If Y/PY to 2.3: were these deviations likely to affect the outcome?" },
         Question { id: "2.5", prompt: "If Y/PY/NI to 2.4: were these deviations from intended intervention balanced between groups?" },
         Question { id: "2.6", prompt: "Was an appropriate analysis used to estimate the effect of intervention?" },
@@ -27,9 +27,9 @@ const DOMAINS: &[Domain] = &[
     ]},
     Domain { id: "D3", name: "Bias due to missing outcome data", questions: &[
         Question { id: "3.1", prompt: "Were data for this outcome available for all, or nearly all, randomized participants?" },
-        Question { id: "3.2", prompt: "Is there evidence that the result was not biased by missing outcome data?" },
-        Question { id: "3.3", prompt: "Could missingness in the outcome depend on its true value?" },
-        Question { id: "3.4", prompt: "Is it likely that missingness in the outcome depended on its true value?" },
+        Question { id: "3.2", prompt: "If N/PN/NI to 3.1: is there evidence that the result was not biased by missing outcome data?" },
+        Question { id: "3.3", prompt: "If N/PN to 3.2: could missingness in the outcome depend on its true value?" },
+        Question { id: "3.4", prompt: "If Y/PY/NI to 3.3: is it likely that missingness in the outcome depended on its true value?" },
     ]},
     Domain { id: "D4", name: "Bias in measurement of the outcome", questions: &[
         Question { id: "4.1", prompt: "Was the method of measuring the outcome inappropriate?" },
@@ -83,8 +83,8 @@ pub fn validate_rob2_assessment_json(input_raw: &str, registry_raw: &str) -> Res
     text(&input, "outcome")?;
     text(&input, "timepoint_or_analysis")?;
     let effect = text(&input, "effect_of_interest")?;
-    if !["ASSIGNMENT_TO_INTERVENTION", "ADHERENCE_TO_INTERVENTION"].contains(&effect) {
-        return Err("effect_of_interest must be ASSIGNMENT_TO_INTERVENTION or ADHERENCE_TO_INTERVENTION".into());
+    if effect != "ASSIGNMENT_TO_INTERVENTION" {
+        return Err("this RoB 2 implementation currently supports the effect of assignment to intervention only; adherence-effect signalling logic is not implemented".into());
     }
     let registry: Value = serde_json::from_str(registry_raw)
         .map_err(|e| format!("invalid disease/target/source registry JSON: {e}"))?;
