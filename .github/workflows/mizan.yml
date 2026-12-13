@@ -393,6 +393,7 @@ jobs:
           "$BIN" research-create examples/research/smoking-attributable-fraction-generalization.json > .mizan/research-real-generalization-created.json
           "$BIN" research-create examples/research/paclitaxel-plant-derived-anticancer.json > .mizan/research-real-paclitaxel-created.json
           "$BIN" research-create examples/research/quran-honey-and-hadith-black-seed.json > .mizan/research-real-honey-black-seed-created.json
+          "$BIN" research-create examples/research/ibn-zuhr-or9128-manuscript-witness.json > .mizan/research-real-ibn-zuhr-created.json
           "$BIN" research-verify > .mizan/research-real-dossier-chain.json
 
           CAUSAL_ID="$(python3 -c 'import json; print(json.load(open(".mizan/research-real-causality-created.json"))["dossier"]["dossier_id"])')"
@@ -432,6 +433,7 @@ jobs:
           generalization = json.loads((root / "research-real-generalization-created.json").read_text())
           paclitaxel = json.loads((root / "research-real-paclitaxel-created.json").read_text())
           honey_black_seed = json.loads((root / "research-real-honey-black-seed-created.json").read_text())
+          ibn_zuhr = json.loads((root / "research-real-ibn-zuhr-created.json").read_text())
           dossiers = json.loads((root / "research-real-dossier-chain.json").read_text())
           history = json.loads((root / "research-real-review-history.json").read_text())
           reviews = json.loads((root / "research-real-review-chain.json").read_text())
@@ -449,6 +451,17 @@ jobs:
           assert {item["hypothesis_id"]: item["disposition"] for item in plant["analysis"]["hypothesis_assessments"]}["h-crude-extract-equivalence"] == "INCONCLUSIVE_EVIDENCE_ONLY"
           assert {item["hypothesis_id"]: item["disposition"] for item in plant["analysis"]["hypothesis_assessments"]}["h-raw-bark-sustainable-supply"] == "REFUTING_EVIDENCE_RECORDED_REQUIRES_HUMAN_REVIEW"
           assert [step["module_id"] for step in plant["analysis"]["methodology_trace"]] == ["TARTEEB", "ISTIDLAL", "TAHAQQIQ", "UMRAN"]
+          formulation = plant["drug_development"]
+          assert formulation["candidate_id"] == "paclitaxel-albumin-bound-reference"
+          assert formulation["development_stage"] == "REGULATORY_APPROVED"
+          assert formulation["human_use_status"] == "REGULATORY_LABEL_REFERENCE_ONLY"
+          components = {item["component_name"]: item for item in formulation["formulation"]["components"]}
+          assert components["Paclitaxel USP"]["amount_value"] == "100"
+          assert components["Paclitaxel USP"]["amount_unit"] == "mg per single-dose vial"
+          assert components["Human albumin (with sodium caprylate and sodium acetyltryptophanate)"]["amount_value"] == "900"
+          assert components["0.9% Sodium Chloride Injection USP"]["amount_value"] == "20"
+          assert formulation["dose_evidence"] == [], "reference formulation fixture must not invent a patient dosing regimen"
+          assert formulation["formulation"]["quality_attributes"][0]["specification"].startswith("5 mg/mL")
           traditional = honey_black_seed["dossier"]
           assert traditional["human_review_status"] == "PENDING_HUMAN_REVIEW"
           assert [source["source_class"] for source in traditional["sources"]] == ["QURAN", "HADITH", "META_ANALYSIS", "META_ANALYSIS", "SYSTEMATIC_REVIEW"]
@@ -459,7 +472,16 @@ jobs:
           assert {item["hypothesis_id"]: item["disposition"] for item in traditional["analysis"]["hypothesis_assessments"]}["h-honey-chronic-wound-outcomes"] == "MIXED_SUPPORTING_AND_REFUTING_EVIDENCE_REQUIRES_HUMAN_REVIEW"
           assert {item["hypothesis_id"]: item["disposition"] for item in traditional["analysis"]["hypothesis_assessments"]}["h-nigella-high-certainty-generalized-efficacy"] == "REFUTING_EVIDENCE_RECORDED_REQUIRES_HUMAN_REVIEW"
           assert [step["module_id"] for step in traditional["analysis"]["methodology_trace"]] == ["TARTEEB", "ISTIDLAL", "TAHAQQIQ", "UMRAN"]
-          assert dossiers["status"] == "RESEARCH_DOSSIER_CHAIN_VALID" and dossiers["verified_records"] == 5
+          historical = ibn_zuhr["dossier"]
+          assert historical["human_review_status"] == "PENDING_HUMAN_REVIEW"
+          witness = next(source for source in historical["sources"] if source["source_class"] == "CLASSICAL_MEDICAL_TEXT")
+          assert witness["witness_id"] == "British Library Oriental Manuscripts, Or 9128"
+          assert witness["page_or_folio"] == "ff. 1r-234r; folio-level review still required"
+          assert witness["text_verification_status"] == "IMAGE_ONLY_NOT_TRANSCRIBED"
+          assert "iiif" in witness["url"].lower()
+          catalogue_evidence = next(item for item in historical["evidence"] if item["evidence_id"] == "e-or9128-catalogue-identity")
+          assert catalogue_evidence["source_id"] == "qdl-ibn-zuhr-or9128-catalogue"
+          assert dossiers["status"] == "RESEARCH_DOSSIER_CHAIN_VALID" and dossiers["verified_records"] == 6
           assert accepted["decision"] == "ACCEPTED" and accepted["actor"] == "test-authority-ci-only"
           assert rejected["decision"] == "REJECTED" and rejected["actor"] == "test-authority-ci-only"
           assert history["count"] == 2
