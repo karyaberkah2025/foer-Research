@@ -248,6 +248,7 @@ jobs:
           cargo run --locked -- disease-targets GFAP > .mizan/disease-query.json
           cargo test --locked clinical_evidence::tests -- --test-threads=1
           cargo run --locked -- clinical-evidence-assess tests/fixtures/clinical-evidence-assessment.json > .mizan/clinical-evidence-assessment.json
+          cargo run --locked -- clinical-source-verify tests/fixtures/clinical-source-packet.json tests/fixtures/clinical-source-artifact.fixture tests/fixtures/clinical-source-extract.txt > .mizan/clinical-source-verification.json
           python3 - <<'PY'
           import json, pathlib
           m=json.loads(pathlib.Path(".mizan/math-catalog.json").read_text())
@@ -255,6 +256,7 @@ jobs:
           d=json.loads(pathlib.Path(".mizan/disease-targets.json").read_text())
           dq=json.loads(pathlib.Path(".mizan/disease-query.json").read_text())
           clinical=json.loads(pathlib.Path(".mizan/clinical-evidence-assessment.json").read_text())
+          source_check=json.loads(pathlib.Path(".mizan/clinical-source-verification.json").read_text())
           assert m["scholar_count"] == 10 and m["contribution_count"] == 10
           assert mq["scholar_count"] == 1 and mq["scholars"][0]["scholar_id"] == "al-samawal"
           assert d["disease_count"] == 9 and d["target_count"] == 15
@@ -266,7 +268,15 @@ jobs:
           assert clinical["clinical_conclusion_inferred"] is False and clinical["clinical_recommendation_generated"] is False
           assert clinical["records"][0]["source_link_status"] == "SOURCE_LINKED_TO_TARGET_AND_DISEASE"
           assert clinical["records"][0]["human_review_status"] == "PENDING_HUMAN_APPRAISAL"
-          print("mathematics, disease-target, and clinical evidence intake CLI tests passed; no clinical grading or recommendation emitted")
+          assert source_check["report_status"] == "PRIMARY_SOURCE_PACKET_INTEGRITY_CHECKED_PENDING_HUMAN_REVIEW"
+          assert source_check["source_identity_status"] == "REGISTRY_SOURCE_AND_BIBLIOGRAPHIC_IDENTIFIERS_MATCHED"
+          assert source_check["source_reference"]["doi"] == "10.1056/NEJMoa1903387"
+          assert len(source_check["source_artifact_sha256"]) == 64 and len(source_check["extracted_text_sha256"]) == 64
+          assert source_check["excerpt_count"] == 1 and source_check["verified_excerpts"][0]["exact_occurrences"] == 1
+          assert source_check["source_authentication_status"] == "NOT_INDEPENDENTLY_AUTHENTICATED_BY_MIZAN"
+          assert source_check["extraction_fidelity_status"] == "NOT_INDEPENDENTLY_VERIFIED"
+          assert source_check["fixture_marker"] == "SYNTHETIC_CI_FIXTURE_NOT_ARTICLE_CONTENT"
+          print("clinical evidence intake and primary-source packet integrity CLI tests passed; source authentication and extraction fidelity remain explicit human-review limits")
           PY
       - name: Validate bounded integer number theory and RAS approval provenance
         shell: bash

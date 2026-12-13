@@ -225,6 +225,35 @@ fn run_cli() -> i32 {
                 Err(error) => { eprintln!("clinical evidence intake rejected: {error}"); 1 }
             }
         }
+        "clinical-source-verify" => {
+            if args.len() != 4 {
+                eprintln!("clinical-source-verify syntax: clinical-source-verify <packet.json> <original-source-bytes> <extracted-text.txt>");
+                return 2;
+            }
+            let packet_raw = match std::fs::read_to_string(&args[1]) {
+                Ok(value) => value,
+                Err(error) => { eprintln!("cannot read clinical source packet {}: {error}", args[1]); return 2; }
+            };
+            let original_artifact = match std::fs::read(&args[2]) {
+                Ok(value) => value,
+                Err(error) => { eprintln!("cannot read original clinical source artifact {}: {error}", args[2]); return 2; }
+            };
+            let extracted_text = match std::fs::read_to_string(&args[3]) {
+                Ok(value) => value,
+                Err(error) => { eprintln!("cannot read extracted clinical source text {}: {error}", args[3]); return 2; }
+            };
+            let registry_path = engine_dir.join("corpus/disease_research_targets.json");
+            let registry_raw = match std::fs::read_to_string(&registry_path) {
+                Ok(value) => value,
+                Err(error) => { eprintln!("cannot read disease/target/source registry {}: {error}", registry_path.display()); return 2; }
+            };
+            match clinical_evidence::verify_primary_source_packet_json(
+                &packet_raw, &registry_raw, &original_artifact, &extracted_text
+            ) {
+                Ok(report) => { println!("{}", serde_json::to_string_pretty(&report).unwrap()); 0 }
+                Err(error) => { eprintln!("clinical source packet rejected: {error}"); 1 }
+            }
+        }
         "disease-targets" => {
             if args.len() > 2 { eprintln!("disease-targets syntax: disease-targets [disease-or-target-query]"); return 2; }
             let path = engine_dir.join("corpus/disease_research_targets.json");
@@ -715,6 +744,7 @@ fn print_usage() {
     println!("        mizan disease-targets [DISEASE_OR_TARGET_QUERY]");
     println!("        mizan disease-research-create DISEASE_ID");
     println!("        mizan clinical-evidence-assess RECORDS_JSON");
+    println!("        mizan clinical-source-verify PACKET_JSON ORIGINAL_BYTES EXTRACTED_TEXT");
     println!("        mizan corpus-import MANIFEST_JSON CHUNKS_JSONL");
     println!("        mizan corpus-search TEXT [LIMIT]");
     println!("        mizan corpus-stats");

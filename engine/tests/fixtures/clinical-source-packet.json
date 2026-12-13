@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "registry_id": "MIZAN-CLINICAL-SOURCE-PACKET-v1",
+  "packet_id": "synthetic-polo-source-packet",
+  "source_id": "med-pancreas-polo-primary",
+  "disease_id": "metastatic-pancreatic-ductal-adenocarcinoma",
+  "target_id": "pdac-brca1-brca2-palb2",
+  "source_url": "https://pubmed.ncbi.nlm.nih.gov/31157963/",
+  "full_text_url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC6810605/",
+  "doi": "10.1056/NEJMoa1903387",
+  "pmid": "31157963",
+  "pmcid": "PMC6810605",
+  "retrieved_on": "2026-12-13",
+  "artifact_format": "SYNTHETIC_FIXTURE",
+  "extraction_method": "SYNTHETIC_FIXTURE",
+  "extractor": "MIZAN_CI_SYNTHETIC_FIXTURE",
+  "extractor_version": "1",
+  "rights_basis": "SYNTHETIC_TEST_FIXTURE",
+  "fixture_marker": "SYNTHETIC_CI_FIXTURE_NOT_ARTICLE_CONTENT",
+  "excerpts": [
+    {
+      "excerpt_id": "synthetic-excerpt-001",
+      "claim_id": "SYNTHETIC_CLAIM_NOT_CLINICAL",
+      "location": "SYNTHETIC_FIXTURE_LOCATION_NOT_A_REAL_PAGE",
+      "exact_text": "SYNTHETIC-ONLY unique excerpt used to test exact byte anchoring."
+    }
+  ]
+}

@@ -50,7 +50,8 @@
       "source_ids": [
         "med-pancreas-nci",
         "med-pancreas-asco",
-        "med-pancreas-fda"
+        "med-pancreas-fda",
+        "med-pancreas-polo-primary"
       ],
       "review_status": "SOURCE_BACKED_INITIAL_REGISTRY_ENTRY"
     },
@@ -190,7 +191,8 @@
       "rationale": "Germline BRCA1/2 and other homologous-recombination alterations can inform treatment selection; evidence and options vary by gene, setting and regulatory jurisdiction.",
       "source_ids": [
         "med-pancreas-asco",
-        "med-pancreas-nci"
+        "med-pancreas-nci",
+        "med-pancreas-polo-primary"
       ],
       "safety_boundary": "Do not equate all PALB2/BRCA findings with the same regulatory indication."
     },
@@ -448,6 +450,19 @@
       "published_or_updated": "Approved 2026-08-26",
       "source_type": "REGULATORY_APPROVAL",
       "accessed_on": "2026-12-13"
+    },
+    {
+      "source_id": "med-pancreas-polo-primary",
+      "title": "Maintenance Olaparib for Germline BRCA-Mutated Metastatic Pancreatic Cancer (POLO phase III randomized trial)",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/31157963/",
+      "full_text_url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC6810605/",
+      "publisher": "The New England Journal of Medicine; bibliographic record indexed by PubMed/NLM",
+      "published_or_updated": "Published 2019-07-25; DOI 10.1056/NEJMoa1903387; PMID 31157963; PMCID PMC6810605",
+      "source_type": "PRIMARY_CLINICAL_STUDY",
+      "accessed_on": "2026-12-13",
+      "doi": "10.1056/NEJMoa1903387",
+      "pmid": "31157963",
+      "pmcid": "PMC6810605"
     }
   ]
 }

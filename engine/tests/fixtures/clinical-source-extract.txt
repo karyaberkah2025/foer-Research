@@ -1,0 +1,3 @@
+MIZAN SYNTHETIC SOURCE EXTRACT.
+SYNTHETIC-ONLY unique excerpt used to test exact byte anchoring.
+No clinical data, patient outcomes, doses or medical claims are represented.
