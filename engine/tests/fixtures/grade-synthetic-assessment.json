@@ -1,0 +1,109 @@
+{
+  "schema_version": 1,
+  "registry_id": "MIZAN-GRADE-OUTCOME-ASSESSMENT-v1",
+  "assessment_id": "grade-polo-pfs-synthetic-v1",
+  "disease_id": "metastatic-pancreatic-ductal-adenocarcinoma",
+  "target_id": "pdac-brca1-brca2-palb2",
+  "outcome_id": "progression-free-survival",
+  "outcome": "Progression-free survival assessed by blinded independent central review",
+  "population": "Adults with metastatic pancreatic adenocarcinoma and germline BRCA1/2 mutation who had not progressed during first-line platinum-based chemotherapy",
+  "comparator": "Placebo plus maintenance standard care",
+  "timepoint_or_analysis": "POLO primary PFS analysis; data cut-off 2019-01-15",
+  "effect_measure": "Hazard ratio",
+  "evidence_set": [
+    {
+      "evidence_id": "synthetic-polo-pfs-evidence-1",
+      "result_id": "POLO-DCO1-PFS-BICR",
+      "source_id": "med-pancreas-polo-primary",
+      "outcome_id": "progression-free-survival",
+      "study_design": "RANDOMIZED_CONTROLLED_TRIAL",
+      "risk_of_bias_tool": "ROB_2",
+      "risk_of_bias_judgement": "NOT_ASSESSED",
+      "sample_size": 154,
+      "effect_estimate": 0.53,
+      "confidence_interval": {
+        "lower": 0.35,
+        "upper": 0.82
+      },
+      "evidence_excerpt_ids": [
+        "SYNTHETIC-EXCERPT-POLO-PFS-1"
+      ]
+    }
+  ],
+  "downgrade_domains": [
+    {
+      "domain": "RISK_OF_BIAS",
+      "judgement": "NOT_ASSESSED",
+      "rationale": "Synthetic CI placeholder; no clinical appraisal performed.",
+      "evidence_excerpt_ids": [
+        "SYNTHETIC-RISK_OF_BIAS-EXCERPT"
+      ]
+    },
+    {
+      "domain": "INCONSISTENCY",
+      "judgement": "NOT_ASSESSED",
+      "rationale": "Synthetic CI placeholder; no clinical appraisal performed.",
+      "evidence_excerpt_ids": [
+        "SYNTHETIC-INCONSISTENCY-EXCERPT"
+      ]
+    },
+    {
+      "domain": "INDIRECTNESS",
+      "judgement": "NOT_ASSESSED",
+      "rationale": "Synthetic CI placeholder; no clinical appraisal performed.",
+      "evidence_excerpt_ids": [
+        "SYNTHETIC-INDIRECTNESS-EXCERPT"
+      ]
+    },
+    {
+      "domain": "IMPRECISION",
+      "judgement": "NOT_ASSESSED",
+      "rationale": "Synthetic CI placeholder; no clinical appraisal performed.",
+      "evidence_excerpt_ids": [
+        "SYNTHETIC-IMPRECISION-EXCERPT"
+      ]
+    },
+    {
+      "domain": "PUBLICATION_BIAS",
+      "judgement": "NOT_ASSESSED",
+      "rationale": "Synthetic CI placeholder; no clinical appraisal performed.",
+      "evidence_excerpt_ids": [
+        "SYNTHETIC-PUBLICATION_BIAS-EXCERPT"
+      ]
+    }
+  ],
+  "upgrade_domains": [
+    {
+      "domain": "LARGE_EFFECT",
+      "judgement": "NOT_ASSESSED",
+      "rationale": "Synthetic CI placeholder; no clinical appraisal performed.",
+      "evidence_excerpt_ids": [
+        "SYNTHETIC-LARGE_EFFECT-EXCERPT"
+      ]
+    },
+    {
+      "domain": "DOSE_RESPONSE",
+      "judgement": "NOT_ASSESSED",
+      "rationale": "Synthetic CI placeholder; no clinical appraisal performed.",
+      "evidence_excerpt_ids": [
+        "SYNTHETIC-DOSE_RESPONSE-EXCERPT"
+      ]
+    },
+    {
+      "domain": "PLAUSIBLE_RESIDUAL_CONFOUNDING",
+      "judgement": "NOT_ASSESSED",
+      "rationale": "Synthetic CI placeholder; no clinical appraisal performed.",
+      "evidence_excerpt_ids": [
+        "SYNTHETIC-PLAUSIBLE_RESIDUAL_CONFOUNDING-EXCERPT"
+      ]
+    }
+  ],
+  "final_certainty": "MODERATE",
+  "overall_rationale": "Synthetic fixture only. The selected certainty is a test value and is not a judgement about olaparib or pancreatic cancer.",
+  "overall_evidence_excerpt_ids": [
+    "SYNTHETIC-OVERALL-EXCERPT"
+  ],
+  "reviewer_id": "ci-synthetic-reviewer",
+  "reviewed_on": "2026-12-14",
+  "fixture_marker": "SYNTHETIC_CI_FIXTURE_NOT_CLINICAL_ASSESSMENT"
+}
