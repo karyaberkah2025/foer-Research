@@ -183,6 +183,9 @@ pub fn prove_sequence_candidate(
     candidate: &SequenceConjecture,
     engine_dir: &Path,
 ) -> SequenceProofReport {
+    if candidate.selected_family == "GEOMETRIC_INTEGER_RATIO" {
+        return prove_geometric_sequence_candidate(config, candidate, engine_dir);
+    }
     if let Some(order) = recurrence_order_from_family(&candidate.selected_family) {
         return prove_linear_recurrence_candidate(config, candidate, engine_dir, order);
     }
@@ -1215,6 +1218,170 @@ theorem {theorem_name} :
     report
 }
 
+fn validate_geometric_candidate(candidate: &SequenceConjecture) -> Result<(i128, i128), String> {
+    if candidate.selected_family != "GEOMETRIC_INTEGER_RATIO"
+        || candidate.family_selection_status != "ONE_FAMILY_SURVIVED_HOLDOUT"
+        || candidate.status != "UNPROVEN_CONJECTURE"
+        || candidate.method != "MULTI_FAMILY_SEQUENCE_HYPOTHESES_WITH_SHARED_HOLDOUT" {
+        return Err("candidate is not a uniquely selected, holdout-surviving geometric conjecture".into());
+    }
+    if candidate.observations.len() < 4
+        || candidate.observed_count != candidate.observations.len()
+        || candidate.training_observations != candidate.observations[..candidate.observations.len() - 1] {
+        return Err("geometric candidate observation/training provenance is inconsistent or insufficient".into());
+    }
+    if candidate.holdout_index != candidate.training_observations.len()
+        || candidate.holdout_observation != *candidate.observations.last().unwrap()
+        || candidate.holdout_prediction != candidate.holdout_observation
+        || !candidate.holdout_match
+        || candidate.next_index != candidate.observations.len() {
+        return Err("geometric candidate holdout or next-index metadata is inconsistent".into());
+    }
+
+    let matching = candidate.family_hypotheses.iter()
+        .filter(|hypothesis| hypothesis.family == "GEOMETRIC_INTEGER_RATIO")
+        .collect::<Vec<_>>();
+    if matching.len() != 1 {
+        return Err("candidate must contain exactly one geometric family hypothesis".into());
+    }
+    let hypothesis = matching[0];
+    if !hypothesis.training_exact_match
+        || !hypothesis.holdout_match
+        || hypothesis.status != "HOLDOUT_SURVIVED"
+        || hypothesis.holdout_prediction != candidate.holdout_observation
+        || hypothesis.next_prediction != candidate.next_prediction
+        || hypothesis.parameters.len() != 2 {
+        return Err("geometric family hypothesis does not satisfy the shared discovery contract".into());
+    }
+    if candidate.family_hypotheses.iter()
+        .any(|item| item.family != "GEOMETRIC_INTEGER_RATIO" && item.holdout_match) {
+        return Err("another model family also survived the holdout; geometric selection must remain explicitly ambiguous".into());
+    }
+
+    let initial = hypothesis.parameters[0].parse::<i128>()
+        .map_err(|error| format!("geometric initial value is not a signed i128 integer: {error}"))?;
+    let ratio = hypothesis.parameters[1].parse::<i128>()
+        .map_err(|error| format!("geometric ratio is not a signed i128 integer: {error}"))?;
+    if candidate.observations[0] != initial {
+        return Err("geometric initial parameter does not match the first observation".into());
+    }
+
+    let mut expected = initial;
+    for (index, observed) in candidate.observations.iter().enumerate() {
+        if expected != *observed {
+            return Err(format!("geometric ratio does not reproduce observation {index}: predicted {expected}, observed {observed}"));
+        }
+        expected = expected.checked_mul(ratio)
+            .ok_or_else(|| format!("geometric model overflowed i128 after observation {index}"))?;
+    }
+    if expected != candidate.next_prediction {
+        return Err(format!("geometric next term differs from candidate report: computed {expected}, reported {}", candidate.next_prediction));
+    }
+    Ok((initial, ratio))
+}
+
+fn prove_geometric_sequence_candidate(
+    config: &MizanConfig,
+    candidate: &SequenceConjecture,
+    engine_dir: &Path,
+) -> SequenceProofReport {
+    let suffix = candidate.conjecture_id.strip_prefix("seq-").unwrap_or("");
+    let safe_id = !suffix.is_empty()
+        && suffix.len() <= 64
+        && suffix.bytes().all(|byte| byte.is_ascii_hexdigit());
+    let mut report = SequenceProofReport {
+        proof_id: format!("proof-{}", if safe_id { suffix } else { "invalid" }),
+        conjecture_id: candidate.conjecture_id.clone(),
+        created_at_unix_ms: now_unix_ms(),
+        status: "FORMALIZATION_UNSUPPORTED".into(),
+        formalization: "INTEGER_GEOMETRIC_SEQUENCE_KERNEL_V1".into(),
+        theorem_name: String::new(),
+        statement: String::new(),
+        candidate_model: "integer geometric recurrence model".into(),
+        generated_lean_path: String::new(),
+        generated_lean_sha256: String::new(),
+        artifact_sha256: String::new(),
+        lean_version: "not-invoked".into(),
+        axiom_dependencies: Vec::new(),
+        checked_observations: candidate.observations.len(),
+        diagnostics: Vec::new(),
+        scope_limit: "The Lean kernel theorem proves the universal recurrence equation for the explicitly defined Int-valued geometric model, and verifies every recorded observation, the holdout, and the reported next term. Finite observations and holdout survival do not prove that this recurrence is the unique law generating an unknown sequence.".into(),
+    };
+    if !safe_id {
+        report.diagnostics.push("candidate identifier is not a generated seq-<hex> identifier".into());
+        return report;
+    }
+    let (initial, ratio) = match validate_geometric_candidate(candidate) {
+        Ok(values) => values,
+        Err(error) => {
+            report.diagnostics.push(error);
+            return report;
+        }
+    };
+
+    let suffix = suffix.to_ascii_lowercase();
+    let model_name = format!("mizan_seq_{suffix}_model");
+    let recurrence_name = format!("mizan_seq_{suffix}_recurrence");
+    let observations_name = format!("mizan_seq_{suffix}_observations");
+    let theorem_name = format!("mizan_seq_{suffix}_formal_bundle");
+    let recurrence_statement = format!(
+        "∀ n : Nat, {model_name} (n + 1) = ({ratio} : Int) * {model_name} n"
+    );
+    let mut concrete_checks = candidate.observations.iter().enumerate()
+        .map(|(index, value)| format!("{model_name} {index} = ({value} : Int)"))
+        .collect::<Vec<_>>();
+    concrete_checks.push(format!(
+        "{model_name} {} = ({} : Int)",
+        candidate.next_index, candidate.next_prediction
+    ));
+    let concrete_statement = concrete_checks.join(" ∧ ");
+    report.theorem_name = theorem_name.clone();
+    report.candidate_model = format!("a(0) = {initial}; a(n+1) = {ratio} * a(n)");
+    report.statement = format!("({recurrence_statement}) ∧ ({concrete_statement})");
+
+    let source = format!(
+        r#"import {module}
+
+/- Generated from a validated integer geometric-ratio candidate.
+   The theorem proves the explicit recursive model, not uniqueness from finite data. -/
+def {model_name} : Nat → Int
+  | 0 => ({initial} : Int)
+  | n + 1 => ({ratio} : Int) * {model_name} n
+
+theorem {recurrence_name} :
+    {recurrence_statement} := by
+  intro n
+  rfl
+
+theorem {observations_name} :
+    ({concrete_statement}) := by
+  norm_num [{model_name}]
+
+theorem {theorem_name} :
+    ({recurrence_statement}) ∧ ({concrete_statement}) := by
+  exact ⟨{recurrence_name}, {observations_name}⟩
+
+#print axioms {theorem_name}
+"#,
+        module = config.lean.module,
+    );
+    let relative = PathBuf::from(".mizan").join("discovery").join(format!("{suffix}.lean"));
+    if !verify_generated_lean_source(config, engine_dir, &relative, &source, &theorem_name, &mut report) {
+        return report;
+    }
+    report.status = "FORMALLY_PROVEN".into();
+    report.checked_observations = candidate.observations.len();
+    report.diagnostics.push("Lean kernel checked the universal integer geometric recurrence equation and every recorded observation, including the holdout and next-term prediction.".into());
+    report.diagnostics.push(format!(
+        "Lean kernel axiom audit passed with dependencies: {}",
+        if report.axiom_dependencies.is_empty() { "(none)".into() } else { report.axiom_dependencies.join(", ") }
+    ));
+    report.diagnostics.push(format!("Generated source SHA-256: {}", report.generated_lean_sha256));
+    report.diagnostics.push(format!("Trusted artifact SHA-256: {}", report.artifact_sha256));
+    report.diagnostics.push("This theorem concerns the explicitly defined integer geometric model; it does not establish uniqueness of a generating law from finite observations.".into());
+    report
+}
+
 fn verify_generated_lean_source(
     config: &MizanConfig,
     engine_dir: &Path,
@@ -1494,16 +1661,44 @@ mod tests {
     }
 
     #[test]
-    fn geometric_candidate_is_kept_empirical_and_never_claimed_as_lean_proven() {
+    fn geometric_candidate_receives_a_validated_lean_model_proof() {
         let engine_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
         let config = MizanConfig::load(&engine_dir.join("mizan.toml")).unwrap();
         let candidate = discover_sequence(&[2, 6, 18, 54, 162]).unwrap();
         let report = prove_sequence_candidate(&config, &candidate, &engine_dir);
         assert_eq!(candidate.selected_family, "GEOMETRIC_INTEGER_RATIO");
+        assert!(report.is_proven(), "{:?}", report.diagnostics);
+        assert_eq!(report.formalization, "INTEGER_GEOMETRIC_SEQUENCE_KERNEL_V1");
+        assert_eq!(report.checked_observations, 5);
+        assert!(report.lean_version.contains("4.19.0"));
+        assert_eq!(report.generated_lean_sha256.len(), 64);
+        assert_eq!(report.artifact_sha256.len(), 64);
+        assert!(report.statement.contains("∀ n : Nat"));
+        assert!(report.statement.contains("(486 : Int)"));
+        assert!(report.diagnostics.iter().any(|item| item.contains("explicitly defined integer geometric model")));
+    }
+
+    #[test]
+    fn geometric_formalizer_rejects_tampered_ratio_before_lean() {
+        let engine_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let config = MizanConfig::load(&engine_dir.join("mizan.toml")).unwrap();
+        let mut candidate = discover_sequence(&[2, 6, 18, 54, 162]).unwrap();
+        let hypothesis = candidate.family_hypotheses.iter_mut()
+            .find(|item| item.family == "GEOMETRIC_INTEGER_RATIO").unwrap();
+        hypothesis.parameters[1] = "99".into();
+        let report = prove_sequence_candidate(&config, &candidate, &engine_dir);
         assert_eq!(report.status, "FORMALIZATION_UNSUPPORTED");
-        assert!(!report.is_proven());
         assert_eq!(report.lean_version, "not-invoked");
-        assert!(report.diagnostics.iter().any(|item| item.contains("No family-specific Lean formalizer")));
+        assert!(report.generated_lean_path.is_empty());
+        assert!(report.diagnostics.iter().any(|item| item.contains("does not reproduce observation")));
+    }
+
+    #[test]
+    fn geometric_formalizer_validates_negative_integer_ratio() {
+        let candidate = discover_sequence(&[-1, 2, -4, 8, -16]).unwrap();
+        assert_eq!(candidate.selected_family, "GEOMETRIC_INTEGER_RATIO");
+        assert_eq!(validate_geometric_candidate(&candidate), Ok((-1, -2)));
+        assert_eq!(candidate.next_prediction, 32);
     }
 
     #[test]
