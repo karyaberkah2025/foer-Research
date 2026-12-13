@@ -14,6 +14,7 @@ from pathlib import Path
 
 ENGINE_DIR = Path(__file__).resolve().parents[1]
 REGISTRY = ENGINE_DIR / "corpus" / "rights_cleared_sources.json"
+MEDICAL_REGISTRY = ENGINE_DIR / "corpus" / "islamic_medical_scholars.json"
 ALLOWED_LICENSES = {"CC0-1.0", "PUBLIC-DOMAIN", "PUBLIC-DOMAIN-MARK-1.0"}
 PAGE_MARKER = re.compile(r"^@@PAGE\s+(.+?)\s*$", re.MULTILINE)
 ARABIC = re.compile(r"[\u0600-\u06ff\u0750-\u077f\u08a0-\u08ff]")
@@ -21,11 +22,20 @@ MAX_CHARS = 1400
 OVERLAP = 120
 MATH_ONLY = re.compile(r"^[A-Za-z0-9٠-٩۰-۹\s.,;:+*/=(){}×÷√<>|²³−-]+$")
 MATH_OPERATOR = re.compile(r"[=+*/×÷<>]|[0-9٠-٩۰-۹]\s*[-−]\s*[0-9٠-٩۰-۹]")
+# These are operational routing tags for corpus indexing, not claims that a scholar
+# formulated the modern MIZAN methodology module.
 MODULE_BY_SCHOLAR = {
     "Muhammad ibn Musa al-Khwarizmi": "TARTEEB",
     "Ibn Sina (Avicenna)": "ISTIDLAL",
+    "Abu Ali al-Husayn ibn Abd Allah Ibn Sina": "ISTIDLAL",
     "Ibn al-Haytham": "TAHAQQIQ",
     "Ibn Khaldun": "UMRAN",
+    "Abu Bakr Muhammad ibn Zakariya al-Razi": "TAHAQQIQ",
+    "Abu al-Qasim Khalaf ibn al-Abbas al-Zahrawi": "TAHAQQIQ",
+    "Ala al-Din Ali ibn Abi al-Hazm al-Qurashi (Ibn al-Nafis)": "ISTIDLAL",
+    "Abu Marwan Abd al-Malik ibn Abi al-Ala ibn Zuhr": "TAHAQQIQ",
+    "Abu al-Walid Muhammad ibn Ahmad ibn Rushd": "ISTIDLAL",
+    "Abu Rayhan Muhammad ibn Ahmad al-Biruni": "TARTEEB",
 }
 
 
@@ -34,8 +44,12 @@ def sha256(data: bytes) -> str:
 
 
 def load_source(source_id: str) -> dict:
-    registry = json.loads(REGISTRY.read_text(encoding="utf-8"))
-    matches = [s for s in registry["sources"] if s["source_id"] == source_id]
+    matches = []
+    for registry_path in (REGISTRY, MEDICAL_REGISTRY):
+        if not registry_path.is_file():
+            continue
+        registry = json.loads(registry_path.read_text(encoding="utf-8"))
+        matches.extend(s for s in registry.get("sources", []) if s.get("source_id") == source_id)
     if len(matches) != 1:
         raise ValueError(f"source_id must match exactly one registered source: {source_id}")
     source = matches[0]
