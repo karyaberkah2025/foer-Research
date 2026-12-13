@@ -422,7 +422,6 @@ fn filter_medical_catalog_json(
         .ok_or_else(|| "catalog sources must be an array".to_string())?;
     let query = query.unwrap_or("").trim().to_lowercase();
     let allowed_modules = ["TARTEEB", "ISTIDLAL", "TAHAQQIQ", "UMRAN"];
-    let mut selected_scholars = Vec::new();
     let mut selected_ids = std::collections::BTreeSet::new();
     for scholar in scholars {
         let scholar_id = scholar.get("scholar_id").and_then(serde_json::Value::as_str)
@@ -433,7 +432,6 @@ fn filter_medical_catalog_json(
             return Err(format!("catalog scholar {scholar_id} has unsupported methodology routing"));
         }
         if query.is_empty() || scholar.to_string().to_lowercase().contains(&query) {
-            selected_scholars.push(scholar.clone());
             selected_ids.insert(scholar_id.to_string());
         }
     }
@@ -457,10 +455,11 @@ fn filter_medical_catalog_json(
             selected_ids.insert(scholar_id.to_string());
         }
     }
-    if !query.is_empty() {
-        selected_scholars.retain(|scholar| scholar.get("scholar_id").and_then(serde_json::Value::as_str)
-            .map(|id| selected_ids.contains(id)).unwrap_or(false));
-    }
+    let selected_scholars = scholars.iter()
+        .filter(|scholar| scholar.get("scholar_id").and_then(serde_json::Value::as_str)
+            .map(|id| selected_ids.contains(id)).unwrap_or(false))
+        .cloned()
+        .collect::<Vec<_>>();
     Ok(serde_json::json!({
         "registry_id": "MIZAN-ISLAMIC-MEDICAL-KNOWLEDGE-CATALOG-v1",
         "catalog_status": "BIBLIOGRAPHIC_METADATA_ONLY",
@@ -528,6 +527,10 @@ mod path_tests {
         assert_eq!(filtered["scholars"][0]["scholar_id"], "ibn-al-nafis");
         assert_eq!(filtered["source_count"], 1);
         assert_eq!(filtered["sources"][0]["shelfmark"], "MS A 43");
+        let by_shelfmark = filter_medical_catalog_json(raw, Some("Or 9128")).unwrap();
+        assert_eq!(by_shelfmark["count"], 1);
+        assert_eq!(by_shelfmark["scholars"][0]["scholar_id"], "ibn-zuhr");
+        assert_eq!(by_shelfmark["source_count"], 1);
     }
 
     #[test]
