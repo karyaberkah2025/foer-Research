@@ -139,6 +139,14 @@ fn run_cli() -> i32 {
                 Err(error) => { eprintln!("number-theory analysis refused: {error}"); 2 }
             }
         }
+        "arithmetic-functions" => {
+            if args.len() != 2 { eprintln!("arithmetic-functions syntax: arithmetic-functions <positive-integer-up-to-1e12>"); return 2; }
+            let value = match args[1].parse::<u64>() { Ok(value) => value, Err(error) => { eprintln!("invalid positive integer: {error}"); return 2; } };
+            match number_theory::analyze_arithmetic_functions(value) {
+                Ok(report) => { println!("{}", serde_json::to_string_pretty(&report).unwrap()); 0 }
+                Err(error) => { eprintln!("arithmetic-functions analysis refused: {error}"); 2 }
+            }
+        }
         "amicable-pairs" => {
             if args.len() != 2 { eprintln!("amicable-pairs syntax: amicable-pairs <limit-2..1000000>"); return 2; }
             let limit = match args[1].parse::<u64>() { Ok(value) => value, Err(error) => { eprintln!("invalid amicable-pairs limit: {error}"); return 2; } };
@@ -701,6 +709,7 @@ fn print_usage() {
     println!("        mizan mathematics-catalog [SCHOLAR_OR_DOMAIN_QUERY]");
     println!("        mizan is-prime <U64>");
     println!("        mizan number-theory <POSITIVE_INTEGER_UP_TO_1E12>");
+    println!("        mizan arithmetic-functions <POSITIVE_INTEGER_UP_TO_1E12>");
     println!("        mizan amicable-pairs <LIMIT_2_TO_1000000>");
     println!("        mizan aliquot-sequence <START_UP_TO_1E12> [MAX_TERMS_1_TO_1000]");
     println!("        mizan disease-targets [DISEASE_OR_TARGET_QUERY]");

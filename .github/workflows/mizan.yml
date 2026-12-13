@@ -277,6 +277,7 @@ jobs:
           cargo run --locked -- is-prime 18446744073709551615 > .mizan/composite-u64.json
           cargo run --locked -- number-theory 220 > .mizan/number-220.json
           cargo run --locked -- number-theory 12 > .mizan/number-12.json
+          cargo run --locked -- arithmetic-functions 12 > .mizan/arithmetic-functions-12.json
           cargo run --locked -- amicable-pairs 300 > .mizan/amicable-300.json
           python3 - <<'PY'
           import json, pathlib
@@ -286,6 +287,12 @@ jobs:
           n=json.loads((root/"number-220.json").read_text())
           assert n["proper_divisor_sum"] == 284 and n["amicable_partner"] == 284 and n["proof_status"].startswith("EXACT_ALGORITHMIC")
           assert json.loads((root/"number-12.json").read_text())["classification"] == "ABUNDANT"
+          arithmetic=json.loads((root/"arithmetic-functions-12.json").read_text())
+          assert arithmetic["prime_factorization"] == [{"prime":2,"exponent":2},{"prime":3,"exponent":1}]
+          assert arithmetic["divisor_count"] == 6 and arithmetic["euler_totient"] == 4
+          assert arithmetic["mobius"] == 0 and arithmetic["sigma"] == 28
+          assert arithmetic["proper_divisor_sum"] == 16 and arithmetic["radical"] == 6
+          assert arithmetic["proof_status"] == "EXACT_ALGORITHMIC_RESULT_NOT_A_LEAN_FORMAL_PROOF"
           a=json.loads((root/"amicable-300.json").read_text())
           assert a["pair_count"] == 1 and a["pairs"][0] == {"smaller":220,"larger":284}
           med=json.loads(pathlib.Path("corpus/disease_research_targets.json").read_text())
