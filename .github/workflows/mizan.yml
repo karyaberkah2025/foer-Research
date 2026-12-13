@@ -310,6 +310,7 @@ jobs:
           assert report["study_design"] == "RETROSPECTIVE_COHORT"
           assert report["result_id"] == "CI-SYNTHETIC-RESULT-1"
           assert report["domain_count"] == 7
+          assert report["assessment_scope"] == "SEVEN_DOMAIN_REVIEWER_JUDGEMENT_CAPTURE_ONLY_NO_OFFICIAL_SIGNALLING_QUESTION_BANK_OR_ALGORITHM"
           assert [item["domain_id"] for item in report["domains"]] == ["D1","D2","D3","D4","D5","D6","D7"]
           assert all(item["judgement"] == "MODERATE" for item in report["domains"])
           assert report["overall_judgement"] == "MODERATE"
