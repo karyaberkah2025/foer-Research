@@ -167,7 +167,10 @@ jobs:
           assert len(sources) == 7 and len({s["source_id"] for s in sources}) == 7
           assert {s["scholar_id"] for s in sources}.issubset({s["scholar_id"] for s in scholars})
           assert {s["ingestion_status"] for s in sources} == {"REGISTERED_NOT_INGESTED"}
-          assert all(s["license"] in {"CATALOG_METADATA_ONLY", "BIBLIOGRAPHIC_METADATA_ONLY"} for s in sources)
+          assert all(s["license"] in {"CATALOG_METADATA_ONLY", "BIBLIOGRAPHIC_METADATA_ONLY", "PUBLIC-DOMAIN"} for s in sources)
+          or9128=next(s for s in sources if s["source_id"] == "ibn-zuhr-kitab-al-taysir-or9128")
+          assert or9128["license"] == "PUBLIC-DOMAIN" and or9128["rights_status"] == "PUBLIC_DOMAIN_MARKED_BY_QATAR_DIGITAL_LIBRARY"
+          assert or9128["iiif_manifest"].startswith("https://") and or9128["content_status"].startswith("IMAGE_ONLY_")
           assert next(s for s in scholars if s["scholar_id"] == "al-khwarizmi")["role"] == "CROSS_DISCIPLINARY_MATHEMATICAL_FOUNDATION_NOT_PHYSICIAN"
           assert {s["methodology_routing_module"] for s in scholars} == {"TARTEEB", "ISTIDLAL", "TAHAQQIQ"}
           print("8 scholar profiles and 7 catalog-only source records validated; no unreviewed manuscript material is ingested")
