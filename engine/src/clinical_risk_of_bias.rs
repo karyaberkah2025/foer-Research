@@ -161,16 +161,55 @@ pub fn validate_rob2_assessment_json(input_raw: &str, registry_raw: &str) -> Res
                     "evidence_excerpt_ids": answer["evidence_excerpt_ids"]
                 })
             }).collect::<Vec<_>>(),
-            "judgement": "NOT_CALCULATED",
-            "judgement_status": "OFFICIAL_ALGORITHM_NOT_IMPLEMENTED",
+            "judgement": domain_judgement_map.as_ref().and_then(|m| m.get(expected.id)).map(|v| v["judgement"].clone()).unwrap_or(json!("NOT_CALCULATED")),
+            "judgement_status": if domain_judgement_map.is_some() { "HUMAN_REVIEWER_ENTERED_NOT_ALGORITHM_DERIVED" } else { "OFFICIAL_ALGORITHM_NOT_IMPLEMENTED" },
         }));
     }
+    let human_assessment = if let Some(review) = input.get("human_assessment").filter(|v| !v.is_null()) {
+        if answered_questions != total_questions {
+            return Err("a human RoB 2 judgement requires every signalling question answered (NI/NA permitted)".into());
+        }
+        let reviewer_id = text(review, "reviewer_id")?;
+        let assessed_on = text(review, "assessed_on")?;
+        let items = review.get("domain_judgements").and_then(Value::as_array)
+            .ok_or_else(|| "human_assessment requires domain_judgements array".to_string())?;
+        if items.len() != DOMAINS.len() { return Err("human_assessment requires exactly five domain judgements".into()); }
+        let allowed = ["LOW_RISK", "SOME_CONCERNS", "HIGH_RISK"];
+        let mut judgements = Vec::new();
+        for expected in DOMAINS {
+            let item = items.iter().find(|v| v["domain_id"].as_str() == Some(expected.id))
+                .ok_or_else(|| format!("missing human judgement for {}", expected.id))?;
+            let judgement = text(item, "judgement")?;
+            if !allowed.contains(&judgement) { return Err(format!("unsupported human judgement {judgement}")); }
+            let justification = text(item, "justification")?;
+            let evidence = item.get("evidence_excerpt_ids").and_then(Value::as_array)
+                .ok_or_else(|| format!("{} requires evidence_excerpt_ids", expected.id))?;
+            if evidence.is_empty() || evidence.iter().any(|v| v.as_str().map(str::trim).unwrap_or("").is_empty()) {
+                return Err(format!("{} requires non-empty evidence excerpt IDs", expected.id));
+            }
+            judgements.push(json!({"domain_id":expected.id,"judgement":judgement,"justification":justification,"evidence_excerpt_ids":evidence}));
+        }
+        let overall = text(review, "overall_judgement")?;
+        if !allowed.contains(&overall) { return Err(format!("unsupported overall judgement {overall}")); }
+        let overall_justification = text(review, "overall_justification")?;
+        let overall_evidence = review.get("overall_evidence_excerpt_ids").and_then(Value::as_array)
+            .ok_or_else(|| "human_assessment requires overall_evidence_excerpt_ids".to_string())?;
+        if overall_evidence.is_empty() || overall_evidence.iter().any(|v| v.as_str().map(str::trim).unwrap_or("").is_empty()) {
+            return Err("overall judgement requires non-empty evidence excerpt IDs".into());
+        }
+        Some(json!({"reviewer_id":reviewer_id,"assessed_on":assessed_on,"domain_judgements":judgements,
+            "overall_judgement":overall,"overall_justification":overall_justification,
+            "overall_evidence_excerpt_ids":overall_evidence,"judgement_origin":"HUMAN_REVIEWER_ENTERED_NOT_ALGORITHM_DERIVED"}))
+    } else { None };
+    let domain_judgement_map = human_assessment.as_ref()
+        .and_then(|v| v["domain_judgements"].as_array())
+        .map(|items| items.iter().map(|v| (v["domain_id"].as_str().unwrap_or("").to_string(),v.clone())).collect::<std::collections::BTreeMap<_,_>>());
     Ok(json!({
         "schema_version": 1,
         "assessment_id": assessment_id,
         "tool": "ROB_2",
         "tool_version": "2019_INDIVIDUALLY_RANDOMIZED_PARALLEL_GROUPS",
-        "report_status": if answered_questions == 0 { "ROB2_WORKSHEET_VALIDATED_NOT_ASSESSED" } else { "ROB2_INPUT_VALIDATED_HUMAN_JUDGEMENT_PENDING" },
+        "report_status": if human_assessment.is_some() { "ROB2_HUMAN_JUDGEMENT_RECORDED_NOT_ALGORITHM_DERIVED" } else if answered_questions == 0 { "ROB2_WORKSHEET_VALIDATED_NOT_ASSESSED" } else { "ROB2_INPUT_VALIDATED_HUMAN_JUDGEMENT_PENDING" },
         "study_design": design,
         "source_id": source_id,
         "source_reference": {
@@ -188,8 +227,9 @@ pub fn validate_rob2_assessment_json(input_raw: &str, registry_raw: &str) -> Res
         "signalling_question_count": total_questions,
         "answered_question_count": answered_questions,
         "domains": domain_reports,
-        "overall_judgement": "NOT_CALCULATED",
-        "overall_judgement_status": "OFFICIAL_ROB2_ALGORITHM_NOT_IMPLEMENTED",
+        "human_assessment": human_assessment,
+        "overall_judgement": human_assessment.as_ref().map(|v| v["overall_judgement"].clone()).unwrap_or(json!("NOT_CALCULATED")),
+        "overall_judgement_status": if domain_judgement_map.is_some() { "HUMAN_REVIEWER_ENTERED_NOT_ALGORITHM_DERIVED" } else { "OFFICIAL_ROB2_ALGORITHM_NOT_IMPLEMENTED" },
         "human_review_required": true,
         "clinical_conclusion_inferred": false,
         "clinical_recommendation_generated": false,
@@ -260,6 +300,35 @@ mod tests {
         let mut missing = worksheet();
         missing["domains"][0]["signalling_questions"].as_array_mut().unwrap().pop();
         assert!(validate_rob2_assessment_json(&missing.to_string(), &registry()).unwrap_err().contains("requires exactly"));
+    }
+
+    #[test]
+    fn records_human_domain_judgements_without_claiming_algorithmic_scoring() {
+        let mut input = worksheet();
+        for domain in input["domains"].as_array_mut().unwrap() {
+            for question in domain["signalling_questions"].as_array_mut().unwrap() {
+                question["response"] = json!("Y");
+                question["justification"] = json!("Synthetic schema-test rationale.");
+                question["evidence_excerpt_ids"] = json!(["synthetic-excerpt-1"]);
+            }
+        }
+        let domain_judgements = DOMAINS.iter().map(|d| json!({
+            "domain_id":d.id,"judgement":"SOME_CONCERNS",
+            "justification":"Synthetic judgement for schema testing only.",
+            "evidence_excerpt_ids":["synthetic-excerpt-1"]
+        })).collect::<Vec<_>>();
+        input["human_assessment"] = json!({
+            "reviewer_id":"ci-synthetic-reviewer","assessed_on":"2026-12-13",
+            "domain_judgements":domain_judgements,"overall_judgement":"SOME_CONCERNS",
+            "overall_justification":"Synthetic overall judgement only.",
+            "overall_evidence_excerpt_ids":["synthetic-excerpt-1"]
+        });
+        let report = validate_rob2_assessment_json(&input.to_string(), &registry()).unwrap();
+        assert_eq!(report["report_status"], "ROB2_HUMAN_JUDGEMENT_RECORDED_NOT_ALGORITHM_DERIVED");
+        assert_eq!(report["answered_question_count"], 22);
+        assert_eq!(report["domains"][0]["judgement"], "SOME_CONCERNS");
+        assert_eq!(report["overall_judgement"], "SOME_CONCERNS");
+        assert_eq!(report["clinical_conclusion_inferred"], false);
     }
 
     #[test]
