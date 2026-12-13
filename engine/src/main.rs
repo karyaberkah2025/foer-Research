@@ -9,6 +9,7 @@ mod research;
 mod registry;
 mod clinical_evidence;
 mod clinical_risk_of_bias;
+mod clinical_robins_i;
 mod number_theory;
 mod verifier;
 
@@ -234,6 +235,24 @@ fn run_cli() -> i32 {
             match clinical_risk_of_bias::validate_rob2_assessment_json(&input_raw, &registry_raw) {
                 Ok(report) => { println!("{}", serde_json::to_string_pretty(&report).unwrap()); 0 }
                 Err(error) => { eprintln!("RoB 2 worksheet rejected: {error}"); 1 }
+            }
+        }
+        "clinical-robins-i-validate" => {
+            if args.len() != 3 {
+                eprintln!("clinical-robins-i-validate syntax: clinical-robins-i-validate <assessment.json> <registry.json>");
+                return 2;
+            }
+            let input_raw = match std::fs::read_to_string(&args[1]) {
+                Ok(value) => value,
+                Err(error) => { eprintln!("cannot read ROBINS-I assessment {}: {error}", args[1]); return 2; }
+            };
+            let registry_raw = match std::fs::read_to_string(&args[2]) {
+                Ok(value) => value,
+                Err(error) => { eprintln!("cannot read ROBINS-I registry {}: {error}", args[2]); return 2; }
+            };
+            match clinical_robins_i::validate_robins_i_assessment_json(&input_raw, &registry_raw) {
+                Ok(report) => { println!("{}", serde_json::to_string_pretty(&report).unwrap()); 0 }
+                Err(error) => { eprintln!("ROBINS-I assessment rejected: {error}"); 1 }
             }
         }
         "clinical-source-verify" => {
