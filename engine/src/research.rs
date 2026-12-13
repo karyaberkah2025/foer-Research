@@ -706,6 +706,7 @@ mod tests {
     #[test]
     fn drug_development_formulation_is_source_bound_and_stage_gated() {
         let mut value = input();
+        value.sources[0].source_class = "REGULATORY_DOCUMENT".into();
         value.drug_development = Some(DrugDevelopmentPlan {
             target_disease: "Reference oncology indication".into(),
             unmet_medical_need: "Reference formulation only; not a new therapeutic claim".into(),
@@ -783,7 +784,7 @@ mod tests {
             iiif_manifest_url: Some("https://www.qdl.qa/en/iiif/81055/vdc_100048155982.0x000001/manifest".into()),
         });
         value.evidence[0].source_id = Some("historical-ms".into());
-        assert!(ResearchDossier::build(value.clone()).unwrap_err().contains("without chunk, page/folio, and excerpt SHA-256"));
+        assert!(ResearchDossier::build(value.clone()).unwrap_err().contains("without a SHA-256 chunk ID, page/folio, and chunk SHA-256"));
         value.evidence[0].source_chunk_id = Some("b".repeat(64));
         value.evidence[0].source_page_or_folio = Some("87v".into());
         value.evidence[0].source_chunk_sha256 = Some("a".repeat(64));
