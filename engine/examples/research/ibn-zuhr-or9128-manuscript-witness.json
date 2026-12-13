@@ -1,0 +1,104 @@
+{
+  "question": "What can the British Library Or 9128 manuscript witness establish about the bibliographic identity and traceability of Ibn Zuhr's Kitab al-Taysir, and what remains unverified before its medical text can support historical claim extraction?",
+  "domain": [
+    "history of medicine",
+    "manuscript studies",
+    "pharmacology",
+    "medical epistemology"
+  ],
+  "variables": [
+    {
+      "name": "manuscript_witness_identity",
+      "definition": "Institutional shelfmark, work title, attributed author, language, codex extent, and catalogue date recorded for the physical witness",
+      "unit": null
+    },
+    {
+      "name": "folio_level_text_verification",
+      "definition": "Whether a particular folio has been transcribed, collated against the manuscript image, and checked by a qualified reader",
+      "unit": null
+    },
+    {
+      "name": "historical_claim_eligibility",
+      "definition": "Whether a passage has sufficient page-level provenance and specialist collation to be quoted as a historical claim",
+      "unit": null
+    }
+  ],
+  "assumptions": [
+    "The Qatar Digital Library and British Library catalogue record is used as institutional bibliographic evidence, not as proof that every attribution or dating question is settled.",
+    "The catalogue identifies a fourteenth-century Arabic codex, British Library shelfmark Or 9128, containing Ibn Zuhr's Kitab al-Taysir.",
+    "The QDL record provides a IIIF manifest and states Public Domain usage terms for the digital witness; any separate scholarly edition or transcription requires its own rights review.",
+    "No medical claim is extracted from a page image in this dossier. The digital manuscript is registered as an image witness, not as a verified transcription.",
+    "Historical therapeutic statements, if later transcribed, will be represented as historical evidence and not as current clinical recommendations."
+  ],
+  "sources": [
+    {
+      "source_id": "ibn-zuhr-or9128-image-witness",
+      "citation": "British Library: Oriental Manuscripts, Or 9128; Kitab al-taysir fi al-mudawat wa-al-tadbir, fourteenth-century Arabic codex, digitized by Qatar Digital Library; IIIF manifest.",
+      "url": "https://www.qdl.qa/en/iiif/81055/vdc_100048155982.0x000001/manifest",
+      "license": "PUBLIC-DOMAIN",
+      "source_class": "CLASSICAL_MEDICAL_TEXT",
+      "epistemic_status": "PRIMARY_MANUSCRIPT_IMAGE_WITNESS_NOT_TRANSCRIBED",
+      "witness_id": "British Library Oriental Manuscripts, Or 9128",
+      "page_or_folio": "ff. 1r-234r; folio-level review still required",
+      "text_verification_status": "IMAGE_ONLY_NOT_TRANSCRIBED"
+    },
+    {
+      "source_id": "qdl-ibn-zuhr-or9128-catalogue",
+      "citation": "Qatar Digital Library catalogue record for British Library Or 9128: Kitab al-taysir fi al-mudawat wa-al-tadbir by Ibn Zuhr; Arabic codex, fourteenth century, 234 folios plus preliminaries.",
+      "url": "https://www.qdl.qa/en/archive/81055/vdc_100048155982.0x000001",
+      "license": "PUBLIC-DOMAIN",
+      "source_class": "MANUSCRIPT_CATALOGUE",
+      "epistemic_status": "INSTITUTIONAL_CATALOGUE_METADATA"
+    }
+  ],
+  "hypotheses": [
+    {
+      "hypothesis_id": "h-or9128-witness-identity",
+      "statement": "British Library Or 9128 is an institutional catalogue-identified fourteenth-century Arabic manuscript witness of Ibn Zuhr's Kitab al-Taysir fi al-mudawat wa-al-tadbir.",
+      "premises": [
+        "The QDL catalogue identifies shelfmark Or 9128 and the work title.",
+        "The catalogue describes the codex as Arabic and dates its creation to the fourteenth century."
+      ]
+    },
+    {
+      "hypothesis_id": "h-or9128-text-ready",
+      "statement": "The catalogue record alone proves that a complete, specialist-collated transcription of the Or 9128 manuscript is ready for historical medical claim extraction.",
+      "premises": [
+        "A digitized manuscript image and catalogue metadata are not equivalent to a transcription or a critically collated edition.",
+        "Historical claim extraction requires exact folio pointers, a transcription, image-to-text collation, and review."
+      ]
+    }
+  ],
+  "evidence": [
+    {
+      "evidence_id": "e-or9128-catalogue-identity",
+      "hypothesis_id": "h-or9128-witness-identity",
+      "description": "The Qatar Digital Library record identifies British Library Or 9128 as Kitab al-taysir fi al-mudawat wa-al-tadbir by Ibn Zuhr, describes it as a fourteenth-century Arabic codex, and provides a IIIF manifest with 492 digital image items.",
+      "method": "INSTITUTIONAL_MANUSCRIPT_CATALOGUE_EXAMINATION",
+      "outcome": "SUPPORTS",
+      "source_id": "qdl-ibn-zuhr-or9128-catalogue"
+    },
+    {
+      "evidence_id": "e-or9128-catalogue-not-transcription",
+      "hypothesis_id": "h-or9128-text-ready",
+      "description": "The catalogue record provides manuscript images, codex metadata, and a IIIF manifest; the catalogue evidence cited here does not itself provide a specialist-collated transcription or validated claim-level text. This dossier therefore does not mark the text as transcription-ready.",
+      "method": "CATALOGUE_SCOPE_AND_TEXT_VERIFICATION_GAP",
+      "outcome": "INCONCLUSIVE",
+      "source_id": "qdl-ibn-zuhr-or9128-catalogue"
+    }
+  ],
+  "context": {
+    "population": "Historical source record for medical historians, Arabic manuscript specialists, and pharmacology historians; not a clinical population.",
+    "time_period": "Manuscript witness catalogued as fourteenth century; work attributed to Ibn Zuhr, who lived in the twelfth century.",
+    "geography": "Manuscript associated with North Africa or Islamic Spain in the catalogue; present witness held by the British Library and digitized through Qatar Digital Library.",
+    "causal_mechanism": "No biomedical causal mechanism is asserted. This dossier is about manuscript identity, provenance, and text verification.",
+    "confounders": [
+      "Authorial date versus date of the surviving manuscript copy",
+      "Copyist interventions, marginalia, folio replacement, and manuscript damage",
+      "Catalogue-level attribution versus specialist codicological assessment",
+      "Potential differences between the manuscript witness and later printed editions",
+      "OCR or transcription errors in Arabic script and technical medical vocabulary"
+    ],
+    "generalization_boundary": "This dossier validates only a bibliographic path to one manuscript witness. It does not validate the contents of any remedy or treatment claim. Future extracted claims must cite a specific folio and chunk hash, retain the source witness identifier, undergo specialist collation, and remain separate from modern clinical evidence."
+  }
+}
