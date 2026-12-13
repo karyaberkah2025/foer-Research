@@ -415,6 +415,18 @@ fn validate_drug_development_plan(
         return Err(format!("human-use status {} conflicts with development stage {}; expected {}",
             plan.human_use_status, plan.development_stage, required_human_status));
     }
+    // Evidence must never claim a later development stage than the candidate has reached.
+    let development_stage_rank = match plan.development_stage.as_str() {
+        "TARGET_CONCEPT" => 0,
+        "IN_VITRO" => 1,
+        "ANIMAL_PRECLINICAL" => 2,
+        "CLINICAL_PHASE_I" => 3,
+        "CLINICAL_PHASE_II" => 4,
+        "CLINICAL_PHASE_III" => 5,
+        "REGULATORY_APPROVED" => 6,
+        "POST_MARKET_SURVEILLANCE" => 7,
+        _ => unreachable!(),
+    };
 
     plan.formulation.dosage_form = plan.formulation.dosage_form.trim().to_ascii_uppercase();
     plan.formulation.route = plan.formulation.route.trim().to_ascii_uppercase();
@@ -456,6 +468,13 @@ fn validate_drug_development_plan(
             if !sources.iter().any(|source| &source.source_id == source_id) {
                 return Err(format!("formulation component {} references an unknown source", component.component_name));
             }
+        }
+        if matches!(component.amount_basis.as_str(), "COMPUTATIONAL_PROPOSAL" | "NOT_ESTABLISHED")
+            && component.source_id.is_some() {
+            return Err(format!(
+                "formulation component {} with amount basis {} must not carry a source ID",
+                component.component_name, component.amount_basis
+            ));
         }
         if component.amount_basis.starts_with("SOURCE_REPORTED") {
             let source_id = component.source_id.as_deref()
@@ -503,6 +522,21 @@ fn validate_drug_development_plan(
             "HUMAN_PHASE_III", "REGULATORY_LABEL"].contains(&dose.context.as_str()) {
             return Err(format!("unsupported dose evidence context: {}", dose.context));
         }
+        let dose_stage_rank = match dose.context.as_str() {
+            "IN_VITRO" => 1,
+            "ANIMAL_PRECLINICAL" => 2,
+            "HUMAN_PHASE_I" => 3,
+            "HUMAN_PHASE_II" => 4,
+            "HUMAN_PHASE_III" => 5,
+            "REGULATORY_LABEL" => 6,
+            _ => unreachable!(),
+        };
+        if dose_stage_rank > development_stage_rank {
+            return Err(format!(
+                "dose evidence context {} exceeds candidate development stage {}",
+                dose.context, plan.development_stage
+            ));
+        }
         if !["REPORTED_IN_SOURCE", "COMPUTATIONAL_PROPOSAL"].contains(&dose.evidence_status.as_str()) {
             return Err(format!("unsupported dose evidence status: {}", dose.evidence_status));
         }
@@ -530,6 +564,55 @@ fn validate_drug_development_plan(
             if !allowed {
                 return Err(format!("dose evidence context {} is incompatible with source class {}", dose.context, source.source_class));
             }
+        }
+    }
+
+    let required_clinical_context = match plan.development_stage.as_str() {
+        "CLINICAL_PHASE_I" => Some("HUMAN_PHASE_I"),
+        "CLINICAL_PHASE_II" => Some("HUMAN_PHASE_II"),
+        "CLINICAL_PHASE_III" => Some("HUMAN_PHASE_III"),
+        _ => None,
+    };
+    if let Some(required_context) = required_clinical_context {
+        let has_stage_trial_evidence = plan.dose_evidence.iter().any(|dose| {
+            dose.context == required_context
+                && dose.evidence_status == "REPORTED_IN_SOURCE"
+                && dose.source_id.as_deref().and_then(|source_id| {
+                    sources.iter().find(|source| source.source_id == source_id)
+                }).map(|source| source.source_class == "CLINICAL_TRIAL").unwrap_or(false)
+        });
+        if !has_stage_trial_evidence {
+            return Err(format!(
+                "{} requires source-backed dose evidence from a matching clinical-trial phase",
+                plan.development_stage
+            ));
+        }
+    }
+
+    if matches!(plan.development_stage.as_str(), "REGULATORY_APPROVED" | "POST_MARKET_SURVEILLANCE") {
+        if ![
+            "REGULATORY_REFERENCE_PRODUCT",
+            "REGULATORY_APPROVED_REFERENCE_PRODUCT",
+            "REGULATORY_APPROVED_PRODUCT",
+        ].contains(&plan.candidate_identity_status.as_str()) {
+            return Err(format!(
+                "{} requires an explicit regulatory-approved product identity status",
+                plan.development_stage
+            ));
+        }
+        let has_regulatory_active_ingredient = plan.formulation.components.iter().any(|component| {
+            component.role == "ACTIVE_INGREDIENT"
+                && component.amount_value.is_some()
+                && component.amount_basis.starts_with("SOURCE_REPORTED")
+                && component.source_id.as_deref().and_then(|source_id| {
+                    sources.iter().find(|source| source.source_id == source_id)
+                }).map(|source| source.source_class == "REGULATORY_DOCUMENT").unwrap_or(false)
+        });
+        if !has_regulatory_active_ingredient {
+            return Err(format!(
+                "{} requires a candidate-linked regulatory label source for its active ingredient",
+                plan.development_stage
+            ));
         }
     }
 
@@ -677,6 +760,125 @@ mod tests {
             context: ResearchContext { population: "P".into(), time_period: "2025".into(), geography: "Region A".into(), causal_mechanism: "Mechanism M".into(), confounders: vec!["C".into()], generalization_boundary: "Population P only".into() },
             drug_development: None,
         }
+    }
+
+    fn base_drug_plan() -> DrugDevelopmentPlan {
+        DrugDevelopmentPlan {
+            target_disease: "Research target".into(),
+            unmet_medical_need: "Unmet need requiring evidence review".into(),
+            candidate_id: "candidate-test".into(),
+            candidate_name: "Unvalidated candidate".into(),
+            candidate_identity_status: "HYPOTHETICAL".into(),
+            development_stage: "TARGET_CONCEPT".into(),
+            human_use_status: "NOT_FOR_HUMAN_USE".into(),
+            formulation: DrugFormulation {
+                dosage_form: "RESEARCH_CONCEPT".into(),
+                route: "NOT_ESTABLISHED".into(),
+                formulation_status: "COMPUTATIONAL_PROPOSAL".into(),
+                components: vec![FormulationComponent {
+                    component_name: "Candidate compound".into(),
+                    role: "ACTIVE_INGREDIENT".into(),
+                    amount_value: None,
+                    amount_unit: None,
+                    amount_basis: "NOT_ESTABLISHED".into(),
+                    source_id: None,
+                }],
+                quality_attributes: vec![],
+            },
+            dose_evidence: vec![],
+            safety_evidence: vec![],
+        }
+    }
+
+    #[test]
+    fn preclinical_candidate_rejects_human_phase_dose_evidence() {
+        let mut value = input();
+        let mut plan = base_drug_plan();
+        plan.dose_evidence.push(DoseEvidenceRecord {
+            context: "HUMAN_PHASE_I".into(),
+            population_or_model: "Phase I trial participants".into(),
+            amount_value: "1".into(),
+            amount_unit: "mg/kg".into(),
+            route: "intravenous".into(),
+            schedule: "single dose".into(),
+            duration: "one day".into(),
+            evidence_status: "REPORTED_IN_SOURCE".into(),
+            rationale: "Reported in a clinical trial".into(),
+            source_id: Some("s1".into()),
+        });
+        value.drug_development = Some(plan);
+        let error = ResearchDossier::build(value).unwrap_err();
+        assert!(error.contains(
+            "dose evidence context HUMAN_PHASE_I exceeds candidate development stage TARGET_CONCEPT"
+        ));
+    }
+
+    #[test]
+    fn clinical_phase_requires_matching_source_backed_trial_evidence() {
+        let mut value = input();
+        let mut plan = base_drug_plan();
+        plan.development_stage = "CLINICAL_PHASE_I".into();
+        plan.human_use_status = "INVESTIGATIONAL_ONLY_CLINICAL_TRIAL".into();
+        plan.dose_evidence.push(DoseEvidenceRecord {
+            context: "HUMAN_PHASE_I".into(),
+            population_or_model: "Phase I trial participants".into(),
+            amount_value: "1".into(),
+            amount_unit: "mg/kg".into(),
+            route: "intravenous".into(),
+            schedule: "single dose".into(),
+            duration: "one day".into(),
+            evidence_status: "REPORTED_IN_SOURCE".into(),
+            rationale: "Phase I study exposure".into(),
+            source_id: Some("s1".into()),
+        });
+        value.drug_development = Some(plan);
+        let dossier = ResearchDossier::build(value).unwrap();
+        assert_eq!(
+            dossier.drug_development.as_ref().unwrap().development_stage,
+            "CLINICAL_PHASE_I"
+        );
+    }
+
+    #[test]
+    fn approved_candidate_requires_candidate_linked_regulatory_active_ingredient() {
+        let mut value = input();
+        value.sources.push(ResearchSource {
+            source_id: "unlinked-regulatory-source".into(),
+            citation: "Unlinked regulatory document".into(),
+            url: "https://example.org/regulatory".into(),
+            license: "PUBLIC-DOMAIN".into(),
+            source_class: "REGULATORY_DOCUMENT".into(),
+            epistemic_status: "UNVERIFIED".into(),
+            witness_id: None,
+            page_or_folio: None,
+            text_verification_status: None,
+            iiif_manifest_url: None,
+        });
+        let mut plan = base_drug_plan();
+        plan.candidate_identity_status = "REGULATORY_APPROVED_REFERENCE_PRODUCT".into();
+        plan.development_stage = "REGULATORY_APPROVED".into();
+        plan.human_use_status = "REGULATORY_LABEL_REFERENCE_ONLY".into();
+        value.drug_development = Some(plan);
+        let error = ResearchDossier::build(value).unwrap_err();
+        assert!(error.contains(
+            "REGULATORY_APPROVED requires a candidate-linked regulatory label source for its active ingredient"
+        ));
+    }
+
+    #[test]
+    fn computational_formulation_amount_cannot_claim_a_source_id() {
+        let mut value = input();
+        let mut plan = base_drug_plan();
+        let component = &mut plan.formulation.components[0];
+        component.amount_value = Some("2.5".into());
+        component.amount_unit = Some("mg".into());
+        component.amount_basis = "COMPUTATIONAL_PROPOSAL".into();
+        component.source_id = Some("s1".into());
+        value.drug_development = Some(plan);
+        let error = ResearchDossier::build(value).unwrap_err();
+        assert!(error.contains(
+            "formulation component Candidate compound with amount basis COMPUTATIONAL_PROPOSAL must not carry a source ID"
+        ));
     }
 
     #[test]
