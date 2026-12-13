@@ -27,6 +27,17 @@ pub struct AmicablePair {
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct AliquotSequenceReport {
+    pub start: u64,
+    pub terms: Vec<u64>,
+    pub termination_status: &'static str,
+    pub cycle_start_index: Option<usize>,
+    pub cycle_length: Option<usize>,
+    pub analysis_limit: u64,
+    pub proof_status: &'static str,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct AmicableSearchReport {
     pub search_limit: u64,
     pub pair_count: usize,
@@ -186,6 +197,62 @@ pub fn analyze_positive_integer(value: u64) -> Result<NumberTheoryReport, String
     })
 }
 
+/// Follow the exact aliquot-sum map within the bounded factorization domain.
+/// Repeated values identify a cycle; reaching zero identifies a terminating chain.
+pub fn analyze_aliquot_sequence(start: u64, max_terms: usize) -> Result<AliquotSequenceReport, String> {
+    if start == 0 || start > MAX_ALIQUOT_ANALYSIS_VALUE {
+        return Err(format!("aliquot-sequence start must be in 1..={MAX_ALIQUOT_ANALYSIS_VALUE}"));
+    }
+    if !(1..=1_000).contains(&max_terms) {
+        return Err("aliquot-sequence max-terms must be in 1..=1000".into());
+    }
+
+    let mut terms = Vec::new();
+    let mut seen = std::collections::BTreeMap::<u64, usize>::new();
+    let mut current = start;
+
+    for _ in 0..max_terms {
+        if let Some(&cycle_start_index) = seen.get(&current) {
+            let cycle_length = terms.len() - cycle_start_index;
+            return Ok(AliquotSequenceReport {
+                start, terms, termination_status: if cycle_length == 1 { "PERFECT_NUMBER_FIXED_POINT" } else if cycle_length == 2 { "AMICABLE_PAIR_CYCLE" } else { "SOCIABLE_CYCLE" },
+                cycle_start_index: Some(cycle_start_index), cycle_length: Some(cycle_length),
+                analysis_limit: MAX_ALIQUOT_ANALYSIS_VALUE,
+                proof_status: "EXACT_ALGORITHMIC_RESULT_NOT_A_LEAN_FORMAL_PROOF",
+            });
+        }
+        seen.insert(current, terms.len());
+        terms.push(current);
+
+        let next = proper_divisor_sum(current)?;
+        if next == 0 {
+            return Ok(AliquotSequenceReport {
+                start, terms, termination_status: "TERMINATES_AT_ZERO",
+                cycle_start_index: None, cycle_length: None,
+                analysis_limit: MAX_ALIQUOT_ANALYSIS_VALUE,
+                proof_status: "EXACT_ALGORITHMIC_RESULT_NOT_A_LEAN_FORMAL_PROOF",
+            });
+        }
+        if next > MAX_ALIQUOT_ANALYSIS_VALUE {
+            terms.push(next);
+            return Ok(AliquotSequenceReport {
+                start, terms, termination_status: "NEXT_TERM_OUTSIDE_ANALYSIS_BOUND",
+                cycle_start_index: None, cycle_length: None,
+                analysis_limit: MAX_ALIQUOT_ANALYSIS_VALUE,
+                proof_status: "EXACT_ALGORITHMIC_RESULT_NOT_A_LEAN_FORMAL_PROOF",
+            });
+        }
+        current = next;
+    }
+
+    Ok(AliquotSequenceReport {
+        start, terms, termination_status: "STEP_LIMIT_REACHED",
+        cycle_start_index: None, cycle_length: None,
+        analysis_limit: MAX_ALIQUOT_ANALYSIS_VALUE,
+        proof_status: "EXACT_ALGORITHMIC_RESULT_NOT_A_LEAN_FORMAL_PROOF",
+    })
+}
+
 pub fn search_amicable_pairs(limit: u64) -> Result<AmicableSearchReport, String> {
     if limit < 2 || limit > MAX_AMICABLE_SIEVE_LIMIT {
         return Err(format!(
@@ -269,6 +336,38 @@ mod tests {
         let result = search_amicable_pairs(300).unwrap();
         assert_eq!(result.pair_count, 1);
         assert_eq!(result.pairs[0], AmicablePair { smaller: 220, larger: 284 });
+    }
+
+    #[test]
+    fn aliquot_sequences_identify_perfect_and_amicable_cycles() {
+        let perfect = analyze_aliquot_sequence(6, 10).unwrap();
+        assert_eq!(perfect.terms, vec![6]);
+        assert_eq!(perfect.termination_status, "PERFECT_NUMBER_FIXED_POINT");
+        assert_eq!(perfect.cycle_length, Some(1));
+
+        let amicable = analyze_aliquot_sequence(220, 10).unwrap();
+        assert_eq!(amicable.terms, vec![220, 284]);
+        assert_eq!(amicable.termination_status, "AMICABLE_PAIR_CYCLE");
+        assert_eq!(amicable.cycle_length, Some(2));
+    }
+
+    #[test]
+    fn aliquot_sequences_identify_terminating_chains_and_step_limits() {
+        let terminating = analyze_aliquot_sequence(12, 20).unwrap();
+        assert_eq!(terminating.terms, vec![12, 16, 15, 9, 4, 3, 1]);
+        assert_eq!(terminating.termination_status, "TERMINATES_AT_ZERO");
+
+        let limited = analyze_aliquot_sequence(12, 2).unwrap();
+        assert_eq!(limited.terms, vec![12, 16]);
+        assert_eq!(limited.termination_status, "STEP_LIMIT_REACHED");
+    }
+
+    #[test]
+    fn aliquot_sequence_rejects_values_outside_its_declared_domain() {
+        assert!(analyze_aliquot_sequence(0, 10).is_err());
+        assert!(analyze_aliquot_sequence(MAX_ALIQUOT_ANALYSIS_VALUE + 1, 10).is_err());
+        assert!(analyze_aliquot_sequence(12, 0).is_err());
+        assert!(analyze_aliquot_sequence(12, 1_001).is_err());
     }
 
     #[test]
