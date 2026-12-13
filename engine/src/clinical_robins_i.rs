@@ -147,6 +147,7 @@ pub fn validate_robins_i_assessment_json(input_raw: &str, registry_raw: &str) ->
         "assessment_id": assessment_id,
         "tool": "ROBINS_I",
         "tool_version": "2016_SEVEN_DOMAIN_FRAMEWORK_REVIEWER_INPUT_V1",
+        "assessment_scope": "SEVEN_DOMAIN_REVIEWER_JUDGEMENT_CAPTURE_ONLY_NO_OFFICIAL_SIGNALLING_QUESTION_BANK_OR_ALGORITHM",
         "report_status": "ROBINS_I_REVIEWER_INPUT_RECORDED_NOT_AUTHENTICATED_NOT_ALGORITHM_DERIVED",
         "study_design": design,
         "source_id": source_id,
