@@ -171,6 +171,7 @@ jobs:
           or9128=next(s for s in sources if s["source_id"] == "ibn-zuhr-kitab-al-taysir-or9128")
           assert or9128["license"] == "PUBLIC-DOMAIN" and or9128["rights_status"] == "PUBLIC_DOMAIN_MARKED_BY_QATAR_DIGITAL_LIBRARY"
           assert or9128["iiif_manifest"].startswith("https://") and or9128["content_status"].startswith("IMAGE_ONLY_")
+          assert or9128["sample_folio"] == "87v" and or9128["sample_folio_item_url"].endswith("vdc_100069862750.0x0000c0")
           assert next(s for s in scholars if s["scholar_id"] == "al-khwarizmi")["role"] == "CROSS_DISCIPLINARY_MATHEMATICAL_FOUNDATION_NOT_PHYSICIAN"
           assert {s["methodology_routing_module"] for s in scholars} == {"TARTEEB", "ISTIDLAL", "TAHAQQIQ"}
           print("8 scholar profiles and 7 catalog-only source records validated; no unreviewed manuscript material is ingested")
