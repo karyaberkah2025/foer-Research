@@ -19,6 +19,8 @@ pub struct ResearchDossierInput {
     pub evidence: Vec<ResearchEvidence>,
     #[serde(default)]
     pub context: ResearchContext,
+    #[serde(default)]
+    pub drug_development: Option<DrugDevelopmentPlan>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -38,6 +40,12 @@ pub struct ResearchSource {
     #[serde(default = "default_source_class")]
     pub source_class: String,
     pub epistemic_status: String,
+    #[serde(default)]
+    pub witness_id: Option<String>,
+    #[serde(default)]
+    pub page_or_folio: Option<String>,
+    #[serde(default)]
+    pub text_verification_status: Option<String>,
 }
 
 fn default_source_class() -> String { "UNCLASSIFIED".into() }
@@ -65,6 +73,85 @@ pub struct ResearchEvidence {
     pub description: String,
     pub method: String,
     pub outcome: EvidenceOutcome,
+    #[serde(default)]
+    pub source_id: Option<String>,
+    #[serde(default)]
+    pub source_chunk_id: Option<String>,
+    #[serde(default)]
+    pub source_page_or_folio: Option<String>,
+    #[serde(default)]
+    pub source_excerpt_sha256: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct DrugDevelopmentPlan {
+    pub target_disease: String,
+    pub unmet_medical_need: String,
+    pub candidate_id: String,
+    pub candidate_name: String,
+    pub candidate_identity_status: String,
+    pub development_stage: String,
+    pub human_use_status: String,
+    pub formulation: DrugFormulation,
+    #[serde(default)]
+    pub dose_evidence: Vec<DoseEvidenceRecord>,
+    #[serde(default)]
+    pub safety_evidence: Vec<SafetyEvidenceRecord>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct DrugFormulation {
+    pub dosage_form: String,
+    pub route: String,
+    pub formulation_status: String,
+    pub components: Vec<FormulationComponent>,
+    #[serde(default)]
+    pub quality_attributes: Vec<FormulationQualityAttribute>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct FormulationComponent {
+    pub component_name: String,
+    pub role: String,
+    #[serde(default)]
+    pub amount_value: Option<String>,
+    #[serde(default)]
+    pub amount_unit: Option<String>,
+    pub amount_basis: String,
+    #[serde(default)]
+    pub source_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct FormulationQualityAttribute {
+    pub attribute_name: String,
+    pub specification: String,
+    pub test_method: String,
+    #[serde(default)]
+    pub source_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct DoseEvidenceRecord {
+    pub context: String,
+    pub population_or_model: String,
+    pub amount_value: String,
+    pub amount_unit: String,
+    pub route: String,
+    pub schedule: String,
+    pub duration: String,
+    pub evidence_status: String,
+    pub rationale: String,
+    #[serde(default)]
+    pub source_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SafetyEvidenceRecord {
+    pub population_or_model: String,
+    pub safety_endpoint: String,
+    pub finding: String,
+    pub evidence_status: String,
     #[serde(default)]
     pub source_id: Option<String>,
 }
@@ -115,6 +202,8 @@ pub struct ResearchDossier {
     pub hypotheses: Vec<ResearchHypothesis>,
     pub evidence: Vec<ResearchEvidence>,
     pub context: ResearchContext,
+    #[serde(default)]
+    pub drug_development: Option<DrugDevelopmentPlan>,
     pub analysis: ResearchAnalysis,
     pub human_review_status: String,
 }
@@ -154,6 +243,7 @@ impl ResearchDossier {
             hypotheses: normalized.hypotheses,
             evidence: normalized.evidence,
             context: normalized.context,
+            drug_development: normalized.drug_development,
             analysis,
             human_review_status: "PENDING_HUMAN_REVIEW".into(),
         })
@@ -197,7 +287,10 @@ fn normalize(mut input: ResearchDossierInput) -> Result<ResearchDossierInput, St
         source.license = source.license.trim().to_string();
         source.source_class = source.source_class.trim().to_ascii_uppercase();
         source.epistemic_status = source.epistemic_status.trim().to_string();
-        let allowed_source_classes = ["QURAN", "HADITH", "TAFSIR", "CLASSICAL_MEDICAL_TEXT", "HISTORICAL_ACCOUNT", "PRIMARY_EXPERIMENTAL_STUDY", "CLINICAL_TRIAL", "SYSTEMATIC_REVIEW", "META_ANALYSIS", "GUIDELINE", "REGULATORY_DOCUMENT", "OTHER", "UNCLASSIFIED"];
+        source.witness_id = source.witness_id.take().map(|value| value.trim().to_string()).filter(|value| !value.is_empty());
+        source.page_or_folio = source.page_or_folio.take().map(|value| value.trim().to_string()).filter(|value| !value.is_empty());
+        source.text_verification_status = source.text_verification_status.take().map(|value| value.trim().to_ascii_uppercase()).filter(|value| !value.is_empty());
+        let allowed_source_classes = ["QURAN", "HADITH", "TAFSIR", "CLASSICAL_MEDICAL_TEXT", "MANUSCRIPT_CATALOGUE", "HISTORICAL_ACCOUNT", "PRIMARY_EXPERIMENTAL_STUDY", "PRECLINICAL_STUDY", "CLINICAL_TRIAL", "SYSTEMATIC_REVIEW", "META_ANALYSIS", "GUIDELINE", "REGULATORY_DOCUMENT", "OTHER", "UNCLASSIFIED"];
         if !allowed_source_classes.contains(&source.source_class.as_str()) {
             return Err(format!("unsupported research source class: {}", source.source_class));
         }
@@ -205,6 +298,11 @@ fn normalize(mut input: ResearchDossierInput) -> Result<ResearchDossierInput, St
             || !source.url.starts_with("https://") || source.license.is_empty()
             || source.epistemic_status.is_empty() {
             return Err("each source requires an ID, citation, HTTPS URL, license, and epistemic status".into());
+        }
+        if source.source_class == "CLASSICAL_MEDICAL_TEXT" {
+            if source.witness_id.is_none() || source.page_or_folio.is_none() || source.text_verification_status.is_none() {
+                return Err(format!("classical medical source {} requires a manuscript witness, page/folio, and text verification status", source.source_id));
+            }
         }
         if !source_ids.insert(source.source_id.clone()) {
             return Err(format!("duplicate research source ID: {}", source.source_id));
@@ -232,6 +330,9 @@ fn normalize(mut input: ResearchDossierInput) -> Result<ResearchDossierInput, St
         evidence.hypothesis_id = evidence.hypothesis_id.trim().to_string();
         evidence.description = evidence.description.trim().to_string();
         evidence.method = evidence.method.trim().to_ascii_uppercase();
+        evidence.source_chunk_id = evidence.source_chunk_id.take().map(|value| value.trim().to_string()).filter(|value| !value.is_empty());
+        evidence.source_page_or_folio = evidence.source_page_or_folio.take().map(|value| value.trim().to_string()).filter(|value| !value.is_empty());
+        evidence.source_excerpt_sha256 = evidence.source_excerpt_sha256.take().map(|value| value.trim().to_ascii_lowercase()).filter(|value| !value.is_empty());
         if evidence.evidence_id.is_empty() || evidence.description.is_empty() || evidence.method.is_empty() {
             return Err("each evidence item requires an ID, description, and method".into());
         }
@@ -245,7 +346,18 @@ fn normalize(mut input: ResearchDossierInput) -> Result<ResearchDossierInput, St
             if !source_ids.contains(source_id) {
                 return Err(format!("evidence {} references an unknown source", evidence.evidence_id));
             }
+            let source = input.sources.iter().find(|source| &source.source_id == source_id).unwrap();
+            if source.source_class == "CLASSICAL_MEDICAL_TEXT" {
+                if evidence.source_chunk_id.is_none() || evidence.source_page_or_folio.is_none()
+                    || !evidence.source_excerpt_sha256.as_deref().map(is_sha256_hex).unwrap_or(false) {
+                    return Err(format!("evidence {} cites a classical medical text without chunk, page/folio, and excerpt SHA-256 provenance", evidence.evidence_id));
+                }
+            }
         }
+    }
+
+    if let Some(plan) = &mut input.drug_development {
+        validate_drug_development_plan(plan, &input.sources)?;
     }
 
     input.context.population = input.context.population.trim().to_string();
@@ -256,6 +368,175 @@ fn normalize(mut input: ResearchDossierInput) -> Result<ResearchDossierInput, St
     input.context.confounders = input.context.confounders.iter()
         .map(|value| value.trim().to_string()).filter(|value| !value.is_empty()).collect();
     Ok(input)
+}
+
+fn validate_drug_development_plan(
+    plan: &mut DrugDevelopmentPlan,
+    sources: &[ResearchSource],
+) -> Result<(), String> {
+    plan.target_disease = plan.target_disease.trim().to_string();
+    plan.unmet_medical_need = plan.unmet_medical_need.trim().to_string();
+    plan.candidate_id = plan.candidate_id.trim().to_string();
+    plan.candidate_name = plan.candidate_name.trim().to_string();
+    plan.candidate_identity_status = plan.candidate_identity_status.trim().to_ascii_uppercase();
+    plan.development_stage = plan.development_stage.trim().to_ascii_uppercase();
+    plan.human_use_status = plan.human_use_status.trim().to_ascii_uppercase();
+    if plan.target_disease.is_empty() || plan.unmet_medical_need.is_empty()
+        || plan.candidate_id.is_empty() || plan.candidate_name.is_empty()
+        || plan.candidate_identity_status.is_empty() {
+        return Err("drug development plan requires disease, unmet need, candidate identity, and identity status".into());
+    }
+
+    let allowed_stages = ["TARGET_CONCEPT", "IN_VITRO", "ANIMAL_PRECLINICAL", "CLINICAL_PHASE_I",
+        "CLINICAL_PHASE_II", "CLINICAL_PHASE_III", "REGULATORY_APPROVED", "POST_MARKET_SURVEILLANCE"];
+    if !allowed_stages.contains(&plan.development_stage.as_str()) {
+        return Err(format!("unsupported drug development stage: {}", plan.development_stage));
+    }
+    let required_human_status = match plan.development_stage.as_str() {
+        "TARGET_CONCEPT" | "IN_VITRO" | "ANIMAL_PRECLINICAL" => "NOT_FOR_HUMAN_USE",
+        "CLINICAL_PHASE_I" | "CLINICAL_PHASE_II" | "CLINICAL_PHASE_III" => "INVESTIGATIONAL_ONLY_CLINICAL_TRIAL",
+        "REGULATORY_APPROVED" | "POST_MARKET_SURVEILLANCE" => "REGULATORY_LABEL_REFERENCE_ONLY",
+        _ => unreachable!(),
+    };
+    if plan.human_use_status != required_human_status {
+        return Err(format!("human-use status {} conflicts with development stage {}; expected {}",
+            plan.human_use_status, plan.development_stage, required_human_status));
+    }
+
+    plan.formulation.dosage_form = plan.formulation.dosage_form.trim().to_ascii_uppercase();
+    plan.formulation.route = plan.formulation.route.trim().to_ascii_uppercase();
+    plan.formulation.formulation_status = plan.formulation.formulation_status.trim().to_ascii_uppercase();
+    if plan.formulation.dosage_form.is_empty() || plan.formulation.route.is_empty()
+        || plan.formulation.formulation_status.is_empty() || plan.formulation.components.is_empty() {
+        return Err("drug formulation requires dosage form, route, status, and at least one component".into());
+    }
+
+    let allowed_roles = ["ACTIVE_INGREDIENT", "CARRIER", "EXCIPIENT", "SOLVENT",
+        "RECONSTITUTION_VEHICLE", "STABILIZER", "BUFFER", "OTHER"];
+    let allowed_amount_basis = ["SOURCE_REPORTED_VIAL_CONTENT", "SOURCE_REPORTED_RECONSTITUTION_INSTRUCTION",
+        "COMPUTATIONAL_PROPOSAL", "NOT_ESTABLISHED"];
+    for component in &mut plan.formulation.components {
+        component.component_name = component.component_name.trim().to_string();
+        component.role = component.role.trim().to_ascii_uppercase();
+        component.amount_value = component.amount_value.take().map(|value| value.trim().to_string()).filter(|value| !value.is_empty());
+        component.amount_unit = component.amount_unit.take().map(|value| value.trim().to_string()).filter(|value| !value.is_empty());
+        component.amount_basis = component.amount_basis.trim().to_ascii_uppercase();
+        if component.component_name.is_empty() || !allowed_roles.contains(&component.role.as_str())
+            || !allowed_amount_basis.contains(&component.amount_basis.as_str()) {
+            return Err("invalid drug formulation component name, role, or amount basis".into());
+        }
+        match (&component.amount_value, &component.amount_unit) {
+            (Some(value), Some(unit)) => {
+                let parsed = value.parse::<f64>().map_err(|_| format!("formulation amount for {} is not numeric", component.component_name))?;
+                if !parsed.is_finite() || parsed <= 0.0 || unit.is_empty() || component.amount_basis == "NOT_ESTABLISHED" {
+                    return Err(format!("formulation amount for {} must be positive, finite, unit-qualified, and have an evidence basis", component.component_name));
+                }
+            }
+            (None, None) => {
+                if component.amount_basis != "NOT_ESTABLISHED" {
+                    return Err(format!("formulation component {} has no amount but is not marked NOT_ESTABLISHED", component.component_name));
+                }
+            }
+            _ => return Err(format!("formulation component {} must specify both amount and unit or neither", component.component_name)),
+        }
+        if let Some(source_id) = &component.source_id {
+            if !sources.iter().any(|source| &source.source_id == source_id) {
+                return Err(format!("formulation component {} references an unknown source", component.component_name));
+            }
+        }
+        if component.amount_basis.starts_with("SOURCE_REPORTED") && component.source_id.is_none() {
+            return Err(format!("source-reported formulation amount for {} requires a source ID", component.component_name));
+        }
+    }
+
+    for attribute in &mut plan.formulation.quality_attributes {
+        attribute.attribute_name = attribute.attribute_name.trim().to_string();
+        attribute.specification = attribute.specification.trim().to_string();
+        attribute.test_method = attribute.test_method.trim().to_string();
+        if attribute.attribute_name.is_empty() || attribute.specification.is_empty() || attribute.test_method.is_empty() {
+            return Err("formulation quality attributes require name, specification, and test method".into());
+        }
+        if let Some(source_id) = &attribute.source_id {
+            if !sources.iter().any(|source| &source.source_id == source_id) {
+                return Err(format!("quality attribute {} references an unknown source", attribute.attribute_name));
+            }
+        }
+    }
+
+    for dose in &mut plan.dose_evidence {
+        dose.context = dose.context.trim().to_ascii_uppercase();
+        dose.population_or_model = dose.population_or_model.trim().to_string();
+        dose.amount_value = dose.amount_value.trim().to_string();
+        dose.amount_unit = dose.amount_unit.trim().to_string();
+        dose.route = dose.route.trim().to_string();
+        dose.schedule = dose.schedule.trim().to_string();
+        dose.duration = dose.duration.trim().to_string();
+        dose.evidence_status = dose.evidence_status.trim().to_ascii_uppercase();
+        dose.rationale = dose.rationale.trim().to_string();
+        let amount = dose.amount_value.parse::<f64>()
+            .map_err(|_| "dose evidence amount must be numeric".to_string())?;
+        if !amount.is_finite() || amount <= 0.0 || dose.amount_unit.is_empty()
+            || dose.population_or_model.is_empty() || dose.route.is_empty()
+            || dose.schedule.is_empty() || dose.duration.is_empty() {
+            return Err("dose evidence requires a positive finite amount, unit, model/population, route, schedule, and duration".into());
+        }
+        if !["IN_VITRO", "ANIMAL_PRECLINICAL", "HUMAN_PHASE_I", "HUMAN_PHASE_II",
+            "HUMAN_PHASE_III", "REGULATORY_LABEL"].contains(&dose.context.as_str()) {
+            return Err(format!("unsupported dose evidence context: {}", dose.context));
+        }
+        if !["REPORTED_IN_SOURCE", "COMPUTATIONAL_PROPOSAL"].contains(&dose.evidence_status.as_str()) {
+            return Err(format!("unsupported dose evidence status: {}", dose.evidence_status));
+        }
+        if dose.evidence_status == "COMPUTATIONAL_PROPOSAL" {
+            if !["IN_VITRO", "ANIMAL_PRECLINICAL"].contains(&dose.context.as_str()) {
+                return Err("computationally proposed exposures are restricted to in-vitro or animal-preclinical research plans".into());
+            }
+            if dose.rationale.is_empty() {
+                return Err("computationally proposed preclinical exposure requires a rationale".into());
+            }
+            if dose.source_id.is_some() {
+                return Err("computationally proposed exposure must not masquerade as a source-reported dose".into());
+            }
+        } else {
+            let source_id = dose.source_id.as_deref()
+                .ok_or_else(|| "source-reported dose evidence requires a source ID".to_string())?;
+            let source = sources.iter().find(|source| source.source_id == source_id)
+                .ok_or_else(|| "dose evidence references an unknown source".to_string())?;
+            let allowed = match dose.context.as_str() {
+                "IN_VITRO" | "ANIMAL_PRECLINICAL" => ["PRIMARY_EXPERIMENTAL_STUDY", "PRECLINICAL_STUDY", "OTHER"].contains(&source.source_class.as_str()),
+                "HUMAN_PHASE_I" | "HUMAN_PHASE_II" | "HUMAN_PHASE_III" => ["CLINICAL_TRIAL", "REGULATORY_DOCUMENT"].contains(&source.source_class.as_str()),
+                "REGULATORY_LABEL" => source.source_class == "REGULATORY_DOCUMENT",
+                _ => false,
+            };
+            if !allowed {
+                return Err(format!("dose evidence context {} is incompatible with source class {}", dose.context, source.source_class));
+            }
+        }
+    }
+
+    for safety in &mut plan.safety_evidence {
+        safety.population_or_model = safety.population_or_model.trim().to_string();
+        safety.safety_endpoint = safety.safety_endpoint.trim().to_string();
+        safety.finding = safety.finding.trim().to_string();
+        safety.evidence_status = safety.evidence_status.trim().to_ascii_uppercase();
+        if safety.population_or_model.is_empty() || safety.safety_endpoint.is_empty()
+            || safety.finding.is_empty() || !["REPORTED_IN_SOURCE", "UNDER_INVESTIGATION", "NOT_ASSESSED"].contains(&safety.evidence_status.as_str()) {
+            return Err("safety evidence requires model/population, endpoint, finding, and valid evidence status".into());
+        }
+        if let Some(source_id) = &safety.source_id {
+            if !sources.iter().any(|source| &source.source_id == source_id) {
+                return Err("safety evidence references an unknown source".into());
+            }
+        }
+        if safety.evidence_status == "REPORTED_IN_SOURCE" && safety.source_id.is_none() {
+            return Err("reported safety evidence requires a source ID".into());
+        }
+    }
+    Ok(())
+}
+
+fn is_sha256_hex(value: &str) -> bool {
+    value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
 fn analyze(input: &ResearchDossierInput) -> ResearchAnalysis {
@@ -365,16 +646,17 @@ mod tests {
             domain: vec!["Biology".into(), " biology ".into()],
             variables: vec![ResearchVariable { name: "Y".into(), definition: "Measured outcome".into(), unit: Some("mg/L".into()) }],
             assumptions: vec!["  Stable measurement protocol ".into()],
-            sources: vec![ResearchSource { source_id: "s1".into(), citation: "Study 1".into(), url: "https://example.org/study".into(), license: "CC-BY-4.0".into(), source_class: "CLINICAL_TRIAL".into(), epistemic_status: "UNVERIFIED".into() }],
+            sources: vec![ResearchSource { source_id: "s1".into(), citation: "Study 1".into(), url: "https://example.org/study".into(), license: "CC-BY-4.0".into(), source_class: "CLINICAL_TRIAL".into(), epistemic_status: "UNVERIFIED".into(), witness_id: None, page_or_folio: None, text_verification_status: None }],
             hypotheses: vec![
                 ResearchHypothesis { hypothesis_id: "h1".into(), statement: "X increases Y".into(), premises: vec!["Premise A".into()] },
                 ResearchHypothesis { hypothesis_id: "h2".into(), statement: "X has no effect on Y".into(), premises: vec![] },
             ],
             evidence: vec![
-                ResearchEvidence { evidence_id: "e1".into(), hypothesis_id: "h1".into(), description: "Controlled test".into(), method: "EXPERIMENT".into(), outcome: EvidenceOutcome::Supports, source_id: Some("s1".into()) },
-                ResearchEvidence { evidence_id: "e2".into(), hypothesis_id: "h2".into(), description: "Counterexample".into(), method: "COUNTEREXAMPLE".into(), outcome: EvidenceOutcome::Refutes, source_id: None },
+                ResearchEvidence { evidence_id: "e1".into(), hypothesis_id: "h1".into(), description: "Controlled test".into(), method: "EXPERIMENT".into(), outcome: EvidenceOutcome::Supports, source_id: Some("s1".into()), source_chunk_id: None, source_page_or_folio: None, source_excerpt_sha256: None },
+                ResearchEvidence { evidence_id: "e2".into(), hypothesis_id: "h2".into(), description: "Counterexample".into(), method: "COUNTEREXAMPLE".into(), outcome: EvidenceOutcome::Refutes, source_id: None, source_chunk_id: None, source_page_or_folio: None, source_excerpt_sha256: None },
             ],
             context: ResearchContext { population: "P".into(), time_period: "2025".into(), geography: "Region A".into(), causal_mechanism: "Mechanism M".into(), confounders: vec!["C".into()], generalization_boundary: "Population P only".into() },
+            drug_development: None,
         }
     }
 
@@ -403,6 +685,92 @@ mod tests {
     }
 
     #[test]
+    fn drug_development_formulation_is_source_bound_and_stage_gated() {
+        let mut value = input();
+        value.drug_development = Some(DrugDevelopmentPlan {
+            target_disease: "Reference oncology indication".into(),
+            unmet_medical_need: "Reference formulation only; not a new therapeutic claim".into(),
+            candidate_id: "candidate-reference".into(),
+            candidate_name: "Reference protein-bound formulation".into(),
+            candidate_identity_status: "REGULATORY_REFERENCE_PRODUCT".into(),
+            development_stage: "REGULATORY_APPROVED".into(),
+            human_use_status: "REGULATORY_LABEL_REFERENCE_ONLY".into(),
+            formulation: DrugFormulation {
+                dosage_form: "STERILE_LYOPHILIZED_POWDER_FOR_RECONSTITUTION".into(),
+                route: "INTRAVENOUS_INFUSION".into(),
+                formulation_status: "REFERENCE_PRODUCT_LABEL".into(),
+                components: vec![
+                    FormulationComponent { component_name: "Active compound".into(), role: "ACTIVE_INGREDIENT".into(),
+                        amount_value: Some("100".into()), amount_unit: Some("mg per vial".into()),
+                        amount_basis: "SOURCE_REPORTED_VIAL_CONTENT".into(), source_id: Some("s1".into()) },
+                    FormulationComponent { component_name: "Carrier".into(), role: "CARRIER".into(),
+                        amount_value: None, amount_unit: None, amount_basis: "NOT_ESTABLISHED".into(), source_id: None },
+                ],
+                quality_attributes: vec![],
+            },
+            dose_evidence: vec![],
+            safety_evidence: vec![],
+        });
+        let dossier = ResearchDossier::build(value.clone()).unwrap();
+        assert_eq!(dossier.drug_development.as_ref().unwrap().human_use_status, "REGULATORY_LABEL_REFERENCE_ONLY");
+        assert_eq!(dossier.drug_development.as_ref().unwrap().formulation.components[0].amount_value.as_deref(), Some("100"));
+
+        let plan = value.drug_development.as_mut().unwrap();
+        plan.human_use_status = "NOT_FOR_HUMAN_USE".into();
+        assert!(ResearchDossier::build(value).unwrap_err().contains("conflicts with development stage"));
+    }
+
+    #[test]
+    fn drug_formulation_rejects_unreferenced_source_reported_amounts() {
+        let mut value = input();
+        value.drug_development = Some(DrugDevelopmentPlan {
+            target_disease: "Research target".into(),
+            unmet_medical_need: "Unmet need".into(),
+            candidate_id: "candidate-1".into(),
+            candidate_name: "Unvalidated candidate".into(),
+            candidate_identity_status: "HYPOTHETICAL".into(),
+            development_stage: "TARGET_CONCEPT".into(),
+            human_use_status: "NOT_FOR_HUMAN_USE".into(),
+            formulation: DrugFormulation {
+                dosage_form: "RESEARCH_CONCEPT".into(),
+                route: "NOT_ESTABLISHED".into(),
+                formulation_status: "COMPUTATIONAL_PROPOSAL".into(),
+                components: vec![FormulationComponent {
+                    component_name: "Candidate compound".into(), role: "ACTIVE_INGREDIENT".into(),
+                    amount_value: Some("2.5".into()), amount_unit: Some("mg".into()),
+                    amount_basis: "SOURCE_REPORTED_VIAL_CONTENT".into(), source_id: None,
+                }],
+                quality_attributes: vec![],
+            },
+            dose_evidence: vec![],
+            safety_evidence: vec![],
+        });
+        assert!(ResearchDossier::build(value).unwrap_err().contains("requires a source ID"));
+    }
+
+    #[test]
+    fn classical_medical_text_evidence_requires_witness_page_and_chunk_hash() {
+        let mut value = input();
+        value.sources.push(ResearchSource {
+            source_id: "historical-ms".into(),
+            citation: "Manuscript witness".into(),
+            url: "https://example.org/iiif/manifest".into(),
+            license: "PUBLIC-DOMAIN".into(),
+            source_class: "CLASSICAL_MEDICAL_TEXT".into(),
+            epistemic_status: "IMAGE_ONLY_NOT_TRANSCRIBED".into(),
+            witness_id: Some("BL Or 9128".into()),
+            page_or_folio: Some("87v".into()),
+            text_verification_status: Some("IMAGE_ONLY_NOT_TRANSCRIBED".into()),
+        });
+        value.evidence[0].source_id = Some("historical-ms".into());
+        assert!(ResearchDossier::build(value.clone()).unwrap_err().contains("without chunk, page/folio, and excerpt SHA-256"));
+        value.evidence[0].source_chunk_id = Some("chunk-87v-1".into());
+        value.evidence[0].source_page_or_folio = Some("87v".into());
+        value.evidence[0].source_excerpt_sha256 = Some("a".repeat(64));
+        assert!(ResearchDossier::build(value).is_ok());
+    }
+
+    #[test]
     fn rejects_dangling_evidence_source_and_duplicate_ids() {
         let mut bad = input();
         bad.evidence[0].source_id = Some("missing".into());
@@ -423,6 +791,9 @@ mod tests {
             method: "REPLICATION".into(),
             outcome: EvidenceOutcome::Refutes,
             source_id: Some("s1".into()),
+            source_chunk_id: None,
+            source_page_or_folio: None,
+            source_excerpt_sha256: None,
         });
         let dossier = ResearchDossier::build(value).unwrap();
         let h1 = dossier.analysis.hypothesis_assessments.iter()
@@ -444,6 +815,9 @@ mod tests {
             method: "OBSERVATIONAL_STUDY".into(),
             outcome: EvidenceOutcome::Inconclusive,
             source_id: Some("s1".into()),
+            source_chunk_id: None,
+            source_page_or_folio: None,
+            source_excerpt_sha256: None,
         }];
         let dossier = ResearchDossier::build(value).unwrap();
         let h1 = dossier.analysis.hypothesis_assessments.iter()
