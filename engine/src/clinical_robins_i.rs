@@ -187,24 +187,27 @@ mod tests {
     use serde_json::json;
 
     fn registry() -> String {
-        let mut value: Value = serde_json::from_str(include_str!("../corpus/disease_research_targets.json")).unwrap();
-        value["sources"].as_array_mut().unwrap().push(json!({
-            "source_id": "ci-synthetic-nonrandomized-study",
-            "source_type": "PRIMARY_CLINICAL_STUDY",
-            "title": "Synthetic non-randomized intervention study for CI schema validation",
-            "url": "https://example.invalid/synthetic-study"
-        }));
-        for row in value["diseases"].as_array_mut().unwrap() {
-            if row["disease_id"] == "metastatic-pancreatic-ductal-adenocarcinoma" {
-                row["source_ids"].as_array_mut().unwrap().push(json!("ci-synthetic-nonrandomized-study"));
-            }
-        }
-        for row in value["targets"].as_array_mut().unwrap() {
-            if row["target_id"] == "pdac-brca1-brca2-palb2" {
-                row["source_ids"].as_array_mut().unwrap().push(json!("ci-synthetic-nonrandomized-study"));
-            }
-        }
-        value.to_string()
+        json!({
+            "schema_version": 1,
+            "diseases": [{
+                "disease_id": "ci-synthetic-disease",
+                "source_ids": ["ci-synthetic-nonrandomized-study"]
+            }],
+            "targets": [{
+                "target_id": "ci-synthetic-intervention-target",
+                "disease_id": "ci-synthetic-disease",
+                "source_ids": ["ci-synthetic-nonrandomized-study"]
+            }],
+            "sources": [{
+                "source_id": "ci-synthetic-nonrandomized-study",
+                "source_type": "PRIMARY_CLINICAL_STUDY",
+                "title": "Synthetic non-randomized intervention study for CI schema validation",
+                "url": "https://example.invalid/synthetic-study",
+                "doi": null,
+                "pmid": null,
+                "pmcid": null
+            }]
+        }).to_string()
     }
 
     fn assessment() -> Value {
@@ -244,6 +247,7 @@ mod tests {
         let report = validate_robins_i_assessment_json(&assessment().to_string(), &registry()).unwrap();
         assert_eq!(report["report_status"], "ROBINS_I_REVIEWER_INPUT_RECORDED_NOT_AUTHENTICATED_NOT_ALGORITHM_DERIVED");
         assert_eq!(report["domain_count"], 7);
+        assert_eq!(report["assessment_scope"], "SEVEN_DOMAIN_REVIEWER_JUDGEMENT_CAPTURE_ONLY_NO_OFFICIAL_SIGNALLING_QUESTION_BANK_OR_ALGORITHM");
         assert_eq!(report["domains"][0]["judgement"], "MODERATE");
         assert_eq!(report["overall_judgement"], "MODERATE");
         assert_eq!(report["human_assessment"]["reviewer_identity_status"], "NOT_AUTHENTICATED_BY_MIZAN");
