@@ -8,6 +8,7 @@ mod model;
 mod research;
 mod registry;
 mod clinical_evidence;
+mod clinical_risk_of_bias;
 mod number_theory;
 mod verifier;
 
@@ -223,6 +224,16 @@ fn run_cli() -> i32 {
             match clinical_evidence::assess_clinical_evidence_json(&input_raw, &registry_raw) {
                 Ok(report) => { println!("{}", serde_json::to_string_pretty(&report).unwrap()); 0 }
                 Err(error) => { eprintln!("clinical evidence intake rejected: {error}"); 1 }
+            }
+        }
+        "clinical-rob2-validate" => {
+            if args.len() != 2 { eprintln!("clinical-rob2-validate syntax: clinical-rob2-validate <assessment.json>"); return 2; }
+            let input_raw = match std::fs::read_to_string(&args[1]) { Ok(v) => v, Err(e) => { eprintln!("cannot read RoB 2 assessment {}: {e}", args[1]); return 2; } };
+            let registry_path = engine_dir.join("corpus/disease_research_targets.json");
+            let registry_raw = match std::fs::read_to_string(&registry_path) { Ok(v) => v, Err(e) => { eprintln!("cannot read disease/target/source registry {}: {e}", registry_path.display()); return 2; } };
+            match clinical_risk_of_bias::validate_rob2_assessment_json(&input_raw, &registry_raw) {
+                Ok(report) => { println!("{}", serde_json::to_string_pretty(&report).unwrap()); 0 }
+                Err(error) => { eprintln!("RoB 2 worksheet rejected: {error}"); 1 }
             }
         }
         "clinical-source-verify" => {
@@ -745,6 +756,7 @@ fn print_usage() {
     println!("        mizan disease-research-create DISEASE_ID");
     println!("        mizan clinical-evidence-assess RECORDS_JSON");
     println!("        mizan clinical-source-verify PACKET_JSON ORIGINAL_BYTES EXTRACTED_TEXT");
+    println!("        mizan clinical-rob2-validate ASSESSMENT_JSON");
     println!("        mizan corpus-import MANIFEST_JSON CHUNKS_JSONL");
     println!("        mizan corpus-search TEXT [LIMIT]");
     println!("        mizan corpus-stats");

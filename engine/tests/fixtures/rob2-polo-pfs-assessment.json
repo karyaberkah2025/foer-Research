@@ -1,0 +1,168 @@
+{
+  "schema_version": 1,
+  "registry_id": "MIZAN-ROB2-ASSESSMENT-v1",
+  "assessment_id": "polo-primary-pfs-bicr-2019",
+  "source_id": "med-pancreas-polo-primary",
+  "disease_id": "metastatic-pancreatic-ductal-adenocarcinoma",
+  "target_id": "pdac-brca1-brca2-palb2",
+  "study_design": "RANDOMIZED_CONTROLLED_TRIAL",
+  "trial_design": "INDIVIDUALLY_RANDOMIZED_PARALLEL_GROUPS",
+  "tool": "ROB_2",
+  "result_id": "POLO-DCO1-PFS-BICR",
+  "outcome": "Progression-free survival assessed by blinded independent central review",
+  "timepoint_or_analysis": "Primary PFS analysis; data cutoff 2019-01-15",
+  "effect_of_interest": "ASSIGNMENT_TO_INTERVENTION",
+  "domains": [
+    {
+      "domain_id": "D1",
+      "signalling_questions": [
+        {
+          "question_id": "1.1",
+          "response": "NOT_ANSWERED",
+          "justification": "",
+          "evidence_excerpt_ids": []
+        },
+        {
+          "question_id": "1.2",
+          "response": "NOT_ANSWERED",
+          "justification": "",
+          "evidence_excerpt_ids": []
+        },
+        {
+          "question_id": "1.3",
+          "response": "NOT_ANSWERED",
+          "justification": "",
+          "evidence_excerpt_ids": []
+        }
+      ]
+    },
+    {
+      "domain_id": "D2",
+      "signalling_questions": [
+        {
+          "question_id": "2.1",
+          "response": "NOT_ANSWERED",
+          "justification": "",
+          "evidence_excerpt_ids": []
+        },
+        {
+          "question_id": "2.2",
+          "response": "NOT_ANSWERED",
+          "justification": "",
+          "evidence_excerpt_ids": []
+        },
+        {
+          "question_id": "2.3",
+          "response": "NOT_ANSWERED",
+          "justification": "",
+          "evidence_excerpt_ids": []
+        },
+        {
+          "question_id": "2.4",
+          "response": "NOT_ANSWERED",
+          "justification": "",
+          "evidence_excerpt_ids": []
+        },
+        {
+          "question_id": "2.5",
+          "response": "NOT_ANSWERED",
+          "justification": "",
+          "evidence_excerpt_ids": []
+        },
+        {
+          "question_id": "2.6",
+          "response": "NOT_ANSWERED",
+          "justification": "",
+          "evidence_excerpt_ids": []
+        }
+      ]
+    },
+    {
+      "domain_id": "D3",
+      "signalling_questions": [
+        {
+          "question_id": "3.1",
+          "response": "NOT_ANSWERED",
+          "justification": "",
+          "evidence_excerpt_ids": []
+        },
+        {
+          "question_id": "3.2",
+          "response": "NOT_ANSWERED",
+          "justification": "",
+          "evidence_excerpt_ids": []
+        },
+        {
+          "question_id": "3.3",
+          "response": "NOT_ANSWERED",
+          "justification": "",
+          "evidence_excerpt_ids": []
+        },
+        {
+          "question_id": "3.4",
+          "response": "NOT_ANSWERED",
+          "justification": "",
+          "evidence_excerpt_ids": []
+        }
+      ]
+    },
+    {
+      "domain_id": "D4",
+      "signalling_questions": [
+        {
+          "question_id": "4.1",
+          "response": "NOT_ANSWERED",
+          "justification": "",
+          "evidence_excerpt_ids": []
+        },
+        {
+          "question_id": "4.2",
+          "response": "NOT_ANSWERED",
+          "justification": "",
+          "evidence_excerpt_ids": []
+        },
+        {
+          "question_id": "4.3",
+          "response": "NOT_ANSWERED",
+          "justification": "",
+          "evidence_excerpt_ids": []
+        },
+        {
+          "question_id": "4.4",
+          "response": "NOT_ANSWERED",
+          "justification": "",
+          "evidence_excerpt_ids": []
+        },
+        {
+          "question_id": "4.5",
+          "response": "NOT_ANSWERED",
+          "justification": "",
+          "evidence_excerpt_ids": []
+        }
+      ]
+    },
+    {
+      "domain_id": "D5",
+      "signalling_questions": [
+        {
+          "question_id": "5.1",
+          "response": "NOT_ANSWERED",
+          "justification": "",
+          "evidence_excerpt_ids": []
+        },
+        {
+          "question_id": "5.2",
+          "response": "NOT_ANSWERED",
+          "justification": "",
+          "evidence_excerpt_ids": []
+        },
+        {
+          "question_id": "5.3",
+          "response": "NOT_ANSWERED",
+          "justification": "",
+          "evidence_excerpt_ids": []
+        }
+      ]
+    }
+  ]
+}

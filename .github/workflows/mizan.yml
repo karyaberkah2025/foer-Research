@@ -278,6 +278,24 @@ jobs:
           assert source_check["fixture_marker"] == "SYNTHETIC_CI_FIXTURE_NOT_ARTICLE_CONTENT"
           print("clinical evidence intake and primary-source packet integrity CLI tests passed; source authentication and extraction fidelity remain explicit human-review limits")
           PY
+      - name: Validate result-specific Cochrane RoB 2 worksheet routing and structure
+        shell: bash
+        run: |
+          cargo test --locked clinical_risk_of_bias::tests -- --test-threads=1
+          mkdir -p .mizan
+          cargo run --locked -- clinical-rob2-validate tests/fixtures/rob2-polo-pfs-assessment.json > .mizan/rob2-polo-pfs.json
+          python3 - <<'PY'
+          import json, pathlib
+          report=json.loads(pathlib.Path(".mizan/rob2-polo-pfs.json").read_text())
+          assert report["report_status"] == "ROB2_WORKSHEET_VALIDATED_NOT_ASSESSED"
+          assert report["tool"] == "ROB_2" and report["study_design"] == "RANDOMIZED_CONTROLLED_TRIAL"
+          assert report["result_id"] == "POLO-DCO1-PFS-BICR"
+          assert report["domain_count"] == 5 and report["signalling_question_count"] == 21
+          assert report["answered_question_count"] == 0
+          assert report["overall_judgement"] == "NOT_CALCULATED"
+          assert report["human_review_required"] is True
+          print("RoB 2 result-level worksheet structure and RCT routing passed; no risk-of-bias judgement fabricated")
+          PY
       - name: Validate bounded integer number theory and RAS approval provenance
         shell: bash
         run: |
