@@ -258,6 +258,34 @@ jobs:
           assert dq["disease_count"] == 1 and dq["targets"][0]["target_id"] == "alexander-gfap"
           print("mathematics-catalog and disease-targets CLI tests passed")
           PY
+      - name: Validate bounded integer number theory and RAS approval provenance
+        shell: bash
+        run: |
+          cargo test --locked number_theory::tests -- --test-threads=1
+          mkdir -p .mizan
+          cargo run --locked -- is-prime 18446744073709551557 > .mizan/prime-u64.json
+          cargo run --locked -- is-prime 18446744073709551615 > .mizan/composite-u64.json
+          cargo run --locked -- number-theory 220 > .mizan/number-220.json
+          cargo run --locked -- number-theory 12 > .mizan/number-12.json
+          cargo run --locked -- amicable-pairs 300 > .mizan/amicable-300.json
+          python3 - <<'PY'
+          import json, pathlib
+          root=pathlib.Path(".mizan")
+          assert json.loads((root/"prime-u64.json").read_text())["is_prime"] is True
+          assert json.loads((root/"composite-u64.json").read_text())["is_prime"] is False
+          n=json.loads((root/"number-220.json").read_text())
+          assert n["proper_divisor_sum"] == 284 and n["amicable_partner"] == 284 and n["proof_status"].startswith("EXACT_ALGORITHMIC")
+          assert json.loads((root/"number-12.json").read_text())["classification"] == "ABUNDANT"
+          a=json.loads((root/"amicable-300.json").read_text())
+          assert a["pair_count"] == 1 and a["pairs"][0] == {"smaller":220,"larger":284}
+          med=json.loads(pathlib.Path("corpus/disease_research_targets.json").read_text())
+          source=next(x for x in med["sources"] if x["source_id"]=="med-pancreas-fda")
+          assert source["url"].startswith("https://www.fda.gov/")
+          target=next(x for x in med["targets"] if x["target_id"]=="pdac-kras")
+          assert "RAS GTPase family" in target["target_symbol"]
+          assert target["source_ids"] == ["med-pancreas-fda"]
+          print("bounded number theory CLI and FDA RAS approval source validation passed")
+          PY
       - name: Validate external S3 Object Lock WORM anchor client
         shell: bash
         run: |

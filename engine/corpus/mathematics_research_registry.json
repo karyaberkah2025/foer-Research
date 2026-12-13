@@ -333,9 +333,9 @@
     {
       "domain_id": "number_theory",
       "name": "number theory",
-      "system_status": "NOT_IMPLEMENTED_AS_A_GENERAL_DISCOVERY_ENGINE",
-      "scope": "The repository does not currently implement a general research/discovery solver for this domain.",
-      "next_gate": "Define formal problem classes, exact input semantics, benchmark corpus, falsification tests, and proof/evidence contracts before claiming support."
+      "system_status": "BOUNDED_IMPLEMENTED",
+      "scope": "Exact divisor-sum classification through 10^12, deterministic Miller-Rabin primality over the full u64 range, and aliquot-sieve amicable-pair search through 1,000,000. These are computational algorithms, not Lean-verified number-theory theorems.",
+      "next_gate": "Add independent property-based benchmarks, signed/negative/rational number domains where mathematically defined, formal Lean correctness proofs for primality/divisor-sum algorithms, and proof certificates."
     },
     {
       "domain_id": "euclidean_geometry",

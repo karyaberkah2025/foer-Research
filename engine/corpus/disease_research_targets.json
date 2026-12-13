@@ -45,11 +45,12 @@
       "disease_name": "Metastatic pancreatic ductal adenocarcinoma",
       "subtype": "Metastatic PDAC; retain molecularly defined subgroups",
       "unmet_need": "High unmet need despite systemic therapies and selected biomarker-directed options.",
-      "known_care_summary": "Treatment is stage- and fitness-dependent. NCI information current in 2026 includes daraxonrasib for advanced previously treated KRAS-mutant pancreatic cancer; ASCO guidance also identifies BRCA, MSI/dMMR and NTRK-defined subgroups.",
-      "research_focus": "KRAS-mutant subgroups and acquired resistance; homologous-recombination deficiency; rare actionable fusions; immune biomarkers. Avoid treating all PDAC as one target class.",
+      "known_care_summary": "Treatment is stage- and fitness-dependent. FDA approved daraxonrasib (Rasonque), a RAS GTPase family inhibitor, on 2026-08-26 for adults with metastatic pancreatic adenocarcinoma after at least one prior systemic therapy or who are not candidates for multiagent systemic therapy. Molecular subgroups including BRCA, MSI/dMMR and NTRK remain relevant to treatment selection.",
+      "research_focus": "RAS-family signalling and acquired resistance; homologous-recombination deficiency; rare actionable fusions; immune biomarkers. Avoid treating all PDAC as one molecular target class.",
       "source_ids": [
         "med-pancreas-nci",
-        "med-pancreas-asco"
+        "med-pancreas-asco",
+        "med-pancreas-fda"
       ],
       "review_status": "SOURCE_BACKED_INITIAL_REGISTRY_ENTRY"
     },
@@ -169,15 +170,15 @@
     {
       "target_id": "pdac-kras",
       "disease_id": "metastatic-pancreatic-ductal-adenocarcinoma",
-      "target_symbol": "KRAS (molecularly defined variants)",
-      "target_role": "ONCOGENIC_DRIVER_AND_TARGETED_THERAPY_SUBGROUP",
-      "evidence_state": "CLINICALLY_VALIDATED_SUBGROUP_WITH_US_APPROVED_TARGETED_THERAPY",
+      "target_symbol": "RAS GTPase family (including KRAS)",
+      "target_role": "ONCOGENIC_DRIVER_AND_TARGETED_THERAPY_CLASS",
+      "evidence_state": "CLINICALLY_VALIDATED_US_APPROVAL_IN_METASTATIC_PDAC",
       "research_status": "RESISTANCE_AND_NEXT_GENERATION_TARGET_RESEARCH",
-      "rationale": "NCI's current pancreatic cancer information reports a KRAS-targeted daraxonrasib approval on 2026-08-26 for advanced previously treated disease; target eligibility is variant/context dependent.",
+      "rationale": "FDA approved daraxonrasib (Rasonque), a RAS GTPase family inhibitor, on 2026-08-26 for adults with metastatic pancreatic adenocarcinoma after at least one prior systemic therapy or who are not candidates for multiagent systemic therapy. FDA describes efficacy analyses in the RAS G12 subgroup and overall population; do not reduce the drug mechanism or approval to a KRAS-only mutant indication.",
       "source_ids": [
-        "med-pancreas-nci"
+        "med-pancreas-fda"
       ],
-      "safety_boundary": "Do not generalize a KRAS-mutant indication to every PDAC patient or infer access/approval in Indonesia."
+      "safety_boundary": "U.S. indication is stage/treatment-line specific. Do not infer availability or approval in Indonesia, patient eligibility, or treatment advice."
     },
     {
       "target_id": "pdac-brca1-brca2-palb2",
@@ -438,6 +439,14 @@
       "published_or_updated": "Approved 2026-12-11",
       "source_type": "REGULATORY_ANNOUNCEMENT",
       "accessed_on": "2026-12-13"
+    },
+    {
+      "source_id": "med-pancreas-fda",
+      "title": "FDA approves daraxonrasib for metastatic pancreatic adenocarcinoma",
+      "url": "https://www.fda.gov/drugs/cancer-approvals/fda-approves-daraxonrasib-metastatic-pancreatic-adenocarcinoma",
+      "publisher": "U.S. Food and Drug Administration",
+      "published_or_updated": "Approved 2026-08-26",
+      "source_type": "REGULATORY_APPROVAL"
     }
   ]
 }

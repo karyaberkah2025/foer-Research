@@ -7,6 +7,7 @@ mod methodology;
 mod model;
 mod research;
 mod registry;
+mod number_theory;
 mod verifier;
 
 use crate::{authority::{AUTHORITY_KEY_ID, hex_encode, now_unix_ms, payload_bytes, report_sha256},
@@ -115,6 +116,34 @@ fn run_cli() -> i32 {
             match filter_medical_catalog_json(&raw, args.get(1).map(String::as_str)) {
                 Ok(result) => { println!("{}", serde_json::to_string_pretty(&result).unwrap()); 0 }
                 Err(error) => { eprintln!("Islamic medical catalog rejected: {error}"); 1 }
+            }
+        }
+        "is-prime" => {
+            if args.len() != 2 { eprintln!("is-prime syntax: is-prime <u64>"); return 2; }
+            let value = match args[1].parse::<u64>() { Ok(value) => value, Err(error) => { eprintln!("invalid u64 integer: {error}"); return 2; } };
+            println!("{}", serde_json::json!({
+                "number": value,
+                "is_prime": number_theory::is_prime_u64(value),
+                "method": "DETERMINISTIC_MILLER_RABIN_U64",
+                "domain": "ALL_UNSIGNED_64_BIT_INTEGERS",
+                "proof_status": "EXACT_ALGORITHMIC_RESULT_NOT_A_LEAN_FORMAL_PROOF"
+            }));
+            0
+        }
+        "number-theory" => {
+            if args.len() != 2 { eprintln!("number-theory syntax: number-theory <positive-integer-up-to-1e12>"); return 2; }
+            let value = match args[1].parse::<u64>() { Ok(value) => value, Err(error) => { eprintln!("invalid positive integer: {error}"); return 2; } };
+            match number_theory::analyze_positive_integer(value) {
+                Ok(report) => { println!("{}", serde_json::to_string_pretty(&report).unwrap()); 0 }
+                Err(error) => { eprintln!("number-theory analysis refused: {error}"); 2 }
+            }
+        }
+        "amicable-pairs" => {
+            if args.len() != 2 { eprintln!("amicable-pairs syntax: amicable-pairs <limit-2..1000000>"); return 2; }
+            let limit = match args[1].parse::<u64>() { Ok(value) => value, Err(error) => { eprintln!("invalid amicable-pairs limit: {error}"); return 2; } };
+            match number_theory::search_amicable_pairs(limit) {
+                Ok(report) => { println!("{}", serde_json::to_string_pretty(&report).unwrap()); 0 }
+                Err(error) => { eprintln!("amicable-pairs search refused: {error}"); 2 }
             }
         }
         "mathematics-catalog" => {
@@ -608,6 +637,9 @@ fn print_usage() {
     println!("        mizan checkpoint-prefix-verify CHECKPOINT_JSON_FILE");
     println!("        mizan corpus-catalog [SCHOLAR_OR_WORK_QUERY]");
     println!("        mizan mathematics-catalog [SCHOLAR_OR_DOMAIN_QUERY]");
+    println!("        mizan is-prime <U64>");
+    println!("        mizan number-theory <POSITIVE_INTEGER_UP_TO_1E12>");
+    println!("        mizan amicable-pairs <LIMIT_2_TO_1000000>");
     println!("        mizan disease-targets [DISEASE_OR_TARGET_QUERY]");
     println!("        mizan corpus-import MANIFEST_JSON CHUNKS_JSONL");
     println!("        mizan corpus-search TEXT [LIMIT]");
