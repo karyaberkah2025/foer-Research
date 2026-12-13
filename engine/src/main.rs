@@ -9,6 +9,7 @@ mod research;
 mod registry;
 mod clinical_evidence;
 mod clinical_risk_of_bias;
+mod clinical_robins_i;
 mod clinical_grade;
 mod number_theory;
 mod verifier;
@@ -245,6 +246,24 @@ fn run_cli() -> i32 {
             match clinical_grade::validate_grade_outcome_json(&input_raw, &registry_raw) {
                 Ok(report) => { println!("{}", serde_json::to_string_pretty(&report).unwrap()); 0 }
                 Err(error) => { eprintln!("GRADE outcome profile rejected: {error}"); 1 }
+            }
+        }
+        "clinical-robins-i-validate" => {
+            if args.len() != 3 {
+                eprintln!("clinical-robins-i-validate syntax: clinical-robins-i-validate <assessment.json> <registry.json>");
+                return 2;
+            }
+            let input_raw = match std::fs::read_to_string(&args[1]) {
+                Ok(value) => value,
+                Err(error) => { eprintln!("cannot read ROBINS-I assessment {}: {error}", args[1]); return 2; }
+            };
+            let registry_raw = match std::fs::read_to_string(&args[2]) {
+                Ok(value) => value,
+                Err(error) => { eprintln!("cannot read ROBINS-I registry {}: {error}", args[2]); return 2; }
+            };
+            match clinical_robins_i::validate_robins_i_assessment_json(&input_raw, &registry_raw) {
+                Ok(report) => { println!("{}", serde_json::to_string_pretty(&report).unwrap()); 0 }
+                Err(error) => { eprintln!("ROBINS-I assessment rejected: {error}"); 1 }
             }
         }
         "clinical-source-verify" => {
@@ -768,6 +787,7 @@ fn print_usage() {
     println!("        mizan clinical-evidence-assess RECORDS_JSON");
     println!("        mizan clinical-source-verify PACKET_JSON ORIGINAL_BYTES EXTRACTED_TEXT");
     println!("        mizan clinical-rob2-validate ASSESSMENT_JSON");
+    println!("        mizan clinical-robins-i-validate ASSESSMENT_JSON REGISTRY_JSON");
     println!("        mizan clinical-grade-validate ASSESSMENT_JSON");
     println!("        mizan corpus-import MANIFEST_JSON CHUNKS_JSONL");
     println!("        mizan corpus-search TEXT [LIMIT]");
