@@ -246,7 +246,7 @@ mod tests {
         let report = validate_rob2_assessment_json(&worksheet().to_string(), &registry()).unwrap();
         assert_eq!(report["report_status"], "ROB2_WORKSHEET_VALIDATED_NOT_ASSESSED");
         assert_eq!(report["domain_count"], 5);
-        assert_eq!(report["signalling_question_count"], 21);
+        assert_eq!(report["signalling_question_count"], DOMAINS.iter().map(|domain| domain.questions.len()).sum::<usize>());
         assert_eq!(report["answered_question_count"], 0);
         assert_eq!(report["overall_judgement"], "NOT_CALCULATED");
         assert_eq!(report["human_review_required"], true);
