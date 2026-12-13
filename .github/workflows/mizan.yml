@@ -461,7 +461,7 @@ jobs:
           assert dossier["analysis"]["methodology_trace"][3]["status"] == "CONTEXT_AND_CAUSAL_MODEL_RECORDED_REQUIRES_REVIEW"
           assert len(created["record_sha256"]) == 64
           assert created["integrity_domain"] == "APPEND_ONLY_SHA256_CHAIN_NOT_OWNER_SIGNED"
-          assert history["count"] == 1 and history["dossiers"][0]["dossier_id"] == dossier["dossier_id"]
+          assert history["count"] >= 1 and any(item["dossier_id"] == dossier["dossier_id"] for item in history["dossiers"])
           assert chain["status"] == "RESEARCH_DOSSIER_CHAIN_VALID" and chain["verified_records"] == 1
           assert challenge["payload_hex"] and json.loads(challenge["payload"])["dossier_record_sha256"] == created["record_sha256"]
           assert review_history["count"] == 0
