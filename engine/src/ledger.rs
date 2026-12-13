@@ -737,9 +737,15 @@ impl Ledger {
 fn methodology_module_for_scholar(scholar: &str) -> Option<&'static str> {
     match scholar {
         "Muhammad ibn Musa al-Khwarizmi" => Some("TARTEEB"),
-        "Ibn Sina (Avicenna)" => Some("ISTIDLAL"),
+        "Ibn Sina (Avicenna)" | "Abu Ali al-Husayn ibn Abd Allah Ibn Sina" => Some("ISTIDLAL"),
         "Ibn al-Haytham" => Some("TAHAQQIQ"),
         "Ibn Khaldun" => Some("UMRAN"),
+        "Abu Bakr Muhammad ibn Zakariya al-Razi" => Some("TAHAQQIQ"),
+        "Abu al-Qasim Khalaf ibn al-Abbas al-Zahrawi" => Some("TAHAQQIQ"),
+        "Ala al-Din Ali ibn Abi al-Hazm al-Qurashi (Ibn al-Nafis)" => Some("ISTIDLAL"),
+        "Abu Marwan Abd al-Malik ibn Abi al-Ala ibn Zuhr" => Some("TAHAQQIQ"),
+        "Abu al-Walid Muhammad ibn Ahmad ibn Rushd" => Some("ISTIDLAL"),
+        "Abu Rayhan Muhammad ibn Ahmad al-Biruni" => Some("TARTEEB"),
         _ => None,
     }
 }
@@ -834,7 +840,18 @@ fn ensure_column(connection: &Connection, table: &str, column: &str, definition:
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+#[test]
+    fn corpus_methodology_router_accepts_islamic_medical_scholars() {
+        assert_eq!(methodology_module_for_scholar("Abu Bakr Muhammad ibn Zakariya al-Razi"), Some("TAHAQQIQ"));
+        assert_eq!(methodology_module_for_scholar("Abu al-Qasim Khalaf ibn al-Abbas al-Zahrawi"), Some("TAHAQQIQ"));
+        assert_eq!(methodology_module_for_scholar("Ala al-Din Ali ibn Abi al-Hazm al-Qurashi (Ibn al-Nafis)"), Some("ISTIDLAL"));
+        assert_eq!(methodology_module_for_scholar("Abu Marwan Abd al-Malik ibn Abi al-Ala ibn Zuhr"), Some("TAHAQQIQ"));
+        assert_eq!(methodology_module_for_scholar("Abu al-Walid Muhammad ibn Ahmad ibn Rushd"), Some("ISTIDLAL"));
+        assert_eq!(methodology_module_for_scholar("Abu Rayhan Muhammad ibn Ahmad al-Biruni"), Some("TARTEEB"));
+        assert_eq!(methodology_module_for_scholar("Abu Ali al-Husayn ibn Abd Allah Ibn Sina"), Some("ISTIDLAL"));
+    }
+
+        use super::*;
     use crate::model::ProofStatus;
     use std::time::{SystemTime, UNIX_EPOCH};
 
