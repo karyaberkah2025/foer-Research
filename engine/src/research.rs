@@ -80,7 +80,7 @@ pub struct ResearchEvidence {
     #[serde(default)]
     pub source_page_or_folio: Option<String>,
     #[serde(default)]
-    pub source_excerpt_sha256: Option<String>,
+    pub source_chunk_sha256: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -290,7 +290,7 @@ fn normalize(mut input: ResearchDossierInput) -> Result<ResearchDossierInput, St
         source.witness_id = source.witness_id.take().map(|value| value.trim().to_string()).filter(|value| !value.is_empty());
         source.page_or_folio = source.page_or_folio.take().map(|value| value.trim().to_string()).filter(|value| !value.is_empty());
         source.text_verification_status = source.text_verification_status.take().map(|value| value.trim().to_ascii_uppercase()).filter(|value| !value.is_empty());
-        let allowed_source_classes = ["QURAN", "HADITH", "TAFSIR", "CLASSICAL_MEDICAL_TEXT", "MANUSCRIPT_CATALOGUE", "HISTORICAL_ACCOUNT", "PRIMARY_EXPERIMENTAL_STUDY", "PRECLINICAL_STUDY", "CLINICAL_TRIAL", "SYSTEMATIC_REVIEW", "META_ANALYSIS", "GUIDELINE", "REGULATORY_DOCUMENT", "OTHER", "UNCLASSIFIED"];
+        let allowed_source_classes = ["QURAN", "HADITH", "TAFSIR", "CLASSICAL_MEDICAL_TEXT", "MANUSCRIPT_CATALOGUE", "HISTORICAL_ACCOUNT", "PRIMARY_EXPERIMENTAL_STUDY", "PRECLINICAL_STUDY", "CLINICAL_TRIAL", "SYSTEMATIC_REVIEW", "META_ANALYSIS", "GUIDELINE", "REGULATORY_DOCUMENT", "PHARMACOPEIA_STANDARD", "OTHER", "UNCLASSIFIED"];
         if !allowed_source_classes.contains(&source.source_class.as_str()) {
             return Err(format!("unsupported research source class: {}", source.source_class));
         }
@@ -302,6 +302,9 @@ fn normalize(mut input: ResearchDossierInput) -> Result<ResearchDossierInput, St
         if source.source_class == "CLASSICAL_MEDICAL_TEXT" {
             if source.witness_id.is_none() || source.page_or_folio.is_none() || source.text_verification_status.is_none() {
                 return Err(format!("classical medical source {} requires a manuscript witness, page/folio, and text verification status", source.source_id));
+            }
+            if !["IMAGE_ONLY_NOT_TRANSCRIBED", "OCR_UNVERIFIED", "TRANSCRIPTION_UNVERIFIED"].contains(&source.text_verification_status.as_deref().unwrap_or("")) {
+                return Err(format!("classical medical source {} cannot claim specialist collation until a signed corpus collation review exists", source.source_id));
             }
         }
         if !source_ids.insert(source.source_id.clone()) {
@@ -332,7 +335,7 @@ fn normalize(mut input: ResearchDossierInput) -> Result<ResearchDossierInput, St
         evidence.method = evidence.method.trim().to_ascii_uppercase();
         evidence.source_chunk_id = evidence.source_chunk_id.take().map(|value| value.trim().to_string()).filter(|value| !value.is_empty());
         evidence.source_page_or_folio = evidence.source_page_or_folio.take().map(|value| value.trim().to_string()).filter(|value| !value.is_empty());
-        evidence.source_excerpt_sha256 = evidence.source_excerpt_sha256.take().map(|value| value.trim().to_ascii_lowercase()).filter(|value| !value.is_empty());
+        evidence.source_chunk_sha256 = evidence.source_chunk_sha256.take().map(|value| value.trim().to_ascii_lowercase()).filter(|value| !value.is_empty());
         if evidence.evidence_id.is_empty() || evidence.description.is_empty() || evidence.method.is_empty() {
             return Err("each evidence item requires an ID, description, and method".into());
         }
@@ -348,9 +351,13 @@ fn normalize(mut input: ResearchDossierInput) -> Result<ResearchDossierInput, St
             }
             let source = input.sources.iter().find(|source| &source.source_id == source_id).unwrap();
             if source.source_class == "CLASSICAL_MEDICAL_TEXT" {
-                if evidence.source_chunk_id.is_none() || evidence.source_page_or_folio.is_none()
-                    || !evidence.source_excerpt_sha256.as_deref().map(is_sha256_hex).unwrap_or(false) {
-                    return Err(format!("evidence {} cites a classical medical text without chunk, page/folio, and excerpt SHA-256 provenance", evidence.evidence_id));
+                if !evidence.source_chunk_id.as_deref().map(is_sha256_hex).unwrap_or(false)
+                    || evidence.source_page_or_folio.is_none()
+                    || !evidence.source_chunk_sha256.as_deref().map(is_sha256_hex).unwrap_or(false) {
+                    return Err(format!("evidence {} cites a classical medical text without a SHA-256 chunk ID, page/folio, and chunk SHA-256", evidence.evidence_id));
+                }
+                if evidence.outcome != EvidenceOutcome::Inconclusive {
+                    return Err(format!("evidence {} cannot support or refute a classical medical claim before a signed specialist collation review is implemented", evidence.evidence_id));
                 }
             }
         }
@@ -444,8 +451,14 @@ fn validate_drug_development_plan(
                 return Err(format!("formulation component {} references an unknown source", component.component_name));
             }
         }
-        if component.amount_basis.starts_with("SOURCE_REPORTED") && component.source_id.is_none() {
-            return Err(format!("source-reported formulation amount for {} requires a source ID", component.component_name));
+        if component.amount_basis.starts_with("SOURCE_REPORTED") {
+            let source_id = component.source_id.as_deref()
+                .ok_or_else(|| format!("source-reported formulation amount for {} requires a source ID", component.component_name))?;
+            let source = sources.iter().find(|source| source.source_id == source_id)
+                .ok_or_else(|| format!("formulation component {} references an unknown source", component.component_name))?;
+            if !["REGULATORY_DOCUMENT", "PHARMACOPEIA_STANDARD", "PRIMARY_EXPERIMENTAL_STUDY"].contains(&source.source_class.as_str()) {
+                return Err(format!("source-reported formulation amount for {} requires a regulatory, pharmacopeial, or experimental source; found {}", component.component_name, source.source_class));
+            }
         }
     }
 
@@ -503,7 +516,7 @@ fn validate_drug_development_plan(
             let source = sources.iter().find(|source| source.source_id == source_id)
                 .ok_or_else(|| "dose evidence references an unknown source".to_string())?;
             let allowed = match dose.context.as_str() {
-                "IN_VITRO" | "ANIMAL_PRECLINICAL" => ["PRIMARY_EXPERIMENTAL_STUDY", "PRECLINICAL_STUDY", "OTHER"].contains(&source.source_class.as_str()),
+                "IN_VITRO" | "ANIMAL_PRECLINICAL" => ["PRIMARY_EXPERIMENTAL_STUDY", "PRECLINICAL_STUDY"].contains(&source.source_class.as_str()),
                 "HUMAN_PHASE_I" | "HUMAN_PHASE_II" | "HUMAN_PHASE_III" => ["CLINICAL_TRIAL", "REGULATORY_DOCUMENT"].contains(&source.source_class.as_str()),
                 "REGULATORY_LABEL" => source.source_class == "REGULATORY_DOCUMENT",
                 _ => false,
@@ -652,8 +665,8 @@ mod tests {
                 ResearchHypothesis { hypothesis_id: "h2".into(), statement: "X has no effect on Y".into(), premises: vec![] },
             ],
             evidence: vec![
-                ResearchEvidence { evidence_id: "e1".into(), hypothesis_id: "h1".into(), description: "Controlled test".into(), method: "EXPERIMENT".into(), outcome: EvidenceOutcome::Supports, source_id: Some("s1".into()), source_chunk_id: None, source_page_or_folio: None, source_excerpt_sha256: None },
-                ResearchEvidence { evidence_id: "e2".into(), hypothesis_id: "h2".into(), description: "Counterexample".into(), method: "COUNTEREXAMPLE".into(), outcome: EvidenceOutcome::Refutes, source_id: None, source_chunk_id: None, source_page_or_folio: None, source_excerpt_sha256: None },
+                ResearchEvidence { evidence_id: "e1".into(), hypothesis_id: "h1".into(), description: "Controlled test".into(), method: "EXPERIMENT".into(), outcome: EvidenceOutcome::Supports, source_id: Some("s1".into()), source_chunk_id: None, source_page_or_folio: None, source_chunk_sha256: None },
+                ResearchEvidence { evidence_id: "e2".into(), hypothesis_id: "h2".into(), description: "Counterexample".into(), method: "COUNTEREXAMPLE".into(), outcome: EvidenceOutcome::Refutes, source_id: None, source_chunk_id: None, source_page_or_folio: None, source_chunk_sha256: None },
             ],
             context: ResearchContext { population: "P".into(), time_period: "2025".into(), geography: "Region A".into(), causal_mechanism: "Mechanism M".into(), confounders: vec!["C".into()], generalization_boundary: "Population P only".into() },
             drug_development: None,
@@ -764,9 +777,11 @@ mod tests {
         });
         value.evidence[0].source_id = Some("historical-ms".into());
         assert!(ResearchDossier::build(value.clone()).unwrap_err().contains("without chunk, page/folio, and excerpt SHA-256"));
-        value.evidence[0].source_chunk_id = Some("chunk-87v-1".into());
+        value.evidence[0].source_chunk_id = Some("b".repeat(64));
         value.evidence[0].source_page_or_folio = Some("87v".into());
-        value.evidence[0].source_excerpt_sha256 = Some("a".repeat(64));
+        value.evidence[0].source_chunk_sha256 = Some("a".repeat(64));
+        assert!(ResearchDossier::build(value.clone()).unwrap_err().contains("before a signed specialist collation review"));
+        value.evidence[0].outcome = EvidenceOutcome::Inconclusive;
         assert!(ResearchDossier::build(value).is_ok());
     }
 
@@ -793,7 +808,7 @@ mod tests {
             source_id: Some("s1".into()),
             source_chunk_id: None,
             source_page_or_folio: None,
-            source_excerpt_sha256: None,
+            source_chunk_sha256: None,
         });
         let dossier = ResearchDossier::build(value).unwrap();
         let h1 = dossier.analysis.hypothesis_assessments.iter()
@@ -817,7 +832,7 @@ mod tests {
             source_id: Some("s1".into()),
             source_chunk_id: None,
             source_page_or_folio: None,
-            source_excerpt_sha256: None,
+            source_chunk_sha256: None,
         }];
         let dossier = ResearchDossier::build(value).unwrap();
         let h1 = dossier.analysis.hypothesis_assessments.iter()
