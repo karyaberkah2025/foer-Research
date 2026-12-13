@@ -14,6 +14,21 @@ fn required_text<'a>(row: &'a Value, key: &str, context: &str) -> Result<&'a str
         .ok_or_else(|| format!("{context} requires non-empty {key}"))
 }
 
+fn valid_iso_date(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    if bytes.len() != 10 || bytes[4] != b'-' || bytes[7] != b'-'
+        || !bytes.iter().enumerate().all(|(i, b)| matches!(i, 4 | 7) || b.is_ascii_digit()) {
+        return false;
+    }
+    let year = value[0..4].parse::<u32>().unwrap_or(0);
+    let month = value[5..7].parse::<u32>().unwrap_or(0);
+    let day = value[8..10].parse::<u32>().unwrap_or(0);
+    if year == 0 || !(1..=12).contains(&month) { return false; }
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let days = match month { 2 if leap => 29, 2 => 28, 4 | 6 | 9 | 11 => 30, _ => 31 };
+    (1..=days).contains(&day)
+}
+
 fn valid_judgement(value: &str, allowed: &[&str], context: &str) -> Result<(), String> {
     if allowed.contains(&value) { Ok(()) } else {
         Err(format!("{context} has unsupported judgement {value}"))
@@ -85,10 +100,8 @@ pub fn validate_grade_outcome_json(input_raw: &str, registry_raw: &str) -> Resul
     let effect_measure = required_text(&input, "effect_measure", assessment_id)?;
     let reviewer_id = required_text(&input, "reviewer_id", assessment_id)?;
     let reviewed_on = required_text(&input, "reviewed_on", assessment_id)?;
-    if reviewed_on.len() != 10 || reviewed_on.as_bytes().get(4) != Some(&b'-')
-        || reviewed_on.as_bytes().get(7) != Some(&b'-')
-        || !reviewed_on.bytes().enumerate().all(|(i,b)| matches!(i,4|7) || b.is_ascii_digit()) {
-        return Err("GRADE reviewed_on must use YYYY-MM-DD syntax".into());
+    if !valid_iso_date(reviewed_on) {
+        return Err("GRADE reviewed_on must be a valid calendar date in YYYY-MM-DD format".into());
     }
 
     let registry: Value = serde_json::from_str(registry_raw)
@@ -308,7 +321,8 @@ mod tests {
     #[test]
     fn rejects_duplicate_domain() {
         let mut input = fixture();
-        input["downgrade_domains"][1]["domain"] = input["downgrade_domains"][0]["domain"].clone();
+        let first_domain = input["downgrade_domains"][0]["domain"].clone();
+        input["downgrade_domains"][1]["domain"] = first_domain;
         assert!(validate(&input).unwrap_err().contains("unknown or duplicate domain"));
     }
 
@@ -323,6 +337,13 @@ mod tests {
         second["risk_of_bias_judgement"] = json!("MODERATE");
         input["evidence_set"].as_array_mut().unwrap().push(second);
         assert!(validate(&input).unwrap_err().contains("stratify mixed designs"));
+    }
+
+    #[test]
+    fn rejects_impossible_review_date() {
+        let mut input = fixture();
+        input["reviewed_on"] = json!("2026-02-30");
+        assert!(validate(&input).unwrap_err().contains("valid calendar date"));
     }
 
     #[test]
