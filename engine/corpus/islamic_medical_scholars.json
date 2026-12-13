@@ -249,7 +249,9 @@
       "iiif_manifest": "https://www.qdl.qa/en/iiif/81055/vdc_100048155982.0x000001/manifest",
       "witness_extent": "ff. iv+234+ii; 492 digitized image items including preliminaries",
       "quality_status": "CATALOGUED_PRIMARY_WITNESS_NOT_TRANSCRIBED",
-      "quality_notes": "QDL catalogue identifies the British Library Or 9128 Arabic codex and supplies a IIIF manifest; the item is marked Public Domain by the provider. Image availability does not imply transcription, OCR validation, or historical medical claim extraction."
+      "quality_notes": "QDL catalogue identifies the British Library Or 9128 Arabic codex and supplies a IIIF manifest; the item is marked Public Domain by the provider. Image availability does not imply transcription, OCR validation, or historical medical claim extraction.",
+      "sample_folio": "87v",
+      "sample_folio_item_url": "https://www.qdl.qa/en/archive/81055/vdc_100069862750.0x0000c0"
     },
     {
       "source_id": "ibn-rushd-sharh-urjuzat-ibn-sina-ms-a59",
