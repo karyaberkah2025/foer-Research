@@ -146,6 +146,25 @@ fn run_cli() -> i32 {
                 Err(error) => { eprintln!("amicable-pairs search refused: {error}"); 2 }
             }
         }
+        "aliquot-sequence" => {
+            if !(args.len() == 2 || args.len() == 3) {
+                eprintln!("aliquot-sequence syntax: aliquot-sequence <start-up-to-1e12> [max-terms-1..1000]");
+                return 2;
+            }
+            let start = match args[1].parse::<u64>() {
+                Ok(value) => value,
+                Err(error) => { eprintln!("invalid aliquot-sequence start: {error}"); return 2; }
+            };
+            let max_terms = match args.get(2).map(|value| value.parse::<usize>()) {
+                None => 100,
+                Some(Ok(value)) => value,
+                Some(Err(error)) => { eprintln!("invalid aliquot-sequence max-terms: {error}"); return 2; }
+            };
+            match number_theory::analyze_aliquot_sequence(start, max_terms) {
+                Ok(report) => { println!("{}", serde_json::to_string_pretty(&report).unwrap()); 0 }
+                Err(error) => { eprintln!("aliquot-sequence analysis refused: {error}"); 2 }
+            }
+        }
         "mathematics-catalog" => {
             if args.len() > 2 { eprintln!("mathematics-catalog syntax: mathematics-catalog [scholar-or-domain-query]"); return 2; }
             let path = engine_dir.join("corpus/mathematics_research_registry.json");
@@ -663,6 +682,7 @@ fn print_usage() {
     println!("        mizan is-prime <U64>");
     println!("        mizan number-theory <POSITIVE_INTEGER_UP_TO_1E12>");
     println!("        mizan amicable-pairs <LIMIT_2_TO_1000000>");
+    println!("        mizan aliquot-sequence <START_UP_TO_1E12> [MAX_TERMS_1_TO_1000]");
     println!("        mizan disease-targets [DISEASE_OR_TARGET_QUERY]");
     println!("        mizan disease-research-create DISEASE_ID");
     println!("        mizan corpus-import MANIFEST_JSON CHUNKS_JSONL");
