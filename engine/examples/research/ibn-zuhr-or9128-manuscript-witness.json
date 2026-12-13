@@ -33,14 +33,15 @@
   "sources": [
     {
       "source_id": "ibn-zuhr-or9128-image-witness",
-      "citation": "British Library: Oriental Manuscripts, Or 9128; Kitab al-taysir fi al-mudawat wa-al-tadbir, fourteenth-century Arabic codex, digitized by Qatar Digital Library; IIIF manifest.",
-      "url": "https://www.qdl.qa/en/iiif/81055/vdc_100048155982.0x000001/manifest",
+      "citation": "British Library: Oriental Manuscripts, Or 9128, folio 87v (Qatar Digital Library item 191/492); IIIF manifest for the complete digitized codex.",
+      "url": "https://www.qdl.qa/en/archive/81055/vdc_100069862750.0x0000c0",
       "license": "PUBLIC-DOMAIN",
       "source_class": "CLASSICAL_MEDICAL_TEXT",
       "epistemic_status": "PRIMARY_MANUSCRIPT_IMAGE_WITNESS_NOT_TRANSCRIBED",
       "witness_id": "British Library Oriental Manuscripts, Or 9128",
-      "page_or_folio": "ff. 1r-234r; folio-level review still required",
-      "text_verification_status": "IMAGE_ONLY_NOT_TRANSCRIBED"
+      "page_or_folio": "87v",
+      "text_verification_status": "IMAGE_ONLY_NOT_TRANSCRIBED",
+      "iiif_manifest_url": "https://www.qdl.qa/en/iiif/81055/vdc_100048155982.0x000001/manifest"
     },
     {
       "source_id": "qdl-ibn-zuhr-or9128-catalogue",
