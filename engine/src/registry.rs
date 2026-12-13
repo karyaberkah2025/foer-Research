@@ -85,18 +85,56 @@ pub fn filter_disease_target_registry_json(raw: &str, query: Option<&str>) -> Re
     validate_sources(&registry)?;
     let known_diseases=diseases.iter().filter_map(|v|v.get("disease_id").and_then(Value::as_str)).collect::<std::collections::BTreeSet<_>>();
     let known_sources=sources.iter().filter_map(|v|v.get("source_id").and_then(Value::as_str)).collect::<std::collections::BTreeSet<_>>();
-    for target in targets {
-        let did=target.get("disease_id").and_then(Value::as_str).ok_or_else(||"target is missing disease_id".to_string())?;
-        if !known_diseases.contains(did) { return Err(format!("target references unknown disease {did}")); }
-        for source_id in target.get("source_ids").and_then(Value::as_array).ok_or_else(||"target is missing source_ids".to_string())? {
-            let id=source_id.as_str().ok_or_else(||"target source_ids must contain strings".to_string())?;
-            if !known_sources.contains(id) { return Err(format!("target references unknown source {id}")); }
+    for source in sources {
+        for field in ["title","publisher","published_or_updated","source_type","accessed_on"] {
+            if source.get(field).and_then(Value::as_str).map(str::trim).filter(|value|!value.is_empty()).is_none() {
+                return Err(format!("medical source is missing non-empty {field}"));
+            }
+        }
+        let source_type=source["source_type"].as_str().unwrap();
+        if !["GOVERNMENT_CLINICAL_EVIDENCE","PROFESSIONAL_GUIDELINE","GOVERNMENT_CLINICAL_INFORMATION",
+            "SPECIALIST_RESEARCH_FOUNDATION_REVIEW","REGULATORY_LABEL","REGULATORY_ANNOUNCEMENT",
+            "REGULATORY_APPROVAL","PRIMARY_CLINICAL_STUDY","SYSTEMATIC_REVIEW","META_ANALYSIS",
+            "CLINICAL_TRIAL_REGISTRY","PRIMARY_PRECLINICAL_STUDY"].contains(&source_type) {
+            return Err(format!("unsupported medical source type: {source_type}"));
         }
     }
+    let mut disease_source_sets=std::collections::BTreeMap::<&str,std::collections::BTreeSet<&str>>::new();
     for disease in diseases {
-        for source_id in disease.get("source_ids").and_then(Value::as_array).ok_or_else(||"disease is missing source_ids".to_string())? {
+        let did=disease.get("disease_id").and_then(Value::as_str).ok_or_else(||"disease is missing disease_id".to_string())?;
+        for field in ["disease_name","subtype","unmet_need","known_care_summary","research_focus","review_status"] {
+            if disease.get(field).and_then(Value::as_str).map(str::trim).filter(|value|!value.is_empty()).is_none() {
+                return Err(format!("disease {did} is missing non-empty {field}"));
+            }
+        }
+        let ids=disease.get("source_ids").and_then(Value::as_array).ok_or_else(||format!("disease {did} is missing source_ids"))?;
+        if ids.is_empty() { return Err(format!("disease {did} must cite at least one source")); }
+        let mut linked=std::collections::BTreeSet::new();
+        for source_id in ids {
             let id=source_id.as_str().ok_or_else(||"disease source_ids must contain strings".to_string())?;
-            if !known_sources.contains(id) { return Err(format!("disease references unknown source {id}")); }
+            if !known_sources.contains(id) { return Err(format!("disease {did} references unknown source {id}")); }
+            if !linked.insert(id) { return Err(format!("disease {did} repeats source {id}")); }
+        }
+        disease_source_sets.insert(did,linked);
+    }
+    for target in targets {
+        let tid=target.get("target_id").and_then(Value::as_str).unwrap();
+        let did=target.get("disease_id").and_then(Value::as_str).ok_or_else(||"target is missing disease_id".to_string())?;
+        if !known_diseases.contains(did) { return Err(format!("target references unknown disease {did}")); }
+        for field in ["target_symbol","target_role","evidence_state","research_status","rationale","safety_boundary"] {
+            if target.get(field).and_then(Value::as_str).map(str::trim).filter(|value|!value.is_empty()).is_none() {
+                return Err(format!("target {tid} is missing non-empty {field}"));
+            }
+        }
+        let ids=target.get("source_ids").and_then(Value::as_array).ok_or_else(||format!("target {tid} is missing source_ids"))?;
+        if ids.is_empty() { return Err(format!("target {tid} must cite at least one source")); }
+        let disease_sources=disease_source_sets.get(did).ok_or_else(||format!("target {tid} has no disease source set"))?;
+        let mut linked=std::collections::BTreeSet::new();
+        for source_id in ids {
+            let id=source_id.as_str().ok_or_else(||"target source_ids must contain strings".to_string())?;
+            if !known_sources.contains(id) { return Err(format!("target {tid} references unknown source {id}")); }
+            if !disease_sources.contains(id) { return Err(format!("target {tid} cites source {id} that is not linked to disease {did}")); }
+            if !linked.insert(id) { return Err(format!("target {tid} repeats source {id}")); }
         }
     }
     let q=query.unwrap_or("").trim().to_lowercase();
@@ -136,6 +174,26 @@ mod tests {
         assert_eq!(target["disease_count"],1); assert_eq!(target["target_count"],1); assert_eq!(target["targets"][0]["target_id"],"alexander-gfap");
         let recent=filter_disease_target_registry_json(raw,Some("2026-12-11")).unwrap();
         assert_eq!(recent["disease_count"],1); assert_eq!(recent["diseases"][0]["disease_id"],"primary-pyruvate-dehydrogenase-complex-deficiency");
+    }
+    #[test]
+    fn medical_registry_rejects_target_source_not_linked_to_its_disease() {
+        let raw=include_str!("../corpus/disease_research_targets.json");
+        let mut value:Value=serde_json::from_str(raw).unwrap();
+        let target=value["targets"].as_array_mut().unwrap().iter_mut()
+            .find(|row|row["target_id"]=="alexander-gfap").unwrap();
+        target["source_ids"]=json!(["med-pancreas-fda"]);
+        assert!(filter_disease_target_registry_json(&value.to_string(),None).unwrap_err().contains("not linked to disease"));
+    }
+    #[test]
+    fn medical_registry_rejects_empty_target_rationale_and_missing_source_metadata() {
+        let raw=include_str!("../corpus/disease_research_targets.json");
+        let value:Value=serde_json::from_str(raw).unwrap();
+        let mut empty_rationale=value.clone();
+        empty_rationale["targets"][0]["rationale"]=json!(" ");
+        assert!(filter_disease_target_registry_json(&empty_rationale.to_string(),None).is_err());
+        let mut missing_publisher=value;
+        missing_publisher["sources"][0]["publisher"]=json!("");
+        assert!(filter_disease_target_registry_json(&missing_publisher.to_string(),None).is_err());
     }
     #[test]
     fn registries_reject_broken_foreign_keys_and_non_https_sources() {
