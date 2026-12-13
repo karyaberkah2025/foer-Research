@@ -33,21 +33,32 @@
       "citation": "National Cancer Institute, A Story of Discovery: Natural Compound Helps Treat Breast and Ovarian Cancers — discovery, preclinical and clinical development, supply constraints, and approval history.",
       "url": "https://www.cancer.gov/research/progress/discovery/taxol",
       "license": "US government public information; reuse subject to NCI website terms",
-      "epistemic_status": "AUTHORITATIVE_HISTORICAL_RESEARCH_AND_DEVELOPMENT_ACCOUNT"
+      "epistemic_status": "AUTHORITATIVE_HISTORICAL_RESEARCH_AND_DEVELOPMENT_ACCOUNT",
+      "source_class": "HISTORICAL_ACCOUNT"
     },
     {
       "source_id": "fda-paclitaxel-label",
       "citation": "US Food and Drug Administration, Paclitaxel Protein-Bound Particles for Injectable Suspension prescribing information, Clinical Pharmacology — mechanism of action.",
       "url": "https://www.accessdata.fda.gov/drugsatfda_docs/label/2023/216338s001lbl.pdf",
       "license": "US government regulatory document; verify document-specific reuse terms",
-      "epistemic_status": "REGULATORY_PRESCRIBING_INFORMATION"
+      "epistemic_status": "REGULATORY_PRESCRIBING_INFORMATION",
+      "source_class": "REGULATORY_DOCUMENT"
     },
     {
       "source_id": "nci-paclitaxel-drug",
       "citation": "National Cancer Institute, Paclitaxel — drug class, microtubule mechanism, and cancer indications.",
       "url": "https://www.cancer.gov/about-cancer/treatment/drugs/paclitaxel",
       "license": "US government public information; reuse subject to NCI website terms",
-      "epistemic_status": "AUTHORITATIVE_CANCER_DRUG_INFORMATION"
+      "epistemic_status": "AUTHORITATIVE_CANCER_DRUG_INFORMATION",
+      "source_class": "HISTORICAL_ACCOUNT"
+    },
+    {
+      "source_id": "dailymed-paclitaxel-albumin-label-2026",
+      "citation": "DailyMed, PACLITAXEL protein-bound particles for injectable suspension (albumin-bound), FDA-approved labeling revised May 2026; composition and reconstitution information.",
+      "url": "https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=a1a06de1-d9a4-460a-b87d-5e40305b065c",
+      "license": "US FDA-approved labeling distributed through DailyMed; verify document-specific reuse terms",
+      "source_class": "REGULATORY_DOCUMENT",
+      "epistemic_status": "CURRENT_REGULATORY_LABEL_REFERENCE_MAY_2026"
     }
   ],
   "hypotheses": [
@@ -129,5 +140,55 @@
       "Ecological supply constraints and manufacturing route"
     ],
     "generalization_boundary": "This is a historical and pharmacological case study of one plant-derived compound. It does not prove that traditional plant remedies generally treat cancer, does not validate raw Pacific yew bark as a medicine, and does not support self-medication. The crude-extract equivalence hypothesis remains inconclusive because the cited sources do not test it directly."
+  },
+  "drug_development": {
+    "target_disease": "Reference product associated with specified cancer indications; this record is a formulation benchmark, not a claim that paclitaxel cures metastatic disease.",
+    "unmet_medical_need": "A source-backed benchmark is required so MIZAN can distinguish a real regulated formulation and its label specifications from an unvalidated botanical or computational proposal.",
+    "candidate_id": "paclitaxel-albumin-bound-reference",
+    "candidate_name": "Paclitaxel protein-bound particles for injectable suspension (albumin-bound)",
+    "candidate_identity_status": "REGULATORY_APPROVED_REFERENCE_PRODUCT",
+    "development_stage": "REGULATORY_APPROVED",
+    "human_use_status": "REGULATORY_LABEL_REFERENCE_ONLY",
+    "formulation": {
+      "dosage_form": "STERILE_LYOPHILIZED_POWDER_FOR_RECONSTITUTION",
+      "route": "INTRAVENOUS_INFUSION",
+      "formulation_status": "REFERENCE_FORMULATION_RECORDED_FROM_REGULATORY_LABEL",
+      "components": [
+        {
+          "component_name": "Paclitaxel USP",
+          "role": "ACTIVE_INGREDIENT",
+          "amount_value": "100",
+          "amount_unit": "mg per single-dose vial",
+          "amount_basis": "SOURCE_REPORTED_VIAL_CONTENT",
+          "source_id": "dailymed-paclitaxel-albumin-label-2026"
+        },
+        {
+          "component_name": "Human albumin (with sodium caprylate and sodium acetyltryptophanate)",
+          "role": "CARRIER",
+          "amount_value": "900",
+          "amount_unit": "approximately mg per single-dose vial",
+          "amount_basis": "SOURCE_REPORTED_VIAL_CONTENT",
+          "source_id": "dailymed-paclitaxel-albumin-label-2026"
+        },
+        {
+          "component_name": "0.9% Sodium Chloride Injection USP",
+          "role": "RECONSTITUTION_VEHICLE",
+          "amount_value": "20",
+          "amount_unit": "mL per vial",
+          "amount_basis": "SOURCE_REPORTED_RECONSTITUTION_INSTRUCTION",
+          "source_id": "dailymed-paclitaxel-albumin-label-2026"
+        }
+      ],
+      "quality_attributes": [
+        {
+          "attribute_name": "Paclitaxel concentration after reconstitution",
+          "specification": "5 mg/mL as reported in the labeling; not independently measured by MIZAN.",
+          "test_method": "Regulatory-label reconstitution specification; analytical verification required for any new batch.",
+          "source_id": "dailymed-paclitaxel-albumin-label-2026"
+        }
+      ]
+    },
+    "dose_evidence": [],
+    "safety_evidence": []
   }
 }
