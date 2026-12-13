@@ -496,6 +496,7 @@ jobs:
           "$BIN" research-create examples/research/paclitaxel-plant-derived-anticancer.json > .mizan/research-real-paclitaxel-created.json
           "$BIN" research-create examples/research/quran-honey-and-hadith-black-seed.json > .mizan/research-real-honey-black-seed-created.json
           "$BIN" research-create examples/research/ibn-zuhr-or9128-manuscript-witness.json > .mizan/research-real-ibn-zuhr-created.json
+          "$BIN" research-list 100 > .mizan/research-real-dossier-history.json
           "$BIN" research-verify > .mizan/research-real-dossier-chain.json
 
           CAUSAL_ID="$(python3 -c 'import json; print(json.load(open(".mizan/research-real-causality-created.json"))["dossier"]["dossier_id"])')"
@@ -537,6 +538,9 @@ jobs:
           honey_black_seed = json.loads((root / "research-real-honey-black-seed-created.json").read_text())
           ibn_zuhr = json.loads((root / "research-real-ibn-zuhr-created.json").read_text())
           dossiers = json.loads((root / "research-real-dossier-chain.json").read_text())
+          dossier_history = json.loads((root / "research-real-dossier-history.json").read_text())
+          pdcd_starter = json.loads((root / "pdcd-disease-starter.json").read_text())
+          general_starter = json.loads((root / "research-dossier-created.json").read_text())
           history = json.loads((root / "research-real-review-history.json").read_text())
           reviews = json.loads((root / "research-real-review-chain.json").read_text())
           accepted = json.loads((root / "research-real-accept-result.json").read_text())["decision"]
@@ -584,7 +588,20 @@ jobs:
           assert witness["iiif_manifest_url"] == "https://www.qdl.qa/en/iiif/81055/vdc_100048155982.0x000001/manifest"
           catalogue_evidence = next(item for item in historical["evidence"] if item["evidence_id"] == "e-or9128-catalogue-identity")
           assert catalogue_evidence["source_id"] == "qdl-ibn-zuhr-or9128-catalogue"
-          assert dossiers["status"] == "RESEARCH_DOSSIER_CHAIN_VALID" and dossiers["verified_records"] == 6
+          expected_dossier_ids = {
+              pdcd_starter["dossier"]["dossier_id"],
+              general_starter["dossier"]["dossier_id"],
+              causal["dossier"]["dossier_id"],
+              generalization["dossier"]["dossier_id"],
+              plant["dossier_id"],
+              traditional["dossier_id"],
+              historical["dossier_id"],
+          }
+          recorded_dossier_ids = {item["dossier_id"] for item in dossier_history["dossiers"]}
+          assert dossier_history["count"] == len(dossier_history["dossiers"]), "dossier history response is incomplete"
+          assert expected_dossier_ids.issubset(recorded_dossier_ids), "one or more E2E dossiers are missing from the append-only ledger"
+          assert dossiers["status"] == "RESEARCH_DOSSIER_CHAIN_VALID"
+          assert dossiers["verified_records"] == dossier_history["count"], "verified dossier count differs from complete ledger history"
           assert accepted["decision"] == "ACCEPTED" and accepted["actor"] == "test-authority-ci-only"
           assert rejected["decision"] == "REJECTED" and rejected["actor"] == "test-authority-ci-only"
           assert history["count"] == 2
