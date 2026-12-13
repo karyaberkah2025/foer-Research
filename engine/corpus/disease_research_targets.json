@@ -1,0 +1,443 @@
+{
+  "schema_version": 1,
+  "registry_id": "MIZAN-DISEASE-RESEARCH-TARGET-REGISTRY-v1",
+  "registry_status": "SOURCE_BACKED_INITIAL_COHORT_NOT_A_DRUG_DISCOVERY_RESULT",
+  "snapshot_date": "2026-12-13",
+  "policy": {
+    "cohort_scope": "Nine initial diseases selected for a structured research registry; this is not a complete global disease ontology or complete target atlas.",
+    "evidence_rule": "Target roles and treatment states are source-bounded summaries, not independent clinical validation by MIZAN.",
+    "research_vs_care": "This registry is for research planning and hypothesis organization, not patient-specific diagnosis or treatment advice.",
+    "drug_claim_rule": "No MIZAN-generated compound, efficacy, dose, safety result, preclinical result, or clinical outcome is claimed.",
+    "jurisdiction_rule": "FDA approvals are explicitly U.S. regulatory status and do not establish approval, availability, reimbursement, or prescribing authority in Indonesia.",
+    "dose_rule": "Do not infer or generate human doses from this registry. Human dose support remains source-label/clinical-review bound.",
+    "translation_pipeline": [
+      "TARGET_VALIDATION",
+      "ASSAY_QUALIFICATION",
+      "SCREENING_AND_HIT_CONFIRMATION",
+      "IN_VITRO_EFFICACY_AND_SELECTIVITY",
+      "ADME_PK_PD",
+      "ANIMAL_PRECLINICAL",
+      "GLP_TOXICOLOGY_AND_SAFETY_PHARMACOLOGY",
+      "FORMULATION_AND_CMC",
+      "INDEPENDENT_REPLICATION",
+      "CLINICAL_TRIAL_AUTHORIZATION",
+      "HUMAN_CLINICAL_TRIALS",
+      "REGULATORY_REVIEW",
+      "POST_MARKET_PHARMACOVIGILANCE"
+    ],
+    "current_mizan_experimental_status": "NO_WET_LAB_OR_ANIMAL_EXPERIMENTS_RECORDED"
+  },
+  "diseases": [
+    {
+      "disease_id": "adult-glioblastoma",
+      "disease_name": "Adult glioblastoma",
+      "subtype": "Newly diagnosed and recurrent adult glioblastoma; stratify by molecular profile",
+      "unmet_need": "High unmet need; standard multimodal care exists, but cure remains uncommon and recurrence is frequent.",
+      "known_care_summary": "Standard newly diagnosed care commonly includes maximal safe surgery when feasible followed by radiotherapy and temozolomide; regimen depends on patient and tumour context.",
+      "research_focus": "Subtype-specific tumour drivers, treatment resistance, tumour microenvironment, and biomarkers; MGMT promoter methylation is a biomarker and must not be relabelled as a drug target.",
+      "source_ids": [
+        "med-glioblastoma-nci"
+      ],
+      "review_status": "SOURCE_BACKED_INITIAL_REGISTRY_ENTRY"
+    },
+    {
+      "disease_id": "metastatic-pancreatic-ductal-adenocarcinoma",
+      "disease_name": "Metastatic pancreatic ductal adenocarcinoma",
+      "subtype": "Metastatic PDAC; retain molecularly defined subgroups",
+      "unmet_need": "High unmet need despite systemic therapies and selected biomarker-directed options.",
+      "known_care_summary": "Treatment is stage- and fitness-dependent. NCI information current in 2026 includes daraxonrasib for advanced previously treated KRAS-mutant pancreatic cancer; ASCO guidance also identifies BRCA, MSI/dMMR and NTRK-defined subgroups.",
+      "research_focus": "KRAS-mutant subgroups and acquired resistance; homologous-recombination deficiency; rare actionable fusions; immune biomarkers. Avoid treating all PDAC as one target class.",
+      "source_ids": [
+        "med-pancreas-nci",
+        "med-pancreas-asco"
+      ],
+      "review_status": "SOURCE_BACKED_INITIAL_REGISTRY_ENTRY"
+    },
+    {
+      "disease_id": "huntington-disease",
+      "disease_name": "Huntington disease",
+      "subtype": "Inherited HTT CAG-repeat expansion disorder",
+      "unmet_need": "No treatment currently stops or reverses disease progression; symptomatic management is available.",
+      "known_care_summary": "Symptomatic treatments and multidisciplinary support are available, but current disease-modifying research remains investigational.",
+      "research_focus": "Mutant huntingtin lowering, allele-selective approaches, delivery to relevant CNS regions, and validated progression biomarkers.",
+      "source_ids": [
+        "med-huntington-ninds"
+      ],
+      "review_status": "SOURCE_BACKED_INITIAL_REGISTRY_ENTRY"
+    },
+    {
+      "disease_id": "classic-creutzfeldt-jakob-disease",
+      "disease_name": "Classic Creutzfeldt-Jakob disease",
+      "subtype": "Sporadic, genetic, and iatrogenic classic CJD; do not conflate with variant CJD",
+      "unmet_need": "No therapy is known to slow or stop classic CJD; care is supportive.",
+      "known_care_summary": "Supportive and palliative care; diagnosis and infection-control considerations follow specialist/public-health guidance.",
+      "research_focus": "PRNP biology, prion conformational conversion, propagation, selective clearance, and neurotoxicity; these are research directions, not validated interventions.",
+      "source_ids": [
+        "med-cjd-cdc"
+      ],
+      "review_status": "SOURCE_BACKED_INITIAL_REGISTRY_ENTRY"
+    },
+    {
+      "disease_id": "amyotrophic-lateral-sclerosis",
+      "disease_name": "Amyotrophic lateral sclerosis",
+      "subtype": "Genetically and clinically heterogeneous ALS; preserve genetic subgroups",
+      "unmet_need": "No cure; existing therapies have modest or subgroup-specific effects and do not reverse motor-neuron loss.",
+      "known_care_summary": "Riluzole and edaravone are used in appropriate settings; tofersen is an approved targeted option for confirmed SOD1-variant ALS in the United States. Treatment selection is specialist-led.",
+      "research_focus": "SOD1, C9orf72, FUS and other molecular subgroups; neuroinflammation, proteostasis, RNA biology, and progression biomarkers.",
+      "source_ids": [
+        "med-als-ninds"
+      ],
+      "review_status": "SOURCE_BACKED_INITIAL_REGISTRY_ENTRY"
+    },
+    {
+      "disease_id": "dravet-syndrome",
+      "disease_name": "Dravet syndrome",
+      "subtype": "Typically SCN1A-associated developmental and epileptic encephalopathy; genotype-confirm subtype",
+      "unmet_need": "Seizure medicines and supportive care exist, but many patients retain substantial seizure and developmental burden.",
+      "known_care_summary": "Several antiseizure medicines are approved/used. The cited August 2026 specialist review reports genetic therapies in human trials but none approved for Dravet syndrome.",
+      "research_focus": "Restoration or modulation of SCN1A/Nav1.1 function, delivery to relevant neuronal populations, dose control, and long-term safety.",
+      "source_ids": [
+        "med-dravet-ninds",
+        "med-dravet-dsf"
+      ],
+      "review_status": "SOURCE_BACKED_INITIAL_REGISTRY_ENTRY"
+    },
+    {
+      "disease_id": "friedreich-ataxia",
+      "disease_name": "Friedreich ataxia",
+      "subtype": "FXN-associated inherited ataxia",
+      "unmet_need": "A disease-directed treatment is available in the United States, but it is not a cure and does not eliminate all disease burden.",
+      "known_care_summary": "Omaveloxolone (Skyclarys) is FDA-indicated for adults and adolescents aged 16 years and older in the United States; supportive cardiac, neurologic and rehabilitative care remains important.",
+      "research_focus": "Frataxin restoration, mitochondrial iron-sulfur cluster biology, tissue delivery, and cardiac/neural disease modification.",
+      "source_ids": [
+        "med-friedreich-fda"
+      ],
+      "review_status": "SOURCE_BACKED_INITIAL_REGISTRY_ENTRY"
+    },
+    {
+      "disease_id": "alexander-disease",
+      "disease_name": "Alexander disease",
+      "subtype": "GFAP-associated leukodystrophy; pediatric and adult presentations",
+      "unmet_need": "A first U.S.-approved disease-targeting medicine was announced in 2026; long-term outcomes, access and care needs remain important research areas.",
+      "known_care_summary": "FDA approved zilganersen (Zanvastro) for pediatric and adult patients on 2026-09-03; approval does not imply cure or universal availability outside the United States.",
+      "research_focus": "GFAP expression/aggregation, biomarkers, treatment response, delivery and long-term safety.",
+      "source_ids": [
+        "med-alexander-fda"
+      ],
+      "review_status": "SOURCE_BACKED_INITIAL_REGISTRY_ENTRY"
+    },
+    {
+      "disease_id": "primary-pyruvate-dehydrogenase-complex-deficiency",
+      "disease_name": "Primary pyruvate dehydrogenase complex deficiency",
+      "subtype": "Genetically confirmed primary PDH complex deficiency; retain genotype/metabolic context",
+      "unmet_need": "A first U.S.-approved treatment was announced on 2026-12-11; genotype-specific response, safety and long-term outcomes remain material.",
+      "known_care_summary": "FDA approved sodium dichloroacetate (Kindosys) on 2026-12-11 as the first treatment for primary PDCD. FDA states genetic testing is needed before treatment because metabolism affects dosing; serious safety risks are described in the release.",
+      "research_focus": "Pyruvate dehydrogenase complex function, genotype-specific metabolic response, lactate/pyruvate biology, and safer long-term modulation.",
+      "source_ids": [
+        "med-pdcd-fda"
+      ],
+      "review_status": "SOURCE_BACKED_INITIAL_REGISTRY_ENTRY"
+    }
+  ],
+  "targets": [
+    {
+      "target_id": "gbm-egfr-pathway",
+      "disease_id": "adult-glioblastoma",
+      "target_symbol": "EGFR / EGFRvIII",
+      "target_role": "TUMOUR_DRIVER_OR_SUBGROUP_TARGET",
+      "evidence_state": "ESTABLISHED_BIOLOGICAL_TARGET_NOT_UNIVERSALLY_ACTIONABLE",
+      "research_status": "RESEARCH_HYPOTHESIS_AND_SUBGROUP_STRATIFICATION",
+      "rationale": "EGFR alterations define biologically relevant glioblastoma subgroups; any intervention must be assessed by tumour genotype, heterogeneity and clinical evidence.",
+      "source_ids": [
+        "med-glioblastoma-nci"
+      ],
+      "safety_boundary": "Not a treatment recommendation; do not infer an approved universal EGFR-directed glioblastoma therapy."
+    },
+    {
+      "target_id": "gbm-mgmt-biomarker",
+      "disease_id": "adult-glioblastoma",
+      "target_symbol": "MGMT promoter methylation",
+      "target_role": "PREDICTIVE_PROGNOSTIC_BIOMARKER_NOT_A_DRUG_TARGET",
+      "evidence_state": "CLINICALLY_ESTABLISHED_BIOMARKER",
+      "research_status": "BIOMARKER_STRATIFICATION",
+      "rationale": "MGMT promoter methylation is associated with prognosis and may inform temozolomide response; predictive strength is not absolute.",
+      "source_ids": [
+        "med-glioblastoma-nci"
+      ],
+      "safety_boundary": "Explicitly classify as a biomarker, not a molecular therapeutic target."
+    },
+    {
+      "target_id": "pdac-kras",
+      "disease_id": "metastatic-pancreatic-ductal-adenocarcinoma",
+      "target_symbol": "KRAS (molecularly defined variants)",
+      "target_role": "ONCOGENIC_DRIVER_AND_TARGETED_THERAPY_SUBGROUP",
+      "evidence_state": "CLINICALLY_VALIDATED_SUBGROUP_WITH_US_APPROVED_TARGETED_THERAPY",
+      "research_status": "RESISTANCE_AND_NEXT_GENERATION_TARGET_RESEARCH",
+      "rationale": "NCI's current pancreatic cancer information reports a KRAS-targeted daraxonrasib approval on 2026-08-26 for advanced previously treated disease; target eligibility is variant/context dependent.",
+      "source_ids": [
+        "med-pancreas-nci"
+      ],
+      "safety_boundary": "Do not generalize a KRAS-mutant indication to every PDAC patient or infer access/approval in Indonesia."
+    },
+    {
+      "target_id": "pdac-brca1-brca2-palb2",
+      "disease_id": "metastatic-pancreatic-ductal-adenocarcinoma",
+      "target_symbol": "BRCA1 / BRCA2 / PALB2",
+      "target_role": "HOMOLOGOUS_RECOMBINATION_REPAIR_SUBGROUP_BIOMARKERS",
+      "evidence_state": "CLINICALLY_ACTIONABLE_SUBGROUP_BIOMARKERS",
+      "research_status": "SUBGROUP_STRATIFICATION_AND_RESISTANCE_RESEARCH",
+      "rationale": "Germline BRCA1/2 and other homologous-recombination alterations can inform treatment selection; evidence and options vary by gene, setting and regulatory jurisdiction.",
+      "source_ids": [
+        "med-pancreas-asco",
+        "med-pancreas-nci"
+      ],
+      "safety_boundary": "Do not equate all PALB2/BRCA findings with the same regulatory indication."
+    },
+    {
+      "target_id": "pdac-msi-dmmr",
+      "disease_id": "metastatic-pancreatic-ductal-adenocarcinoma",
+      "target_symbol": "MSI-H / dMMR",
+      "target_role": "IMMUNOTHERAPY_PREDICTIVE_BIOMARKER",
+      "evidence_state": "CLINICALLY_ACTIONABLE_RARE_SUBGROUP",
+      "research_status": "BIOMARKER_STRATIFICATION",
+      "rationale": "MSI-H/dMMR can identify a small subgroup for immune checkpoint therapy.",
+      "source_ids": [
+        "med-pancreas-asco",
+        "med-pancreas-nci"
+      ],
+      "safety_boundary": "A biomarker-defined minority subgroup, not a general PDAC treatment rule."
+    },
+    {
+      "target_id": "pdac-ntrk-fusions",
+      "disease_id": "metastatic-pancreatic-ductal-adenocarcinoma",
+      "target_symbol": "NTRK gene fusions",
+      "target_role": "RARE_ACTIONABLE_FUSION_BIOMARKER",
+      "evidence_state": "CLINICALLY_ACTIONABLE_RARE_SUBGROUP",
+      "research_status": "RARE_SUBGROUP_SCREENING_AND_RESISTANCE_RESEARCH",
+      "rationale": "NTRK fusions are rare but may direct tumour-agnostic targeted treatment in eligible contexts.",
+      "source_ids": [
+        "med-pancreas-asco"
+      ],
+      "safety_boundary": "Do not treat NTRK fusion as common in PDAC."
+    },
+    {
+      "target_id": "huntington-htt-lowering",
+      "disease_id": "huntington-disease",
+      "target_symbol": "HTT / mutant huntingtin",
+      "target_role": "CAUSAL_GENE_AND_DISEASE_MODIFYING_RESEARCH_TARGET",
+      "evidence_state": "CAUSAL_GENE_ESTABLISHED_THERAPEUTIC_STRATEGY_INVESTIGATIONAL",
+      "research_status": "INVESTIGATIONAL_RESEARCH",
+      "rationale": "Lowering abnormal huntingtin is an active research direction; no treatment currently stops or reverses Huntington disease.",
+      "source_ids": [
+        "med-huntington-ninds"
+      ],
+      "safety_boundary": "Do not present experimental HTT-lowering approaches as approved or clinically proven disease-modifying therapy."
+    },
+    {
+      "target_id": "cjd-prnp-prion-conversion",
+      "disease_id": "classic-creutzfeldt-jakob-disease",
+      "target_symbol": "PRNP / prion conformational conversion",
+      "target_role": "CAUSAL_BIOLOGY_AND_DISCOVERY_TARGET",
+      "evidence_state": "DISEASE_CAUSAL_BIOLOGY_ESTABLISHED_INTERVENTION_UNVALIDATED",
+      "research_status": "BASIC_RESEARCH_ONLY",
+      "rationale": "Prion protein misfolding and propagation are central to CJD biology; no therapy slows or stops classic CJD according to CDC.",
+      "source_ids": [
+        "med-cjd-cdc"
+      ],
+      "safety_boundary": "No candidate drug, dose, efficacy or human treatment claim is implied."
+    },
+    {
+      "target_id": "als-sod1",
+      "disease_id": "amyotrophic-lateral-sclerosis",
+      "target_symbol": "SOD1",
+      "target_role": "GENETIC_SUBGROUP_CAUSAL_TARGET",
+      "evidence_state": "CLINICALLY_VALIDATED_SUBGROUP_WITH_APPROVED_TARGETED_THERAPY",
+      "research_status": "POST_APPROVAL_OUTCOME_AND_NEXT_GENERATION_RESEARCH",
+      "rationale": "Tofersen is an approved targeted option for people with confirmed SOD1 mutation-associated ALS in the United States; this does not apply to all ALS.",
+      "source_ids": [
+        "med-als-ninds"
+      ],
+      "safety_boundary": "Require confirmed genotype and clinician/regulatory assessment; no dosing advice."
+    },
+    {
+      "target_id": "als-c9orf72",
+      "disease_id": "amyotrophic-lateral-sclerosis",
+      "target_symbol": "C9orf72",
+      "target_role": "GENETIC_SUBGROUP_RESEARCH_TARGET",
+      "evidence_state": "ESTABLISHED_GENETIC_SUBGROUP_INVESTIGATIONAL_INTERVENTIONS",
+      "research_status": "INVESTIGATIONAL_RESEARCH",
+      "rationale": "C9orf72-associated ALS is a distinct molecular subgroup and an ongoing therapeutic research area.",
+      "source_ids": [
+        "med-als-ninds"
+      ],
+      "safety_boundary": "Do not imply an approved C9orf72-targeted disease-modifying therapy."
+    },
+    {
+      "target_id": "als-fus",
+      "disease_id": "amyotrophic-lateral-sclerosis",
+      "target_symbol": "FUS",
+      "target_role": "GENETIC_SUBGROUP_RESEARCH_TARGET",
+      "evidence_state": "ESTABLISHED_GENETIC_SUBGROUP_INVESTIGATIONAL_INTERVENTIONS",
+      "research_status": "INVESTIGATIONAL_RESEARCH",
+      "rationale": "FUS-associated disease is a genetically defined ALS subgroup; target development remains investigational.",
+      "source_ids": [
+        "med-als-ninds"
+      ],
+      "safety_boundary": "Do not imply generalization to sporadic or other genetic ALS."
+    },
+    {
+      "target_id": "dravet-scn1a",
+      "disease_id": "dravet-syndrome",
+      "target_symbol": "SCN1A / Nav1.1",
+      "target_role": "CAUSAL_GENE_AND_FUNCTIONAL_RESTORATION_TARGET",
+      "evidence_state": "CAUSAL_GENE_ESTABLISHED_GENE_THERAPIES_INVESTIGATIONAL",
+      "research_status": "CLINICAL_TRIAL_STAGE_INVESTIGATIONAL_RESEARCH",
+      "rationale": "SCN1A/Nav1.1 function is central to many Dravet cases; genetic therapies were in human trials in the August 2026 specialist review, but none was approved.",
+      "source_ids": [
+        "med-dravet-ninds",
+        "med-dravet-dsf"
+      ],
+      "safety_boundary": "Research only; gene therapy is not an approved Dravet treatment in this evidence snapshot."
+    },
+    {
+      "target_id": "friedreich-fxn",
+      "disease_id": "friedreich-ataxia",
+      "target_symbol": "FXN / frataxin",
+      "target_role": "CAUSAL_GENE_AND_PROTEIN_DEFICIENCY",
+      "evidence_state": "CAUSAL_GENE_ESTABLISHED_DISEASE_TREATMENT_AVAILABLE_NOT_CURE",
+      "research_status": "RESTORATION_AND_DISEASE_MODIFICATION_RESEARCH",
+      "rationale": "FXN-related frataxin deficiency is the underlying disease biology; omaveloxolone is an approved treatment for eligible U.S. patients aged 16+ but does not constitute a cure.",
+      "source_ids": [
+        "med-friedreich-fda"
+      ],
+      "safety_boundary": "Do not equate omaveloxolone with direct FXN gene replacement or with cure."
+    },
+    {
+      "target_id": "alexander-gfap",
+      "disease_id": "alexander-disease",
+      "target_symbol": "GFAP",
+      "target_role": "CAUSAL_GENE_AND_DISEASE_PROTEIN_TARGET",
+      "evidence_state": "CAUSAL_GENE_WITH_US_APPROVED_TARGETED_ASO",
+      "research_status": "POST_APPROVAL_OUTCOME_AND_LONG_TERM_SAFETY_RESEARCH",
+      "rationale": "Alexander disease is associated with GFAP mutations; FDA approved zilganersen for pediatric and adult patients on 2026-09-03.",
+      "source_ids": [
+        "med-alexander-fda"
+      ],
+      "safety_boundary": "U.S. approval does not establish availability or approval in Indonesia; do not infer cure."
+    },
+    {
+      "target_id": "pdcd-pdh-complex",
+      "disease_id": "primary-pyruvate-dehydrogenase-complex-deficiency",
+      "target_symbol": "Pyruvate dehydrogenase complex (PDH/PDC)",
+      "target_role": "CAUSAL_METABOLIC_ENZYME_COMPLEX",
+      "evidence_state": "DISEASE_MECHANISM_WITH_US_APPROVED_FIRST_TREATMENT",
+      "research_status": "POST_APPROVAL_GENOTYPE_RESPONSE_AND_LONG_TERM_SAFETY_RESEARCH",
+      "rationale": "FDA approved sodium dichloroacetate (Kindosys) for primary PDCD on 2026-12-11; FDA notes pharmacogenetic testing affects dosing and identifies serious safety risks.",
+      "source_ids": [
+        "med-pdcd-fda"
+      ],
+      "safety_boundary": "No dosage recommendations. Product use requires specialist/genetic testing and jurisdiction-specific prescribing/regulatory controls."
+    }
+  ],
+  "sources": [
+    {
+      "source_id": "med-glioblastoma-nci",
+      "title": "NCI: Adult CNS Tumors Treatment (PDQ)",
+      "url": "https://www.cancer.gov/types/brain/hp/adult-brain-treatment-pdq",
+      "publisher": "National Cancer Institute",
+      "published_or_updated": "Living clinical evidence summary; accessed 2026-12-13",
+      "source_type": "GOVERNMENT_CLINICAL_EVIDENCE",
+      "accessed_on": "2026-12-13"
+    },
+    {
+      "source_id": "med-pancreas-nci",
+      "title": "NCI: Pancreatic Cancer Treatment",
+      "url": "https://www.cancer.gov/types/pancreatic/treatment",
+      "publisher": "National Cancer Institute",
+      "published_or_updated": "Living clinical evidence summary; includes 2026 KRAS-targeted treatment update",
+      "source_type": "GOVERNMENT_CLINICAL_EVIDENCE",
+      "accessed_on": "2026-12-13"
+    },
+    {
+      "source_id": "med-pancreas-asco",
+      "title": "ASCO: Metastatic Pancreatic Cancer Guideline Update",
+      "url": "https://ascopubs.org/doi/full/10.1200/JCO.20.01364",
+      "publisher": "American Society of Clinical Oncology",
+      "published_or_updated": "2020 guideline update; interpret alongside newer evidence",
+      "source_type": "PROFESSIONAL_GUIDELINE",
+      "accessed_on": "2026-12-13"
+    },
+    {
+      "source_id": "med-huntington-ninds",
+      "title": "NINDS: Huntington's Disease",
+      "url": "https://www.ninds.nih.gov/health-information/disorders/huntingtons-disease",
+      "publisher": "National Institute of Neurological Disorders and Stroke",
+      "published_or_updated": "Living health information; accessed 2026-12-13",
+      "source_type": "GOVERNMENT_CLINICAL_INFORMATION",
+      "accessed_on": "2026-12-13"
+    },
+    {
+      "source_id": "med-cjd-cdc",
+      "title": "CDC: Classic Creutzfeldt-Jakob Disease",
+      "url": "https://www.cdc.gov/creutzfeldt-jakob/about/",
+      "publisher": "Centers for Disease Control and Prevention",
+      "published_or_updated": "Updated and reviewed 2026-01-21",
+      "source_type": "GOVERNMENT_CLINICAL_INFORMATION",
+      "accessed_on": "2026-12-13"
+    },
+    {
+      "source_id": "med-als-ninds",
+      "title": "NINDS: Amyotrophic Lateral Sclerosis",
+      "url": "https://www.ninds.nih.gov/health-information/disorders/amyotrophic-lateral-sclerosis-als",
+      "publisher": "National Institute of Neurological Disorders and Stroke",
+      "published_or_updated": "Living health information; accessed 2026-12-13",
+      "source_type": "GOVERNMENT_CLINICAL_INFORMATION",
+      "accessed_on": "2026-12-13"
+    },
+    {
+      "source_id": "med-dravet-ninds",
+      "title": "NINDS: Dravet Syndrome",
+      "url": "https://www.ninds.nih.gov/health-information/disorders/dravet-syndrome",
+      "publisher": "National Institute of Neurological Disorders and Stroke",
+      "published_or_updated": "Living health information; accessed 2026-12-13",
+      "source_type": "GOVERNMENT_CLINICAL_INFORMATION",
+      "accessed_on": "2026-12-13"
+    },
+    {
+      "source_id": "med-dravet-dsf",
+      "title": "Dravet Syndrome Foundation: Genetic Therapy for Dravet Syndrome",
+      "url": "https://dravetfoundation.org/dsf-funded-research/new-gene-therapy-for-dravet-syndrome/",
+      "publisher": "Dravet Syndrome Foundation",
+      "published_or_updated": "Updated August 2026",
+      "source_type": "SPECIALIST_RESEARCH_FOUNDATION_REVIEW",
+      "accessed_on": "2026-12-13"
+    },
+    {
+      "source_id": "med-friedreich-fda",
+      "title": "FDA: Skyclarys Prescribing Information (2026)",
+      "url": "https://www.accessdata.fda.gov/drugsatfda_docs/label/2026/216718s014lbl.pdf",
+      "publisher": "U.S. Food and Drug Administration",
+      "published_or_updated": "2026 label; initial U.S. approval 2023",
+      "source_type": "REGULATORY_LABEL",
+      "accessed_on": "2026-12-13"
+    },
+    {
+      "source_id": "med-alexander-fda",
+      "title": "FDA: First drug to treat Alexander disease",
+      "url": "https://www.fda.gov/news-events/press-announcements/fda-approves-first-drug-treat-alexander-disease",
+      "publisher": "U.S. Food and Drug Administration",
+      "published_or_updated": "Approved 2026-09-03",
+      "source_type": "REGULATORY_ANNOUNCEMENT",
+      "accessed_on": "2026-12-13"
+    },
+    {
+      "source_id": "med-pdcd-fda",
+      "title": "FDA: First treatment for primary pyruvate dehydrogenase complex deficiency",
+      "url": "https://www.fda.gov/news-events/press-announcements/fda-approves-first-treatment-primary-pyruvate-dehydrogenase-complex-deficiency",
+      "publisher": "U.S. Food and Drug Administration",
+      "published_or_updated": "Approved 2026-12-11",
+      "source_type": "REGULATORY_ANNOUNCEMENT",
+      "accessed_on": "2026-12-13"
+    }
+  ]
+}

@@ -213,6 +213,51 @@ jobs:
           fi
           grep -q "source license is not on the commercial-use allowlist; ingestion refused" "$tmp/refusal.log"
           echo "catalog-only manuscript ingestion was correctly refused until exact-artifact rights clearance"
+      - name: Validate mathematics and disease target registries
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, pathlib
+          math=json.loads(pathlib.Path("corpus/mathematics_research_registry.json").read_text(encoding="utf-8"))
+          assert math["registry_id"] == "MIZAN-MATHEMATICS-RESEARCH-REGISTRY-v1"
+          assert len(math["scholars"]) == 10 and len({x["scholar_id"] for x in math["scholars"]}) == 10
+          assert len(math["contributions"]) == 10 and len({x["contribution_id"] for x in math["contributions"]}) == 10
+          assert len(math["capability_domains"]) == 18
+          assert all(x["formalization_status"] == "NOT_FORMALIZED_FROM_PRIMARY_TEXT" for x in math["contributions"])
+          assert all(x["system_status"] in {"BOUNDED_IMPLEMENTED","BOUNDED_FORMALIZED","PARTIAL_LIBRARY_ONLY","NOT_IMPLEMENTED_AS_A_GENERAL_DISCOVERY_ENGINE"} for x in math["capability_domains"])
+          math_sources={x["source_id"] for x in math["sources"]}
+          assert all(set(x["source_ids"]).issubset(math_sources) for x in math["scholars"]+math["contributions"])
+          assert all(x["url"].startswith("https://") for x in math["sources"])
+          med=json.loads(pathlib.Path("corpus/disease_research_targets.json").read_text(encoding="utf-8"))
+          assert med["registry_id"] == "MIZAN-DISEASE-RESEARCH-TARGET-REGISTRY-v1"
+          assert len(med["diseases"]) == 9 and len({x["disease_id"] for x in med["diseases"]}) == 9
+          assert len(med["targets"]) == 15 and len({x["target_id"] for x in med["targets"]}) == 15
+          med_sources={x["source_id"] for x in med["sources"]}
+          disease_ids={x["disease_id"] for x in med["diseases"]}
+          assert all(x["disease_id"] in disease_ids and set(x["source_ids"]).issubset(med_sources) for x in med["targets"])
+          assert all(set(x["source_ids"]).issubset(med_sources) for x in med["diseases"])
+          assert all(x["url"].startswith("https://") for x in med["sources"])
+          pdcd=next(x for x in med["diseases"] if x["disease_id"]=="primary-pyruvate-dehydrogenase-complex-deficiency")
+          assert "2026-12-11" in pdcd["known_care_summary"]
+          print("mathematics and medical registries passed schema, source-link, and disease-target reference checks")
+          PY
+          mkdir -p .mizan
+          cargo run --locked -- mathematics-catalog > .mizan/math-catalog.json
+          cargo run --locked -- mathematics-catalog al-Samawal > .mizan/math-query.json
+          cargo run --locked -- disease-targets > .mizan/disease-targets.json
+          cargo run --locked -- disease-targets GFAP > .mizan/disease-query.json
+          python3 - <<'PY'
+          import json, pathlib
+          m=json.loads(pathlib.Path(".mizan/math-catalog.json").read_text())
+          mq=json.loads(pathlib.Path(".mizan/math-query.json").read_text())
+          d=json.loads(pathlib.Path(".mizan/disease-targets.json").read_text())
+          dq=json.loads(pathlib.Path(".mizan/disease-query.json").read_text())
+          assert m["scholar_count"] == 10 and m["contribution_count"] == 10
+          assert mq["scholar_count"] == 1 and mq["scholars"][0]["scholar_id"] == "al-samawal"
+          assert d["disease_count"] == 9 and d["target_count"] == 15
+          assert dq["disease_count"] == 1 and dq["targets"][0]["target_id"] == "alexander-gfap"
+          print("mathematics-catalog and disease-targets CLI tests passed")
+          PY
       - name: Validate external S3 Object Lock WORM anchor client
         shell: bash
         run: |

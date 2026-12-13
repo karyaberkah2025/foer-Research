@@ -1,0 +1,539 @@
+{
+  "schema_version": 1,
+  "registry_id": "MIZAN-MATHEMATICS-RESEARCH-REGISTRY-v1",
+  "registry_status": "NON_EXHAUSTIVE_HISTORICAL_CATALOG_AND_REPOSITORY_CAPABILITY_MAP",
+  "snapshot_date": "2026-12-13",
+  "policy": {
+    "historical_scope": "An initial, non-exhaustive catalogue of selected contributors and reported mathematical work in the medieval Islamicate scholarly tradition.",
+    "evidence_rule": "Each contribution is a secondary-source historical description. It is not a proof object and is not represented as a verified transcription of a primary manuscript.",
+    "formalization_rule": "All historical contributions remain NOT_FORMALIZED_FROM_PRIMARY_TEXT until a critical edition, exact passage, page or folio, translation policy, and specialist collation are registered and the mathematical statement is independently formalized.",
+    "capability_rule": "Repository support labels describe current code and Lean proof coverage only; they must not be inferred from the historical catalogue.",
+    "completeness": "NOT_EXHAUSTIVE"
+  },
+  "scholars": [
+    {
+      "scholar_id": "al-khwarizmi",
+      "name": "Muhammad ibn Musa al-Khwarizmi",
+      "period": "9th century",
+      "domains": [
+        "algebra",
+        "arithmetic",
+        "algorithmic_methods"
+      ],
+      "primary_work_or_work_group": "al-Kitab al-mukhtasar fi hisab al-jabr wa-al-muqabala",
+      "source_ids": [
+        "math-khwarizmi-mactutor",
+        "math-cambridge-islamic"
+      ],
+      "catalog_status": "SECONDARY_SOURCE_REVIEWED_PRIMARY_TEXT_COLLATION_PENDING"
+    },
+    {
+      "scholar_id": "thabit-ibn-qurra",
+      "name": "Thabit ibn Qurra",
+      "period": "9th century",
+      "domains": [
+        "number_theory",
+        "geometry",
+        "astronomy",
+        "quadrature"
+      ],
+      "primary_work_or_work_group": "Treatise on the determination of amicable numbers",
+      "source_ids": [
+        "math-thabit-mactutor"
+      ],
+      "catalog_status": "SECONDARY_SOURCE_REVIEWED_PRIMARY_TEXT_COLLATION_PENDING"
+    },
+    {
+      "scholar_id": "abu-kamil",
+      "name": "Abu Kamil Shuja ibn Aslam",
+      "period": "9th–10th century",
+      "domains": [
+        "algebra",
+        "diophantine_problems",
+        "geometry"
+      ],
+      "primary_work_or_work_group": "Kitab fi al-jabr wa al-muqabala",
+      "source_ids": [
+        "math-abu-kamil-mactutor"
+      ],
+      "catalog_status": "SECONDARY_SOURCE_REVIEWED_PRIMARY_TEXT_COLLATION_PENDING"
+    },
+    {
+      "scholar_id": "al-karaji",
+      "name": "Abu Bakr ibn Muhammad al-Karaji",
+      "period": "10th–11th century",
+      "domains": [
+        "algebra",
+        "polynomial_arithmetic",
+        "number_theory"
+      ],
+      "primary_work_or_work_group": "Al-Fakhri fi al-jabr wa al-muqabala",
+      "source_ids": [
+        "math-karaji-mactutor"
+      ],
+      "catalog_status": "SECONDARY_SOURCE_REVIEWED_PRIMARY_TEXT_COLLATION_PENDING"
+    },
+    {
+      "scholar_id": "al-samawal",
+      "name": "Ibn Yahya al-Maghribi al-Samawal",
+      "period": "12th century",
+      "domains": [
+        "algebra",
+        "polynomial_arithmetic",
+        "inductive_reasoning"
+      ],
+      "primary_work_or_work_group": "Al-Bahir fi al-jabr",
+      "source_ids": [
+        "math-samawal-mactutor"
+      ],
+      "catalog_status": "SECONDARY_SOURCE_REVIEWED_PRIMARY_TEXT_COLLATION_PENDING"
+    },
+    {
+      "scholar_id": "ibn-al-haytham",
+      "name": "Abu Ali al-Hasan ibn al-Haytham",
+      "period": "10th–11th century",
+      "domains": [
+        "geometry",
+        "optics",
+        "mathematical_physics"
+      ],
+      "primary_work_or_work_group": "Kitab al-Manazir",
+      "source_ids": [
+        "math-ibn-haytham-mactutor"
+      ],
+      "catalog_status": "SECONDARY_SOURCE_REVIEWED_PRIMARY_TEXT_COLLATION_PENDING"
+    },
+    {
+      "scholar_id": "al-battani",
+      "name": "Muhammad ibn Jabir al-Battani",
+      "period": "9th–10th century",
+      "domains": [
+        "trigonometry",
+        "astronomy",
+        "numerical_tables"
+      ],
+      "primary_work_or_work_group": "Kitab al-Zij",
+      "source_ids": [
+        "math-battani-mactutor"
+      ],
+      "catalog_status": "SECONDARY_SOURCE_REVIEWED_PRIMARY_TEXT_COLLATION_PENDING"
+    },
+    {
+      "scholar_id": "omar-khayyam",
+      "name": "Omar Khayyam",
+      "period": "11th–12th century",
+      "domains": [
+        "algebra",
+        "cubic_equations",
+        "geometry"
+      ],
+      "primary_work_or_work_group": "Treatise on the demonstration of problems of algebra",
+      "source_ids": [
+        "math-khayyam-iranica",
+        "math-cambridge-islamic"
+      ],
+      "catalog_status": "SECONDARY_SOURCE_REVIEWED_PRIMARY_TEXT_COLLATION_PENDING"
+    },
+    {
+      "scholar_id": "nasir-al-din-al-tusi",
+      "name": "Nasir al-Din al-Tusi",
+      "period": "13th century",
+      "domains": [
+        "spherical_trigonometry",
+        "geometry",
+        "astronomy"
+      ],
+      "primary_work_or_work_group": "Mathematical works on spherical trigonometry and geometry",
+      "source_ids": [
+        "math-tusi-iranica"
+      ],
+      "catalog_status": "SECONDARY_SOURCE_REVIEWED_PRIMARY_TEXT_COLLATION_PENDING"
+    },
+    {
+      "scholar_id": "al-kashi",
+      "name": "Ghiyath al-Din Jamshid Masud al-Kashi",
+      "period": "14th–15th century",
+      "domains": [
+        "decimal_fractions",
+        "numerical_methods",
+        "arithmetic"
+      ],
+      "primary_work_or_work_group": "Miftah al-Hisab (Key to Arithmetic)",
+      "source_ids": [
+        "math-kashi-mactutor",
+        "math-cambridge-islamic"
+      ],
+      "catalog_status": "SECONDARY_SOURCE_REVIEWED_PRIMARY_TEXT_COLLATION_PENDING"
+    }
+  ],
+  "contributions": [
+    {
+      "contribution_id": "khwarizmi-algebraic-normalization",
+      "scholar_id": "al-khwarizmi",
+      "claim": "Systematic treatment of algebraic equations and reduction procedures, including canonical types of linear and quadratic equations discussed in his algebra treatise.",
+      "domain": "algebra",
+      "claim_type": "HISTORICAL_METHOD_DESCRIPTION",
+      "source_ids": [
+        "math-khwarizmi-mactutor",
+        "math-cambridge-islamic"
+      ],
+      "formalization_status": "NOT_FORMALIZED_FROM_PRIMARY_TEXT"
+    },
+    {
+      "contribution_id": "thabit-amicable-number-rule",
+      "scholar_id": "thabit-ibn-qurra",
+      "claim": "A conditional rule for constructing amicable-number pairs, with a proof presented in his number-theory work; the conditions include primality hypotheses.",
+      "domain": "number_theory",
+      "claim_type": "HISTORICAL_THEOREM_REPORT",
+      "source_ids": [
+        "math-thabit-mactutor"
+      ],
+      "formalization_status": "NOT_FORMALIZED_FROM_PRIMARY_TEXT"
+    },
+    {
+      "contribution_id": "abu-kamil-higher-powers",
+      "scholar_id": "abu-kamil",
+      "claim": "Extended algebraic work with higher powers of unknowns and applied algebraic methods to geometric and indeterminate problems.",
+      "domain": "algebra",
+      "claim_type": "HISTORICAL_METHOD_DESCRIPTION",
+      "source_ids": [
+        "math-abu-kamil-mactutor"
+      ],
+      "formalization_status": "NOT_FORMALIZED_FROM_PRIMARY_TEXT"
+    },
+    {
+      "contribution_id": "karaji-polynomial-operations",
+      "scholar_id": "al-karaji",
+      "claim": "Developed arithmetic operations on powers and composite polynomial expressions with methods that treated algebraic quantities increasingly independently of geometric representation.",
+      "domain": "polynomial_arithmetic",
+      "claim_type": "HISTORICAL_METHOD_DESCRIPTION",
+      "source_ids": [
+        "math-karaji-mactutor"
+      ],
+      "formalization_status": "NOT_FORMALIZED_FROM_PRIMARY_TEXT"
+    },
+    {
+      "contribution_id": "samawal-polynomial-arithmetic",
+      "scholar_id": "al-samawal",
+      "claim": "Extended arithmetic operations on polynomials and used arguments resembling an early form of inductive reasoning; this is not identical to a modern formal induction principle.",
+      "domain": "polynomial_arithmetic",
+      "claim_type": "HISTORICAL_METHOD_DESCRIPTION",
+      "source_ids": [
+        "math-samawal-mactutor"
+      ],
+      "formalization_status": "NOT_FORMALIZED_FROM_PRIMARY_TEXT"
+    },
+    {
+      "contribution_id": "ibn-haytham-geometric-optics",
+      "scholar_id": "ibn-al-haytham",
+      "claim": "Used geometric lemmas to analyse reflection problems in optics, including the problem later associated with his name.",
+      "domain": "geometry",
+      "claim_type": "HISTORICAL_METHOD_DESCRIPTION",
+      "source_ids": [
+        "math-ibn-haytham-mactutor"
+      ],
+      "formalization_status": "NOT_FORMALIZED_FROM_PRIMARY_TEXT"
+    },
+    {
+      "contribution_id": "battani-trigonometric-zij",
+      "scholar_id": "al-battani",
+      "claim": "Used trigonometric methods and trigonometric functions in astronomical computation and tabular methods in the Zij.",
+      "domain": "trigonometry",
+      "claim_type": "HISTORICAL_METHOD_DESCRIPTION",
+      "source_ids": [
+        "math-battani-mactutor"
+      ],
+      "formalization_status": "NOT_FORMALIZED_FROM_PRIMARY_TEXT"
+    },
+    {
+      "contribution_id": "khayyam-cubic-classification",
+      "scholar_id": "omar-khayyam",
+      "claim": "Classified and geometrically solved cubic equation types using intersections of conic sections; these historical constructions are not equivalent to a modern symbolic cubic solver.",
+      "domain": "algebraic_geometry",
+      "claim_type": "HISTORICAL_METHOD_DESCRIPTION",
+      "source_ids": [
+        "math-khayyam-iranica"
+      ],
+      "formalization_status": "NOT_FORMALIZED_FROM_PRIMARY_TEXT"
+    },
+    {
+      "contribution_id": "tusi-spherical-trigonometry",
+      "scholar_id": "nasir-al-din-al-tusi",
+      "claim": "Made substantial contributions to spherical trigonometry and related mathematical astronomy.",
+      "domain": "spherical_trigonometry",
+      "claim_type": "HISTORICAL_METHOD_DESCRIPTION",
+      "source_ids": [
+        "math-tusi-iranica"
+      ],
+      "formalization_status": "NOT_FORMALIZED_FROM_PRIMARY_TEXT"
+    },
+    {
+      "contribution_id": "kashi-decimal-numerical-methods",
+      "scholar_id": "al-kashi",
+      "claim": "Presented a developed treatment of decimal fractions and algorithms for extracting roots; historical priority for decimal fractions is shared and must not be assigned to al-Kashi alone.",
+      "domain": "numerical_methods",
+      "claim_type": "HISTORICAL_METHOD_DESCRIPTION",
+      "source_ids": [
+        "math-kashi-mactutor",
+        "math-cambridge-islamic"
+      ],
+      "formalization_status": "NOT_FORMALIZED_FROM_PRIMARY_TEXT"
+    }
+  ],
+  "capability_domains": [
+    {
+      "domain_id": "integer_sequence_discovery",
+      "name": "Integer sequence discovery",
+      "system_status": "BOUNDED_IMPLEMENTED",
+      "scope": "Candidate discovery over Newton integer polynomials, geometric integer ratios, and linear recurrences of order 2 or 3, with a held-out observation and adversarial prefix checks.",
+      "next_gate": "Expand with explicit identifiability conditions, alternative model families, rational domains, and proof contracts."
+    },
+    {
+      "domain_id": "newton_integer_polynomial_proofs",
+      "name": "Newton integer-polynomial finite-sum proofs",
+      "system_status": "BOUNDED_FORMALIZED",
+      "scope": "Lean kernel-checked finite-sum proofs for signed-integer Newton models, with degree bounded to 16 by current implementation.",
+      "next_gate": "Add exact rational coefficient support and reusable symbolic polynomial normal forms with overflow-safe semantics."
+    },
+    {
+      "domain_id": "geometric_sequence_proofs",
+      "name": "Geometric sequence proofs",
+      "system_status": "BOUNDED_FORMALIZED",
+      "scope": "Lean proof for validated integer initial value and ratio, observed terms, shared holdout, and next prediction; finite observations do not establish uniqueness of the underlying sequence.",
+      "next_gate": "Extend to rational and modular sequences and prove stronger domain-specific characterization theorems."
+    },
+    {
+      "domain_id": "linear_recurrence_proofs",
+      "name": "Linear recurrence proofs",
+      "system_status": "BOUNDED_FORMALIZED",
+      "scope": "Lean formalization for supported integer linear recurrences of order 2 and 3.",
+      "next_gate": "Add arbitrary finite order with rank and identifiability checks, rational coefficients, and independently generated proof obligations."
+    },
+    {
+      "domain_id": "formal_theorem_library",
+      "name": "Formal theorem library",
+      "system_status": "PARTIAL_LIBRARY_ONLY",
+      "scope": "A small set of Lean-proved summation and sequence lemmas; not a general theorem-discovery or proof-search engine.",
+      "next_gate": "Curate theorem statements, dependencies, source provenance, independent review, and domain-separated proof certificates."
+    },
+    {
+      "domain_id": "symbolic_algebra",
+      "name": "symbolic algebra",
+      "system_status": "NOT_IMPLEMENTED_AS_A_GENERAL_DISCOVERY_ENGINE",
+      "scope": "The repository does not currently implement a general research/discovery solver for this domain.",
+      "next_gate": "Define formal problem classes, exact input semantics, benchmark corpus, falsification tests, and proof/evidence contracts before claiming support."
+    },
+    {
+      "domain_id": "general_equation_solving",
+      "name": "general equation solving",
+      "system_status": "NOT_IMPLEMENTED_AS_A_GENERAL_DISCOVERY_ENGINE",
+      "scope": "The repository does not currently implement a general research/discovery solver for this domain.",
+      "next_gate": "Define formal problem classes, exact input semantics, benchmark corpus, falsification tests, and proof/evidence contracts before claiming support."
+    },
+    {
+      "domain_id": "number_theory",
+      "name": "number theory",
+      "system_status": "NOT_IMPLEMENTED_AS_A_GENERAL_DISCOVERY_ENGINE",
+      "scope": "The repository does not currently implement a general research/discovery solver for this domain.",
+      "next_gate": "Define formal problem classes, exact input semantics, benchmark corpus, falsification tests, and proof/evidence contracts before claiming support."
+    },
+    {
+      "domain_id": "euclidean_geometry",
+      "name": "euclidean geometry",
+      "system_status": "NOT_IMPLEMENTED_AS_A_GENERAL_DISCOVERY_ENGINE",
+      "scope": "The repository does not currently implement a general research/discovery solver for this domain.",
+      "next_gate": "Define formal problem classes, exact input semantics, benchmark corpus, falsification tests, and proof/evidence contracts before claiming support."
+    },
+    {
+      "domain_id": "spherical_trigonometry",
+      "name": "spherical trigonometry",
+      "system_status": "NOT_IMPLEMENTED_AS_A_GENERAL_DISCOVERY_ENGINE",
+      "scope": "The repository does not currently implement a general research/discovery solver for this domain.",
+      "next_gate": "Define formal problem classes, exact input semantics, benchmark corpus, falsification tests, and proof/evidence contracts before claiming support."
+    },
+    {
+      "domain_id": "trigonometry",
+      "name": "trigonometry",
+      "system_status": "NOT_IMPLEMENTED_AS_A_GENERAL_DISCOVERY_ENGINE",
+      "scope": "The repository does not currently implement a general research/discovery solver for this domain.",
+      "next_gate": "Define formal problem classes, exact input semantics, benchmark corpus, falsification tests, and proof/evidence contracts before claiming support."
+    },
+    {
+      "domain_id": "calculus",
+      "name": "calculus",
+      "system_status": "NOT_IMPLEMENTED_AS_A_GENERAL_DISCOVERY_ENGINE",
+      "scope": "The repository does not currently implement a general research/discovery solver for this domain.",
+      "next_gate": "Define formal problem classes, exact input semantics, benchmark corpus, falsification tests, and proof/evidence contracts before claiming support."
+    },
+    {
+      "domain_id": "differential_equations",
+      "name": "differential equations",
+      "system_status": "NOT_IMPLEMENTED_AS_A_GENERAL_DISCOVERY_ENGINE",
+      "scope": "The repository does not currently implement a general research/discovery solver for this domain.",
+      "next_gate": "Define formal problem classes, exact input semantics, benchmark corpus, falsification tests, and proof/evidence contracts before claiming support."
+    },
+    {
+      "domain_id": "linear_algebra",
+      "name": "linear algebra",
+      "system_status": "NOT_IMPLEMENTED_AS_A_GENERAL_DISCOVERY_ENGINE",
+      "scope": "The repository does not currently implement a general research/discovery solver for this domain.",
+      "next_gate": "Define formal problem classes, exact input semantics, benchmark corpus, falsification tests, and proof/evidence contracts before claiming support."
+    },
+    {
+      "domain_id": "combinatorics",
+      "name": "combinatorics",
+      "system_status": "NOT_IMPLEMENTED_AS_A_GENERAL_DISCOVERY_ENGINE",
+      "scope": "The repository does not currently implement a general research/discovery solver for this domain.",
+      "next_gate": "Define formal problem classes, exact input semantics, benchmark corpus, falsification tests, and proof/evidence contracts before claiming support."
+    },
+    {
+      "domain_id": "probability_statistics",
+      "name": "probability statistics",
+      "system_status": "NOT_IMPLEMENTED_AS_A_GENERAL_DISCOVERY_ENGINE",
+      "scope": "The repository does not currently implement a general research/discovery solver for this domain.",
+      "next_gate": "Define formal problem classes, exact input semantics, benchmark corpus, falsification tests, and proof/evidence contracts before claiming support."
+    },
+    {
+      "domain_id": "optimization",
+      "name": "optimization",
+      "system_status": "NOT_IMPLEMENTED_AS_A_GENERAL_DISCOVERY_ENGINE",
+      "scope": "The repository does not currently implement a general research/discovery solver for this domain.",
+      "next_gate": "Define formal problem classes, exact input semantics, benchmark corpus, falsification tests, and proof/evidence contracts before claiming support."
+    },
+    {
+      "domain_id": "numerical_analysis",
+      "name": "numerical analysis",
+      "system_status": "NOT_IMPLEMENTED_AS_A_GENERAL_DISCOVERY_ENGINE",
+      "scope": "The repository does not currently implement a general research/discovery solver for this domain.",
+      "next_gate": "Define formal problem classes, exact input semantics, benchmark corpus, falsification tests, and proof/evidence contracts before claiming support."
+    }
+  ],
+  "sources": [
+    {
+      "source_id": "math-khwarizmi-mactutor",
+      "title": "Al-Khwarizmi — MacTutor History of Mathematics",
+      "url": "https://mathshistory.st-andrews.ac.uk/Biographies/Al-Khwarizmi/",
+      "source_type": "SECONDARY_SCHOLARLY_SOURCE",
+      "claims": [
+        "algebra",
+        "arithmetic_algorithms"
+      ],
+      "accessed_on": "2026-12-13"
+    },
+    {
+      "source_id": "math-thabit-mactutor",
+      "title": "Thabit ibn Qurra — MacTutor History of Mathematics",
+      "url": "https://mathshistory.st-andrews.ac.uk/Biographies/Thabit/",
+      "source_type": "SECONDARY_SCHOLARLY_SOURCE",
+      "claims": [
+        "number_theory",
+        "amicable_numbers",
+        "quadrature"
+      ],
+      "accessed_on": "2026-12-13"
+    },
+    {
+      "source_id": "math-abu-kamil-mactutor",
+      "title": "Abu Kamil — MacTutor History of Mathematics",
+      "url": "https://mathshistory.st-andrews.ac.uk/Biographies/Abu_Kamil/",
+      "source_type": "SECONDARY_SCHOLARLY_SOURCE",
+      "claims": [
+        "algebra",
+        "diophantine_problems",
+        "geometry"
+      ],
+      "accessed_on": "2026-12-13"
+    },
+    {
+      "source_id": "math-karaji-mactutor",
+      "title": "Al-Karaji — MacTutor History of Mathematics",
+      "url": "https://mathshistory.st-andrews.ac.uk/Biographies/Al-Karaji/",
+      "source_type": "SECONDARY_SCHOLARLY_SOURCE",
+      "claims": [
+        "polynomial_arithmetic",
+        "algebra"
+      ],
+      "accessed_on": "2026-12-13"
+    },
+    {
+      "source_id": "math-samawal-mactutor",
+      "title": "Al-Samawal — MacTutor History of Mathematics",
+      "url": "https://mathshistory.st-andrews.ac.uk/Biographies/Al-Samawal/",
+      "source_type": "SECONDARY_SCHOLARLY_SOURCE",
+      "claims": [
+        "polynomial_arithmetic",
+        "inductive_reasoning"
+      ],
+      "accessed_on": "2026-12-13"
+    },
+    {
+      "source_id": "math-ibn-haytham-mactutor",
+      "title": "Ibn al-Haytham — MacTutor History of Mathematics",
+      "url": "https://mathshistory.st-andrews.ac.uk/Biographies/Al-Haytham/",
+      "source_type": "SECONDARY_SCHOLARLY_SOURCE",
+      "claims": [
+        "geometry",
+        "optics"
+      ],
+      "accessed_on": "2026-12-13"
+    },
+    {
+      "source_id": "math-battani-mactutor",
+      "title": "Al-Battani — MacTutor History of Mathematics",
+      "url": "https://mathshistory.st-andrews.ac.uk/Biographies/Al-Battani/",
+      "source_type": "SECONDARY_SCHOLARLY_SOURCE",
+      "claims": [
+        "trigonometry",
+        "astronomical_tables"
+      ],
+      "accessed_on": "2026-12-13"
+    },
+    {
+      "source_id": "math-khayyam-iranica",
+      "title": "Khayyam, Omar xiv. As Mathematician — Encyclopaedia Iranica",
+      "url": "https://www.iranicaonline.org/articles/khayyam-omar/khayyam-omar-xiv-as-mathematician/",
+      "source_type": "SECONDARY_SCHOLARLY_SOURCE",
+      "claims": [
+        "cubic_equations",
+        "conic_sections"
+      ],
+      "accessed_on": "2026-12-13"
+    },
+    {
+      "source_id": "math-tusi-iranica",
+      "title": "Tusi, Nasir al-Din ii. As Mathematician and Astronomer — Encyclopaedia Iranica",
+      "url": "https://www.iranicaonline.org/articles/tusi-nasir-al-din-mathematician-astronomer/",
+      "source_type": "SECONDARY_SCHOLARLY_SOURCE",
+      "claims": [
+        "spherical_trigonometry",
+        "geometry"
+      ],
+      "accessed_on": "2026-12-13"
+    },
+    {
+      "source_id": "math-kashi-mactutor",
+      "title": "Al-Kashi — MacTutor History of Mathematics",
+      "url": "https://mathshistory.st-andrews.ac.uk/Biographies/Al-Kashi/",
+      "source_type": "SECONDARY_SCHOLARLY_SOURCE",
+      "claims": [
+        "decimal_fractions",
+        "root_algorithms",
+        "numerical_methods"
+      ],
+      "accessed_on": "2026-12-13"
+    },
+    {
+      "source_id": "math-cambridge-islamic",
+      "title": "Islamic Mathematics, The Cambridge History of Science — J. L. Berggren",
+      "url": "https://www.cambridge.org/core/books/abs/cambridge-history-of-science/islamic-mathematics/4BF4D143150C0013552902EE270AF9C2",
+      "source_type": "SECONDARY_SCHOLARLY_SOURCE",
+      "claims": [
+        "historical_context",
+        "algebra",
+        "number_theory",
+        "trigonometry"
+      ],
+      "accessed_on": "2026-12-13"
+    }
+  ]
+}

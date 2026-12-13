@@ -6,6 +6,7 @@ mod ledger;
 mod methodology;
 mod model;
 mod research;
+mod registry;
 mod verifier;
 
 use crate::{authority::{AUTHORITY_KEY_ID, hex_encode, now_unix_ms, payload_bytes, report_sha256},
@@ -114,6 +115,24 @@ fn run_cli() -> i32 {
             match filter_medical_catalog_json(&raw, args.get(1).map(String::as_str)) {
                 Ok(result) => { println!("{}", serde_json::to_string_pretty(&result).unwrap()); 0 }
                 Err(error) => { eprintln!("Islamic medical catalog rejected: {error}"); 1 }
+            }
+        }
+        "mathematics-catalog" => {
+            if args.len() > 2 { eprintln!("mathematics-catalog syntax: mathematics-catalog [scholar-or-domain-query]"); return 2; }
+            let path = engine_dir.join("corpus/mathematics_research_registry.json");
+            let raw = match std::fs::read_to_string(&path) { Ok(value) => value, Err(error) => { eprintln!("cannot read mathematics registry {}: {error}", path.display()); return 2; } };
+            match registry::filter_mathematics_catalog_json(&raw, args.get(1).map(String::as_str)) {
+                Ok(result) => { println!("{}", serde_json::to_string_pretty(&result).unwrap()); 0 }
+                Err(error) => { eprintln!("mathematics registry rejected: {error}"); 1 }
+            }
+        }
+        "disease-targets" => {
+            if args.len() > 2 { eprintln!("disease-targets syntax: disease-targets [disease-or-target-query]"); return 2; }
+            let path = engine_dir.join("corpus/disease_research_targets.json");
+            let raw = match std::fs::read_to_string(&path) { Ok(value) => value, Err(error) => { eprintln!("cannot read disease target registry {}: {error}", path.display()); return 2; } };
+            match registry::filter_disease_target_registry_json(&raw, args.get(1).map(String::as_str)) {
+                Ok(result) => { println!("{}", serde_json::to_string_pretty(&result).unwrap()); 0 }
+                Err(error) => { eprintln!("disease target registry rejected: {error}"); 1 }
             }
         }
         "corpus-import" => {
@@ -588,6 +607,8 @@ fn print_usage() {
         mizan help");
     println!("        mizan checkpoint-prefix-verify CHECKPOINT_JSON_FILE");
     println!("        mizan corpus-catalog [SCHOLAR_OR_WORK_QUERY]");
+    println!("        mizan mathematics-catalog [SCHOLAR_OR_DOMAIN_QUERY]");
+    println!("        mizan disease-targets [DISEASE_OR_TARGET_QUERY]");
     println!("        mizan corpus-import MANIFEST_JSON CHUNKS_JSONL");
     println!("        mizan corpus-search TEXT [LIMIT]");
     println!("        mizan corpus-stats");
