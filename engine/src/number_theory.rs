@@ -212,15 +212,6 @@ pub fn analyze_aliquot_sequence(start: u64, max_terms: usize) -> Result<AliquotS
     let mut current = start;
 
     for _ in 0..max_terms {
-        if let Some(&cycle_start_index) = seen.get(&current) {
-            let cycle_length = terms.len() - cycle_start_index;
-            return Ok(AliquotSequenceReport {
-                start, terms, termination_status: if cycle_length == 1 { "PERFECT_NUMBER_FIXED_POINT" } else if cycle_length == 2 { "AMICABLE_PAIR_CYCLE" } else { "SOCIABLE_CYCLE" },
-                cycle_start_index: Some(cycle_start_index), cycle_length: Some(cycle_length),
-                analysis_limit: MAX_ALIQUOT_ANALYSIS_VALUE,
-                proof_status: "EXACT_ALGORITHMIC_RESULT_NOT_A_LEAN_FORMAL_PROOF",
-            });
-        }
         seen.insert(current, terms.len());
         terms.push(current);
 
@@ -238,6 +229,16 @@ pub fn analyze_aliquot_sequence(start: u64, max_terms: usize) -> Result<AliquotS
             return Ok(AliquotSequenceReport {
                 start, terms, termination_status: "NEXT_TERM_OUTSIDE_ANALYSIS_BOUND",
                 cycle_start_index: None, cycle_length: None,
+                analysis_limit: MAX_ALIQUOT_ANALYSIS_VALUE,
+                proof_status: "EXACT_ALGORITHMIC_RESULT_NOT_A_LEAN_FORMAL_PROOF",
+            });
+        }
+        if let Some(&cycle_start_index) = seen.get(&next) {
+            let cycle_length = terms.len() - cycle_start_index;
+            return Ok(AliquotSequenceReport {
+                start, terms,
+                termination_status: if cycle_length == 1 { "PERFECT_NUMBER_FIXED_POINT" } else if cycle_length == 2 { "AMICABLE_PAIR_CYCLE" } else { "SOCIABLE_CYCLE" },
+                cycle_start_index: Some(cycle_start_index), cycle_length: Some(cycle_length),
                 analysis_limit: MAX_ALIQUOT_ANALYSIS_VALUE,
                 proof_status: "EXACT_ALGORITHMIC_RESULT_NOT_A_LEAN_FORMAL_PROOF",
             });
