@@ -1,0 +1,82 @@
+{
+  "schema_version": 1,
+  "registry_id": "MIZAN-ROBINS-I-ASSESSMENT-v1",
+  "assessment_id": "ci-synthetic-robins-i-result",
+  "source_id": "ci-synthetic-nonrandomized-study",
+  "disease_id": "ci-synthetic-disease",
+  "target_id": "ci-synthetic-intervention-target",
+  "study_design": "RETROSPECTIVE_COHORT",
+  "tool": "ROBINS_I",
+  "result_id": "CI-SYNTHETIC-RESULT-1",
+  "outcome": "Synthetic outcome",
+  "timepoint_or_analysis": "Synthetic follow-up analysis",
+  "intervention": "Synthetic intervention",
+  "comparator": "Synthetic usual-care comparator",
+  "domains": [
+    {
+      "domain_id": "D1",
+      "judgement": "MODERATE",
+      "justification": "Synthetic reviewer rationale for schema validation only.",
+      "evidence_excerpt_ids": [
+        "synthetic-d1-excerpt"
+      ]
+    },
+    {
+      "domain_id": "D2",
+      "judgement": "MODERATE",
+      "justification": "Synthetic reviewer rationale for schema validation only.",
+      "evidence_excerpt_ids": [
+        "synthetic-d2-excerpt"
+      ]
+    },
+    {
+      "domain_id": "D3",
+      "judgement": "MODERATE",
+      "justification": "Synthetic reviewer rationale for schema validation only.",
+      "evidence_excerpt_ids": [
+        "synthetic-d3-excerpt"
+      ]
+    },
+    {
+      "domain_id": "D4",
+      "judgement": "MODERATE",
+      "justification": "Synthetic reviewer rationale for schema validation only.",
+      "evidence_excerpt_ids": [
+        "synthetic-d4-excerpt"
+      ]
+    },
+    {
+      "domain_id": "D5",
+      "judgement": "MODERATE",
+      "justification": "Synthetic reviewer rationale for schema validation only.",
+      "evidence_excerpt_ids": [
+        "synthetic-d5-excerpt"
+      ]
+    },
+    {
+      "domain_id": "D6",
+      "judgement": "MODERATE",
+      "justification": "Synthetic reviewer rationale for schema validation only.",
+      "evidence_excerpt_ids": [
+        "synthetic-d6-excerpt"
+      ]
+    },
+    {
+      "domain_id": "D7",
+      "judgement": "MODERATE",
+      "justification": "Synthetic reviewer rationale for schema validation only.",
+      "evidence_excerpt_ids": [
+        "synthetic-d7-excerpt"
+      ]
+    }
+  ],
+  "human_assessment": {
+    "reviewer_id": "ci-synthetic-reviewer",
+    "assessed_on": "2026-12-14",
+    "overall_judgement": "MODERATE",
+    "overall_justification": "Synthetic overall rationale for schema validation only.",
+    "overall_evidence_excerpt_ids": [
+      "synthetic-overall-excerpt"
+    ]
+  }
+}
