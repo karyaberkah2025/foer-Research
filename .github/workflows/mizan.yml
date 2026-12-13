@@ -151,6 +151,63 @@ jobs:
           print("four rights-cleared alternative sources registered; OCR/collation and ingestion remain explicit gates")
           PY
 
+      - name: Validate Islamic medical scholar catalog and MIZAN corpus routing
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, pathlib
+          catalog=json.loads(pathlib.Path("corpus/islamic_medical_scholars.json").read_text(encoding="utf-8"))
+          assert catalog["registry_id"] == "MIZAN-ISLAMIC-MEDICAL-KNOWLEDGE-CATALOG-v1"
+          assert catalog["catalog_status"] == "BIBLIOGRAPHIC_METADATA_ONLY"
+          assert catalog["policy"]["raw_manuscript_images_or_transcriptions_copied_into_repository"] is False
+          assert catalog["policy"]["methodology_routing"].startswith("methodology_routing_module is an operational")
+          scholars=catalog["scholars"]
+          sources=catalog["sources"]
+          assert len(scholars) == 8 and len({s["scholar_id"] for s in scholars}) == 8
+          assert len(sources) == 7 and len({s["source_id"] for s in sources}) == 7
+          assert {s["scholar_id"] for s in sources}.issubset({s["scholar_id"] for s in scholars})
+          assert {s["ingestion_status"] for s in sources} == {"REGISTERED_NOT_INGESTED"}
+          assert all(s["license"] in {"CATALOG_METADATA_ONLY", "BIBLIOGRAPHIC_METADATA_ONLY"} for s in sources)
+          assert next(s for s in scholars if s["scholar_id"] == "al-khwarizmi")["role"] == "CROSS_DISCIPLINARY_MATHEMATICAL_FOUNDATION_NOT_PHYSICIAN"
+          assert {s["methodology_routing_module"] for s in scholars} == {"TARTEEB", "ISTIDLAL", "TAHAQQIQ"}
+          print("8 scholar profiles and 7 catalog-only source records validated; no unreviewed manuscript material is ingested")
+          PY
+          cargo run --locked -- corpus-catalog > .mizan/islamic-medical-catalog-all.json
+          cargo run --locked -- corpus-catalog "Ibn al-Nafis" > .mizan/islamic-medical-catalog-filtered.json
+          python3 - <<'PY'
+          import json, pathlib
+          all_rows=json.loads(pathlib.Path(".mizan/islamic-medical-catalog-all.json").read_text(encoding="utf-8"))
+          filtered=json.loads(pathlib.Path(".mizan/islamic-medical-catalog-filtered.json").read_text(encoding="utf-8"))
+          assert all_rows["catalog_status"] == "BIBLIOGRAPHIC_METADATA_ONLY"
+          assert all_rows["count"] == 8 and all_rows["source_count"] == 7
+          assert filtered["count"] == 1 and filtered["source_count"] == 1
+          assert filtered["scholars"][0]["scholar_id"] == "ibn-al-nafis"
+          assert filtered["sources"][0]["shelfmark"] == "MS A 43"
+          print("MIZAN corpus-catalog CLI full listing and Ibn al-Nafis query passed")
+          PY
+          python3 - <<'PY'
+          import runpy
+          mapping=runpy.run_path("scripts/mizan-corpus-ingest.py")["MODULE_BY_SCHOLAR"]
+          expected={
+              "Abu Bakr Muhammad ibn Zakariya al-Razi":"TAHAQQIQ",
+              "Abu al-Qasim Khalaf ibn al-Abbas al-Zahrawi":"TAHAQQIQ",
+              "Ala al-Din Ali ibn Abi al-Hazm al-Qurashi (Ibn al-Nafis)":"ISTIDLAL",
+              "Abu Marwan Abd al-Malik ibn Abi al-Ala ibn Zuhr":"TAHAQQIQ",
+              "Abu al-Walid Muhammad ibn Ahmad ibn Rushd":"ISTIDLAL",
+              "Abu Rayhan Muhammad ibn Ahmad al-Biruni":"TARTEEB",
+              "Abu Ali al-Husayn ibn Abd Allah Ibn Sina":"ISTIDLAL"
+          }
+          assert all(mapping.get(name) == module for name,module in expected.items())
+          print("Python corpus ingestion routing supports the seven Islamic medical scholars")
+          PY
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          if python3 scripts/mizan-corpus-ingest.py --source-id al-razi-al-hawi-ms-a17 --input "$tmp/not-used.txt" --output-root "$tmp/out" > "$tmp/refusal.log" 2>&1; then
+            echo "catalog-only al-Razi manuscript unexpectedly passed the ingestion rights gate" >&2
+            exit 1
+          fi
+          grep -q "source license is not on the commercial-use allowlist; ingestion refused" "$tmp/refusal.log"
+          echo "catalog-only manuscript ingestion was correctly refused until exact-artifact rights clearance"
       - name: Validate external S3 Object Lock WORM anchor client
         shell: bash
         run: |
