@@ -246,17 +246,27 @@ jobs:
           cargo run --locked -- mathematics-catalog al-Samawal > .mizan/math-query.json
           cargo run --locked -- disease-targets > .mizan/disease-targets.json
           cargo run --locked -- disease-targets GFAP > .mizan/disease-query.json
+          cargo test --locked clinical_evidence::tests -- --test-threads=1
+          cargo run --locked -- clinical-evidence-assess tests/fixtures/clinical-evidence-assessment.json > .mizan/clinical-evidence-assessment.json
           python3 - <<'PY'
           import json, pathlib
           m=json.loads(pathlib.Path(".mizan/math-catalog.json").read_text())
           mq=json.loads(pathlib.Path(".mizan/math-query.json").read_text())
           d=json.loads(pathlib.Path(".mizan/disease-targets.json").read_text())
           dq=json.loads(pathlib.Path(".mizan/disease-query.json").read_text())
+          clinical=json.loads(pathlib.Path(".mizan/clinical-evidence-assessment.json").read_text())
           assert m["scholar_count"] == 10 and m["contribution_count"] == 10
           assert mq["scholar_count"] == 1 and mq["scholars"][0]["scholar_id"] == "al-samawal"
           assert d["disease_count"] == 9 and d["target_count"] == 15
           assert dq["disease_count"] == 1 and dq["targets"][0]["target_id"] == "alexander-gfap"
-          print("mathematics-catalog and disease-targets CLI tests passed")
+          assert clinical["report_status"] == "APPRAISAL_INTAKE_VALIDATED_PENDING_HUMAN_REVIEW"
+          assert clinical["record_count"] == 1 and clinical["human_review_required"] is True
+          assert clinical["fixture_marker"] == "SYNTHETIC_CI_FIXTURE_NOT_CLINICAL_EVIDENCE"
+          assert clinical["automatic_certainty_grade"] == "NOT_GRADED_BY_MIZAN"
+          assert clinical["clinical_conclusion_inferred"] is False and clinical["clinical_recommendation_generated"] is False
+          assert clinical["records"][0]["source_link_status"] == "SOURCE_LINKED_TO_TARGET_AND_DISEASE"
+          assert clinical["records"][0]["human_review_status"] == "PENDING_HUMAN_APPRAISAL"
+          print("mathematics, disease-target, and clinical evidence intake CLI tests passed; no clinical grading or recommendation emitted")
           PY
       - name: Validate bounded integer number theory and RAS approval provenance
         shell: bash

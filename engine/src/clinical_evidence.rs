@@ -1,0 +1,400 @@
+use serde_json::{json, Value};
+use std::collections::BTreeSet;
+
+const INPUT_REGISTRY_ID: &str = "MIZAN-CLINICAL-EVIDENCE-APPRAISAL-INPUT-v1";
+
+fn required_text<'a>(row: &'a Value, field: &str, record_id: &str) -> Result<&'a str, String> {
+    row.get(field)
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| format!("clinical evidence record {record_id} requires non-empty {field}"))
+}
+
+fn accepted_design(design: &str) -> bool {
+    matches!(design,
+        "SYSTEMATIC_REVIEW" | "META_ANALYSIS" |
+        "RANDOMIZED_CONTROLLED_TRIAL" | "NON_RANDOMIZED_INTERVENTION" |
+        "PROSPECTIVE_COHORT" | "RETROSPECTIVE_COHORT" | "CASE_CONTROL" |
+        "CASE_SERIES" | "CASE_REPORT" | "PRECLINICAL_ANIMAL" | "IN_VITRO" |
+        "CLINICAL_GUIDELINE" | "CLINICAL_EVIDENCE_SUMMARY" |
+        "REGULATORY_LABEL_SUMMARY" | "CLINICAL_TRIAL_REGISTRY"
+    )
+}
+
+fn allowed_source_types(design: &str) -> &'static [&'static str] {
+    match design {
+        "SYSTEMATIC_REVIEW" => &["SYSTEMATIC_REVIEW"],
+        "META_ANALYSIS" => &["META_ANALYSIS"],
+        "RANDOMIZED_CONTROLLED_TRIAL" | "NON_RANDOMIZED_INTERVENTION" |
+        "PROSPECTIVE_COHORT" | "RETROSPECTIVE_COHORT" | "CASE_CONTROL" |
+        "CASE_SERIES" | "CASE_REPORT" => &["PRIMARY_CLINICAL_STUDY"],
+        "PRECLINICAL_ANIMAL" | "IN_VITRO" => &["PRIMARY_PRECLINICAL_STUDY"],
+        "CLINICAL_GUIDELINE" => &["PROFESSIONAL_GUIDELINE"],
+        "CLINICAL_EVIDENCE_SUMMARY" => &[
+            "GOVERNMENT_CLINICAL_EVIDENCE",
+            "GOVERNMENT_CLINICAL_INFORMATION",
+            "SPECIALIST_RESEARCH_FOUNDATION_REVIEW",
+        ],
+        "REGULATORY_LABEL_SUMMARY" => &[
+            "REGULATORY_LABEL",
+            "REGULATORY_ANNOUNCEMENT",
+            "REGULATORY_APPROVAL",
+        ],
+        "CLINICAL_TRIAL_REGISTRY" => &["CLINICAL_TRIAL_REGISTRY"],
+        _ => &[],
+    }
+}
+
+fn requires_sample_size(design: &str) -> bool {
+    matches!(design,
+        "RANDOMIZED_CONTROLLED_TRIAL" | "NON_RANDOMIZED_INTERVENTION" |
+        "PROSPECTIVE_COHORT" | "RETROSPECTIVE_COHORT" | "CASE_CONTROL" |
+        "CASE_SERIES" | "CASE_REPORT" | "PRECLINICAL_ANIMAL" | "IN_VITRO"
+    )
+}
+
+fn clinical_scope(design: &str) -> &'static str {
+    match design {
+        "PRECLINICAL_ANIMAL" | "IN_VITRO" => "NONCLINICAL_NOT_CLINICAL",
+        "RANDOMIZED_CONTROLLED_TRIAL" | "NON_RANDOMIZED_INTERVENTION" |
+        "PROSPECTIVE_COHORT" | "RETROSPECTIVE_COHORT" | "CASE_CONTROL" |
+        "CASE_SERIES" | "CASE_REPORT" => "CLINICAL_PRIMARY_STUDY_NOT_GRADED",
+        "SYSTEMATIC_REVIEW" | "META_ANALYSIS" => "SECONDARY_EVIDENCE_NOT_GRADED",
+        "CLINICAL_GUIDELINE" | "CLINICAL_EVIDENCE_SUMMARY" =>
+            "GUIDELINE_OR_EVIDENCE_SUMMARY_NOT_GRADED",
+        "REGULATORY_LABEL_SUMMARY" => "REGULATORY_RECORD_NOT_GRADED",
+        "CLINICAL_TRIAL_REGISTRY" => "TRIAL_REGISTRY_RECORD_NOT_RESULTS",
+        _ => "UNCLASSIFIED_NOT_GRADED",
+    }
+}
+
+/// Validate an evidence-intake record against the disease/target/source registry.
+/// This checks schema and provenance only; it does not read or grade the study itself.
+pub fn assess_clinical_evidence_json(input_raw: &str, registry_raw: &str) -> Result<Value, String> {
+    let input: Value = serde_json::from_str(input_raw)
+        .map_err(|error| format!("invalid clinical evidence intake JSON: {error}"))?;
+    if input.get("schema_version").and_then(Value::as_u64) != Some(1)
+        || input.get("registry_id").and_then(Value::as_str) != Some(INPUT_REGISTRY_ID)
+    {
+        return Err(format!("unsupported clinical evidence intake identity or schema version: {INPUT_REGISTRY_ID}"));
+    }
+
+    let registry = crate::registry::filter_disease_target_registry_json(registry_raw, None)?;
+    let diseases = registry.get("diseases").and_then(Value::as_array)
+        .ok_or_else(|| "validated disease registry is missing diseases".to_string())?;
+    let targets = registry.get("targets").and_then(Value::as_array)
+        .ok_or_else(|| "validated disease registry is missing targets".to_string())?;
+    let sources = registry.get("sources").and_then(Value::as_array)
+        .ok_or_else(|| "validated disease registry is missing sources".to_string())?;
+    let records = input.get("records").and_then(Value::as_array)
+        .ok_or_else(|| "clinical evidence intake field records must be an array".to_string())?;
+    if records.is_empty() {
+        return Err("clinical evidence intake must contain at least one record".into());
+    }
+
+    let mut record_ids = BTreeSet::new();
+    let mut appraisals = Vec::with_capacity(records.len());
+    for record in records {
+        let record_id = required_text(record, "record_id", "UNIDENTIFIED")?;
+        if !record_ids.insert(record_id.to_string()) {
+            return Err(format!("duplicate clinical evidence record_id: {record_id}"));
+        }
+        let disease_id = required_text(record, "disease_id", record_id)?;
+        let target_id = required_text(record, "target_id", record_id)?;
+        let source_id = required_text(record, "source_id", record_id)?;
+        let design = required_text(record, "study_design", record_id)?;
+
+        if !accepted_design(design) {
+            return Err(format!("clinical evidence record {record_id} has unsupported study_design {design}"));
+        }
+
+        let disease = diseases.iter()
+            .find(|row| row.get("disease_id").and_then(Value::as_str) == Some(disease_id))
+            .ok_or_else(|| format!("clinical evidence record {record_id} references unknown disease {disease_id}"))?;
+        let target = targets.iter()
+            .find(|row| row.get("target_id").and_then(Value::as_str) == Some(target_id))
+            .ok_or_else(|| format!("clinical evidence record {record_id} references unknown target {target_id}"))?;
+        if target.get("disease_id").and_then(Value::as_str) != Some(disease_id) {
+            return Err(format!("clinical evidence record {record_id}: target {target_id} does not belong to disease {disease_id}"));
+        }
+        let source = sources.iter()
+            .find(|row| row.get("source_id").and_then(Value::as_str) == Some(source_id))
+            .ok_or_else(|| format!("clinical evidence record {record_id} references unknown source {source_id}"))?;
+
+        let disease_links_source = disease.get("source_ids").and_then(Value::as_array)
+            .is_some_and(|ids| ids.iter().any(|id| id.as_str() == Some(source_id)));
+        let target_links_source = target.get("source_ids").and_then(Value::as_array)
+            .is_some_and(|ids| ids.iter().any(|id| id.as_str() == Some(source_id)));
+        if !disease_links_source || !target_links_source {
+            return Err(format!("clinical evidence record {record_id}: source {source_id} must be linked to both disease {disease_id} and target {target_id}"));
+        }
+
+        let source_type = source.get("source_type").and_then(Value::as_str).unwrap_or("");
+        if !allowed_source_types(design).contains(&source_type) {
+            return Err(format!("clinical evidence record {record_id}: study_design {design} is incompatible with source_type {source_type}"));
+        }
+
+        for field in ["population", "comparator", "primary_endpoint", "follow_up", "jurisdiction", "limitations"] {
+            required_text(record, field, record_id)?;
+        }
+
+        let outcome = required_text(record, "outcome_direction", record_id)?;
+        if !["POSITIVE", "NEGATIVE", "NULL", "MIXED", "NOT_REPORTED"].contains(&outcome) {
+            return Err(format!("clinical evidence record {record_id} has unsupported outcome_direction {outcome}"));
+        }
+        let risk_of_bias = required_text(record, "risk_of_bias", record_id)?;
+        if !["LOW", "SOME_CONCERNS", "HIGH", "NOT_ASSESSED"].contains(&risk_of_bias) {
+            return Err(format!("clinical evidence record {record_id} has unsupported risk_of_bias {risk_of_bias}"));
+        }
+        let replication = required_text(record, "replication_status", record_id)?;
+        if ![
+            "INDEPENDENTLY_REPLICATED",
+            "NOT_INDEPENDENTLY_REPLICATED",
+            "NOT_ASSESSED",
+            "NOT_APPLICABLE",
+        ].contains(&replication) {
+            return Err(format!("clinical evidence record {record_id} has unsupported replication_status {replication}"));
+        }
+
+        match record.get("sample_size") {
+            Some(value) => {
+                if value.as_u64().filter(|size| *size > 0).is_none() {
+                    return Err(format!("clinical evidence record {record_id} sample_size must be a positive integer"));
+                }
+            }
+            None if requires_sample_size(design) => {
+                return Err(format!("clinical evidence record {record_id} study_design {design} requires a positive sample_size"));
+            }
+            None => {}
+        }
+
+        if let Some(preregistered) = record.get("preregistered") {
+            if preregistered.as_bool().is_none() {
+                return Err(format!("clinical evidence record {record_id} preregistered must be boolean when supplied"));
+            }
+        }
+
+        match (record.get("effect_estimate"), record.get("effect_measure")) {
+            (Some(estimate), Some(measure)) if estimate.as_f64().is_some() => {
+                if measure.as_str().map(str::trim).filter(|value| !value.is_empty()).is_none() {
+                    return Err(format!("clinical evidence record {record_id} effect_measure must be non-empty when effect_estimate is supplied"));
+                }
+            }
+            (Some(_), _) => {
+                return Err(format!("clinical evidence record {record_id} effect_estimate requires a numeric value and effect_measure"));
+            }
+            (None, Some(_)) => {
+                return Err(format!("clinical evidence record {record_id} effect_measure cannot be supplied without effect_estimate"));
+            }
+            (None, None) => {}
+        }
+
+        if let Some(interval) = record.get("confidence_interval") {
+            let estimate = record.get("effect_estimate").and_then(Value::as_f64)
+                .ok_or_else(|| format!("clinical evidence record {record_id} confidence_interval requires effect_estimate"))?;
+            let lower = interval.get("lower").and_then(Value::as_f64)
+                .ok_or_else(|| format!("clinical evidence record {record_id} confidence_interval requires numeric lower"))?;
+            let upper = interval.get("upper").and_then(Value::as_f64)
+                .ok_or_else(|| format!("clinical evidence record {record_id} confidence_interval requires numeric upper"))?;
+            if lower > upper || estimate < lower || estimate > upper {
+                return Err(format!("clinical evidence record {record_id} confidence_interval bounds must be ordered and contain effect_estimate"));
+            }
+        }
+
+        let source_reference = json!({
+            "source_id": source_id,
+            "title": source.get("title"),
+            "publisher": source.get("publisher"),
+            "published_or_updated": source.get("published_or_updated"),
+            "source_type": source_type,
+            "accessed_on": source.get("accessed_on"),
+            "url": source.get("url"),
+        });
+        appraisals.push(json!({
+            "record_id": record_id,
+            "disease_id": disease_id,
+            "target_id": target_id,
+            "source_id": source_id,
+            "study_design": design,
+            "source_reference": source_reference,
+            "record_validation_status": "SCHEMA_AND_PROVENANCE_VALIDATED",
+            "source_link_status": "SOURCE_LINKED_TO_TARGET_AND_DISEASE",
+            "evidence_appraisal_status": "NOT_GRADED_BY_MIZAN",
+            "human_review_status": "PENDING_HUMAN_APPRAISAL",
+            "source_content_verified_by_mizan": false,
+            "risk_of_bias_provenance": "USER_SUPPLIED_NOT_VERIFIED_BY_MIZAN",
+            "replication_provenance": "USER_SUPPLIED_NOT_VERIFIED_BY_MIZAN",
+            "clinical_scope_status": clinical_scope(design),
+            "clinical_conclusion_inferred": false,
+            "clinical_recommendation_generated": false,
+        }));
+    }
+
+    let fixture_marker = match input.get("fixture_marker") {
+        Some(value) => Some(value.as_str()
+            .filter(|marker| !marker.trim().is_empty())
+            .ok_or_else(|| "fixture_marker must be a non-empty string when supplied".to_string())?),
+        None => None,
+    };
+
+    Ok(json!({
+        "schema_version": 1,
+        "report_status": "APPRAISAL_INTAKE_VALIDATED_PENDING_HUMAN_REVIEW",
+        "assessment_scope": "SCHEMA_AND_PROVENANCE_INTAKE_ONLY_STUDY_CONTENT_NOT_APPRAISED",
+        "record_count": appraisals.len(),
+        "records": appraisals,
+        "methodology_trace": [
+            {
+                "module_id": "TARTEEB",
+                "status": "INPUT_SCHEMA_AND_REQUIRED_FIELDS_VALIDATED"
+            },
+            {
+                "module_id": "ISTIDLAL",
+                "status": "DISEASE_TARGET_SOURCE_LINKS_AND_DESIGN_COMPATIBILITY_VALIDATED_SOURCE_CONTENT_NOT_REVIEWED"
+            },
+            {
+                "module_id": "TAHAQQIQ",
+                "status": "BIAS_AND_REPLICATION_FIELDS_RECORDED_ONLY_INDEPENDENT_FALSIFICATION_NOT_PERFORMED"
+            },
+            {
+                "module_id": "UMRAN",
+                "status": "POPULATION_COMPARATOR_FOLLOW_UP_AND_JURISDICTION_RECORDED_CAUSAL_GENERALIZATION_REVIEW_NOT_PERFORMED"
+            }
+        ],
+        "human_review_required": true,
+        "clinical_conclusion_inferred": false,
+        "clinical_recommendation_generated": false,
+        "dose_or_safety_inference_generated": false,
+        "mizan_experiment_claimed": false,
+        "automatic_certainty_grade": "NOT_GRADED_BY_MIZAN",
+        "fixture_marker": fixture_marker,
+        "fixture_marker_provenance": if fixture_marker.is_some() { "USER_SUPPLIED_NOT_VERIFIED" } else { "NOT_SUPPLIED" },
+        "warning": "This output validates intake structure and registry provenance only. It does not verify source contents, appraise risk of bias, grade certainty, establish efficacy or safety, recommend care, infer doses, or represent an experiment performed by MIZAN."
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn registry_value() -> Value {
+        serde_json::from_str(include_str!("../corpus/disease_research_targets.json")).unwrap()
+    }
+
+    fn valid_input() -> Value {
+        json!({
+            "schema_version": 1,
+            "registry_id": INPUT_REGISTRY_ID,
+            "fixture_marker": "SYNTHETIC_UNIT_TEST_NOT_CLINICAL_EVIDENCE",
+            "records": [{
+                "record_id": "synthetic-guideline-intake",
+                "disease_id": "metastatic-pancreatic-ductal-adenocarcinoma",
+                "target_id": "pdac-brca1-brca2-palb2",
+                "source_id": "med-pancreas-asco",
+                "study_design": "CLINICAL_GUIDELINE",
+                "population": "Guideline-defined metastatic PDAC population; details require source review",
+                "comparator": "NOT_REPORTED_IN_REGISTRY_METADATA",
+                "primary_endpoint": "NOT_REPORTED_IN_REGISTRY_METADATA",
+                "outcome_direction": "NOT_REPORTED",
+                "risk_of_bias": "NOT_ASSESSED",
+                "replication_status": "NOT_ASSESSED",
+                "follow_up": "NOT_REPORTED_IN_REGISTRY_METADATA",
+                "jurisdiction": "United States guideline source; jurisdiction and currency require human review",
+                "limitations": "Synthetic unit-test record; no study results or clinical outcomes represented."
+            }]
+        })
+    }
+
+    fn assess(value: &Value, registry: &Value) -> Result<Value, String> {
+        assess_clinical_evidence_json(&value.to_string(), &registry.to_string())
+    }
+
+    #[test]
+    fn guideline_intake_validates_provenance_and_remains_pending_human_review() {
+        let report = assess(&valid_input(), &registry_value()).unwrap();
+        assert_eq!(report["report_status"], "APPRAISAL_INTAKE_VALIDATED_PENDING_HUMAN_REVIEW");
+        assert_eq!(report["record_count"], 1);
+        assert_eq!(report["records"][0]["source_link_status"], "SOURCE_LINKED_TO_TARGET_AND_DISEASE");
+        assert_eq!(report["records"][0]["evidence_appraisal_status"], "NOT_GRADED_BY_MIZAN");
+        assert_eq!(report["records"][0]["human_review_status"], "PENDING_HUMAN_APPRAISAL");
+        assert_eq!(report["records"][0]["clinical_scope_status"], "GUIDELINE_OR_EVIDENCE_SUMMARY_NOT_GRADED");
+        assert_eq!(report["records"][0]["source_content_verified_by_mizan"], false);
+        assert_eq!(report["clinical_conclusion_inferred"], false);
+        assert_eq!(report["clinical_recommendation_generated"], false);
+        assert_eq!(report["automatic_certainty_grade"], "NOT_GRADED_BY_MIZAN");
+        assert_eq!(report["fixture_marker_provenance"], "USER_SUPPLIED_NOT_VERIFIED");
+        assert_eq!(report["methodology_trace"].as_array().unwrap().len(), 4);
+    }
+
+    #[test]
+    fn rejects_target_that_belongs_to_another_disease() {
+        let mut input = valid_input();
+        input["records"][0]["disease_id"] = json!("adult-glioblastoma");
+        assert!(assess(&input, &registry_value()).unwrap_err().contains("does not belong to disease"));
+    }
+
+    #[test]
+    fn rejects_source_linked_to_disease_but_not_to_selected_target() {
+        let mut input = valid_input();
+        input["records"][0]["source_id"] = json!("med-pancreas-fda");
+        assert!(assess(&input, &registry_value()).unwrap_err().contains("must be linked to both disease"));
+    }
+
+    #[test]
+    fn rejects_study_design_that_conflicts_with_registry_source_type() {
+        let mut input = valid_input();
+        input["records"][0]["study_design"] = json!("RANDOMIZED_CONTROLLED_TRIAL");
+        assert!(assess(&input, &registry_value()).unwrap_err().contains("incompatible with source_type"));
+    }
+
+    #[test]
+    fn primary_clinical_study_requires_positive_sample_size() {
+        let mut input = valid_input();
+        input["records"][0]["study_design"] = json!("RANDOMIZED_CONTROLLED_TRIAL");
+        let mut registry = registry_value();
+        let source = registry["sources"].as_array_mut().unwrap().iter_mut()
+            .find(|row| row["source_id"] == "med-pancreas-asco").unwrap();
+        source["source_type"] = json!("PRIMARY_CLINICAL_STUDY");
+        assert!(assess(&input, &registry).unwrap_err().contains("requires a positive sample_size"));
+        input["records"][0]["sample_size"] = json!(240);
+        let report = assess(&input, &registry).unwrap();
+        assert_eq!(report["records"][0]["clinical_scope_status"], "CLINICAL_PRIMARY_STUDY_NOT_GRADED");
+    }
+
+    #[test]
+    fn preclinical_intake_is_explicitly_not_clinical_evidence() {
+        let mut input = valid_input();
+        input["records"][0]["disease_id"] = json!("adult-glioblastoma");
+        input["records"][0]["target_id"] = json!("gbm-egfr-pathway");
+        input["records"][0]["source_id"] = json!("med-glioblastoma-nci");
+        input["records"][0]["study_design"] = json!("IN_VITRO");
+        input["records"][0]["sample_size"] = json!(3);
+        let mut registry = registry_value();
+        let source = registry["sources"].as_array_mut().unwrap().iter_mut()
+            .find(|row| row["source_id"] == "med-glioblastoma-nci").unwrap();
+        source["source_type"] = json!("PRIMARY_PRECLINICAL_STUDY");
+        let report = assess(&input, &registry).unwrap();
+        assert_eq!(report["records"][0]["clinical_scope_status"], "NONCLINICAL_NOT_CLINICAL");
+    }
+
+    #[test]
+    fn rejects_invalid_outcome_and_inconsistent_confidence_interval() {
+        let mut input = valid_input();
+        input["records"][0]["outcome_direction"] = json!("CERTAIN_CURE");
+        assert!(assess(&input, &registry_value()).unwrap_err().contains("unsupported outcome_direction"));
+
+        let mut input = valid_input();
+        input["records"][0]["effect_estimate"] = json!(0.8);
+        input["records"][0]["effect_measure"] = json!("HAZARD_RATIO");
+        input["records"][0]["confidence_interval"] = json!({"lower":0.9,"upper":1.2});
+        assert!(assess(&input, &registry_value()).unwrap_err().contains("confidence_interval bounds"));
+    }
+
+    #[test]
+    fn rejects_duplicate_record_ids() {
+        let mut input = valid_input();
+        input["records"].as_array_mut().unwrap().push(input["records"][0].clone());
+        assert!(assess(&input, &registry_value()).unwrap_err().contains("duplicate clinical evidence record_id"));
+    }
+}

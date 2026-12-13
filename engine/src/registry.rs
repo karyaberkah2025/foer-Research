@@ -261,6 +261,7 @@ pub fn build_disease_research_input(raw: &str, disease_id: &str) -> Result<Resea
             premises: vec![
                 format!("Registry evidence state: {evidence_state}."),
                 rationale.to_string(),
+                format!("Disease-level research focus: {research_focus}."),
                 format!("Registry subgroup context: {subtype}."),
             ],
         });
@@ -369,6 +370,7 @@ mod disease_starter_tests {
         assert_eq!(dossier.analysis.overall_status,"HYPOTHESES_RECORDED_NO_EVIDENCE");
         assert_eq!(dossier.analysis.methodology_trace.len(),4);
         assert!(dossier.analysis.methodology_trace.iter().any(|step|step.module_id=="TAHAQQIQ" && step.status=="FALSIFICATION_NOT_PERFORMED"));
+        assert!(dossier.hypotheses.iter().all(|hypothesis|hypothesis.premises.iter().any(|premise|premise.starts_with("Disease-level research focus:"))));
     }
 
     #[test]

@@ -7,6 +7,7 @@ mod methodology;
 mod model;
 mod research;
 mod registry;
+mod clinical_evidence;
 mod number_theory;
 mod verifier;
 
@@ -196,6 +197,25 @@ fn run_cli() -> i32 {
                 "no_clinical_recommendation": true
             })).expect("serialize disease research starter"));
             0
+        }
+        "clinical-evidence-assess" => {
+            if args.len() != 2 {
+                eprintln!("clinical-evidence-assess syntax: clinical-evidence-assess <records.json>");
+                return 2;
+            }
+            let input_raw = match std::fs::read_to_string(&args[1]) {
+                Ok(value) => value,
+                Err(error) => { eprintln!("cannot read clinical evidence intake {}: {error}", args[1]); return 2; }
+            };
+            let registry_path = engine_dir.join("corpus/disease_research_targets.json");
+            let registry_raw = match std::fs::read_to_string(&registry_path) {
+                Ok(value) => value,
+                Err(error) => { eprintln!("cannot read disease/target/source registry {}: {error}", registry_path.display()); return 2; }
+            };
+            match clinical_evidence::assess_clinical_evidence_json(&input_raw, &registry_raw) {
+                Ok(report) => { println!("{}", serde_json::to_string_pretty(&report).unwrap()); 0 }
+                Err(error) => { eprintln!("clinical evidence intake rejected: {error}"); 1 }
+            }
         }
         "disease-targets" => {
             if args.len() > 2 { eprintln!("disease-targets syntax: disease-targets [disease-or-target-query]"); return 2; }
@@ -685,6 +705,7 @@ fn print_usage() {
     println!("        mizan aliquot-sequence <START_UP_TO_1E12> [MAX_TERMS_1_TO_1000]");
     println!("        mizan disease-targets [DISEASE_OR_TARGET_QUERY]");
     println!("        mizan disease-research-create DISEASE_ID");
+    println!("        mizan clinical-evidence-assess RECORDS_JSON");
     println!("        mizan corpus-import MANIFEST_JSON CHUNKS_JSONL");
     println!("        mizan corpus-search TEXT [LIMIT]");
     println!("        mizan corpus-stats");

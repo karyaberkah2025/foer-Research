@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "registry_id": "MIZAN-CLINICAL-EVIDENCE-APPRAISAL-INPUT-v1",
+  "fixture_marker": "SYNTHETIC_CI_FIXTURE_NOT_CLINICAL_EVIDENCE",
+  "records": [
+    {
+      "record_id": "synthetic-ci-guideline-intake",
+      "disease_id": "metastatic-pancreatic-ductal-adenocarcinoma",
+      "target_id": "pdac-brca1-brca2-palb2",
+      "source_id": "med-pancreas-asco",
+      "study_design": "CLINICAL_GUIDELINE",
+      "population": "Guideline-defined metastatic PDAC population; primary source review required",
+      "comparator": "NOT_REPORTED_IN_REGISTRY_METADATA",
+      "primary_endpoint": "NOT_REPORTED_IN_REGISTRY_METADATA",
+      "outcome_direction": "NOT_REPORTED",
+      "risk_of_bias": "NOT_ASSESSED",
+      "replication_status": "NOT_ASSESSED",
+      "follow_up": "NOT_REPORTED_IN_REGISTRY_METADATA",
+      "jurisdiction": "Source jurisdiction must be checked by the human reviewer",
+      "limitations": "Synthetic CI fixture only; no clinical outcomes, participants, or evidence grade represented."
+    }
+  ]
+}
