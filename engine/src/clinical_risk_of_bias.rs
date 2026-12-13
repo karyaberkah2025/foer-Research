@@ -227,7 +227,7 @@ pub fn validate_rob2_assessment_json(input_raw: &str, registry_raw: &str) -> Res
         "signalling_question_count": total_questions,
         "answered_question_count": answered_questions,
         "domains": domain_reports,
-        "human_assessment": human_assessment,
+        "human_assessment": human_assessment.clone(),
         "overall_judgement": human_assessment.as_ref().map(|v| v["overall_judgement"].clone()).unwrap_or(json!("NOT_CALCULATED")),
         "overall_judgement_status": if domain_judgement_map.is_some() { "HUMAN_REVIEWER_ENTERED_NOT_ALGORITHM_DERIVED" } else { "OFFICIAL_ROB2_ALGORITHM_NOT_IMPLEMENTED" },
         "human_review_required": true,
