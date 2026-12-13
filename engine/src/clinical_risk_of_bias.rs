@@ -232,7 +232,7 @@ pub fn validate_rob2_assessment_json(input_raw: &str, registry_raw: &str) -> Res
         "domains": domain_reports,
         "human_assessment": human_assessment.clone(),
         "overall_judgement": human_assessment.as_ref().map(|v| v["overall_judgement"].clone()).unwrap_or(json!("NOT_CALCULATED")),
-        "overall_judgement_status": if domain_judgement_map.is_some() { "HUMAN_REVIEWER_ENTERED_NOT_ALGORITHM_DERIVED" } else { "OFFICIAL_ROB2_ALGORITHM_NOT_IMPLEMENTED" },
+        "overall_judgement_status": if domain_judgement_map.is_some() { "REVIEWER_SUPPLIED_NOT_AUTHENTICATED_NOT_ALGORITHM_DERIVED" } else { "OFFICIAL_ROB2_ALGORITHM_NOT_IMPLEMENTED" },
         "human_review_required": true,
         "clinical_conclusion_inferred": false,
         "clinical_recommendation_generated": false,
@@ -332,6 +332,10 @@ mod tests {
         assert_eq!(report["domains"][0]["judgement"], "SOME_CONCERNS");
         assert_eq!(report["overall_judgement"], "SOME_CONCERNS");
         assert_eq!(report["clinical_conclusion_inferred"], false);
+        assert_eq!(report["human_assessment"]["reviewer_identity_status"], "NOT_AUTHENTICATED_BY_MIZAN");
+        let mut invalid_date = input.clone();
+        invalid_date["human_assessment"]["assessed_on"] = json!("13-12-2026");
+        assert!(validate_rob2_assessment_json(&invalid_date.to_string(), &registry()).unwrap_err().contains("YYYY-MM-DD"));
     }
 
     #[test]
