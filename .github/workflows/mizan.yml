@@ -479,9 +479,10 @@ jobs:
           assert historical["human_review_status"] == "PENDING_HUMAN_REVIEW"
           witness = next(source for source in historical["sources"] if source["source_class"] == "CLASSICAL_MEDICAL_TEXT")
           assert witness["witness_id"] == "British Library Oriental Manuscripts, Or 9128"
-          assert witness["page_or_folio"] == "ff. 1r-234r; folio-level review still required"
+          assert witness["page_or_folio"] == "87v"
           assert witness["text_verification_status"] == "IMAGE_ONLY_NOT_TRANSCRIBED"
-          assert "iiif" in witness["url"].lower()
+          assert witness["url"] == "https://www.qdl.qa/en/archive/81055/vdc_100069862750.0x0000c0"
+          assert witness["iiif_manifest_url"] == "https://www.qdl.qa/en/iiif/81055/vdc_100048155982.0x000001/manifest"
           catalogue_evidence = next(item for item in historical["evidence"] if item["evidence_id"] == "e-or9128-catalogue-identity")
           assert catalogue_evidence["source_id"] == "qdl-ibn-zuhr-or9128-catalogue"
           assert dossiers["status"] == "RESEARCH_DOSSIER_CHAIN_VALID" and dossiers["verified_records"] == 6
