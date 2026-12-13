@@ -154,6 +154,10 @@ pub fn validate_rob2_assessment_json(input_raw: &str, registry_raw: &str) -> Res
         }
         let reviewer_id = text(review, "reviewer_id")?;
         let assessed_on = text(review, "assessed_on")?;
+        if assessed_on.len() != 10 || assessed_on.as_bytes()[4] != b'-' || assessed_on.as_bytes()[7] != b'-'
+            || !assessed_on.bytes().enumerate().all(|(i, b)| i == 4 || i == 7 || b.is_ascii_digit()) {
+            return Err("assessed_on must use YYYY-MM-DD format".into());
+        }
         let items = review.get("domain_judgements").and_then(Value::as_array)
             .ok_or_else(|| "human_assessment requires domain_judgements array".to_string())?;
         if items.len() != DOMAINS.len() { return Err("human_assessment requires exactly five domain judgements".into()); }
@@ -182,7 +186,7 @@ pub fn validate_rob2_assessment_json(input_raw: &str, registry_raw: &str) -> Res
         }
         Some(json!({"reviewer_id":reviewer_id,"assessed_on":assessed_on,"domain_judgements":judgements,
             "overall_judgement":overall,"overall_justification":overall_justification,
-            "overall_evidence_excerpt_ids":overall_evidence,"judgement_origin":"HUMAN_REVIEWER_ENTERED_NOT_ALGORITHM_DERIVED"}))
+            "overall_evidence_excerpt_ids":overall_evidence,"judgement_origin":"REVIEWER_SUPPLIED_NOT_AUTHENTICATED_NOT_ALGORITHM_DERIVED","reviewer_identity_status":"NOT_AUTHENTICATED_BY_MIZAN"}))
     } else { None };
     let domain_judgement_map = human_assessment.as_ref()
         .and_then(|v| v["domain_judgements"].as_array())
@@ -200,7 +204,7 @@ pub fn validate_rob2_assessment_json(input_raw: &str, registry_raw: &str) -> Res
                     "justification":answer["justification"],"evidence_excerpt_ids":answer["evidence_excerpt_ids"]})
             }).collect::<Vec<_>>(),
             "judgement": domain_judgement_map.as_ref().and_then(|m| m.get(expected.id)).map(|v| v["judgement"].clone()).unwrap_or(json!("NOT_CALCULATED")),
-            "judgement_status": if domain_judgement_map.is_some() { "HUMAN_REVIEWER_ENTERED_NOT_ALGORITHM_DERIVED" } else { "OFFICIAL_ALGORITHM_NOT_IMPLEMENTED" }
+            "judgement_status": if domain_judgement_map.is_some() { "REVIEWER_SUPPLIED_NOT_AUTHENTICATED_NOT_ALGORITHM_DERIVED" } else { "OFFICIAL_ALGORITHM_NOT_IMPLEMENTED" }
         }));
     }
     Ok(json!({
@@ -208,7 +212,7 @@ pub fn validate_rob2_assessment_json(input_raw: &str, registry_raw: &str) -> Res
         "assessment_id": assessment_id,
         "tool": "ROB_2",
         "tool_version": "2019_INDIVIDUALLY_RANDOMIZED_PARALLEL_GROUPS",
-        "report_status": if human_assessment.is_some() { "ROB2_HUMAN_JUDGEMENT_RECORDED_NOT_ALGORITHM_DERIVED" } else if answered_questions == 0 { "ROB2_WORKSHEET_VALIDATED_NOT_ASSESSED" } else { "ROB2_INPUT_VALIDATED_HUMAN_JUDGEMENT_PENDING" },
+        "report_status": if human_assessment.is_some() { "ROB2_REVIEWER_INPUT_RECORDED_NOT_AUTHENTICATED_NOT_ALGORITHM_DERIVED" } else if answered_questions == 0 { "ROB2_WORKSHEET_VALIDATED_NOT_ASSESSED" } else { "ROB2_INPUT_VALIDATED_HUMAN_JUDGEMENT_PENDING" },
         "study_design": design,
         "source_id": source_id,
         "source_reference": {
@@ -232,7 +236,7 @@ pub fn validate_rob2_assessment_json(input_raw: &str, registry_raw: &str) -> Res
         "human_review_required": true,
         "clinical_conclusion_inferred": false,
         "clinical_recommendation_generated": false,
-        "warning": "MIZAN validates the result-specific worksheet and records reviewer-entered judgements; it does not infer signalling answers or calculate judgements with the official RoB 2 algorithm. This report does not establish efficacy or safety."
+        "warning": "MIZAN records reviewer-supplied judgements but does not authenticate reviewer identity, resolve excerpt IDs against verified source text, infer signalling answers, or calculate judgements with the official RoB 2 algorithm. This report does not establish efficacy or safety."
     }))
 }
 
@@ -323,7 +327,7 @@ mod tests {
             "overall_evidence_excerpt_ids":["synthetic-excerpt-1"]
         });
         let report = validate_rob2_assessment_json(&input.to_string(), &registry()).unwrap();
-        assert_eq!(report["report_status"], "ROB2_HUMAN_JUDGEMENT_RECORDED_NOT_ALGORITHM_DERIVED");
+        assert_eq!(report["report_status"], "ROB2_REVIEWER_INPUT_RECORDED_NOT_AUTHENTICATED_NOT_ALGORITHM_DERIVED");
         assert_eq!(report["answered_question_count"], 22);
         assert_eq!(report["domains"][0]["judgement"], "SOME_CONCERNS");
         assert_eq!(report["overall_judgement"], "SOME_CONCERNS");
