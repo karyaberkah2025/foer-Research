@@ -296,6 +296,28 @@ jobs:
           assert report["human_review_required"] is True
           print("RoB 2 result-level worksheet structure and RCT routing passed; no risk-of-bias judgement fabricated")
           PY
+      - name: Validate ROBINS-I routing and reviewer-entered result-level assessment
+        shell: bash
+        run: |
+          cargo test --locked clinical_robins_i::tests -- --test-threads=1
+          mkdir -p .mizan
+          cargo run --locked -- clinical-robins-i-validate tests/fixtures/robins-i-synthetic-assessment.json tests/fixtures/robins-i-synthetic-registry.json > .mizan/robins-i-synthetic.json
+          python3 - <<'PY'
+          import json, pathlib
+          report=json.loads(pathlib.Path(".mizan/robins-i-synthetic.json").read_text())
+          assert report["report_status"] == "ROBINS_I_REVIEWER_INPUT_RECORDED_NOT_AUTHENTICATED_NOT_ALGORITHM_DERIVED"
+          assert report["tool"] == "ROBINS_I"
+          assert report["study_design"] == "RETROSPECTIVE_COHORT"
+          assert report["result_id"] == "CI-SYNTHETIC-RESULT-1"
+          assert report["domain_count"] == 7
+          assert [item["domain_id"] for item in report["domains"]] == ["D1","D2","D3","D4","D5","D6","D7"]
+          assert all(item["judgement"] == "MODERATE" for item in report["domains"])
+          assert report["overall_judgement"] == "MODERATE"
+          assert report["human_assessment"]["reviewer_identity_status"] == "NOT_AUTHENTICATED_BY_MIZAN"
+          assert report["clinical_conclusion_inferred"] is False
+          assert report["clinical_recommendation_generated"] is False
+          print("ROBINS-I seven-domain reviewer record and non-randomized cohort routing passed using synthetic CI data only; no official algorithmic judgement or clinical conclusion inferred")
+          PY
       - name: Validate bounded integer number theory and RAS approval provenance
         shell: bash
         run: |
