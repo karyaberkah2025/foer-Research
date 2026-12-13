@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "fixture_marker": "SYNTHETIC_CI_FIXTURE_NOT_A_REAL_STUDY_OR_SOURCE",
+  "diseases": [
+    {
+      "disease_id": "ci-synthetic-disease",
+      "source_ids": [
+        "ci-synthetic-nonrandomized-study"
+      ]
+    }
+  ],
+  "targets": [
+    {
+      "target_id": "ci-synthetic-intervention-target",
+      "disease_id": "ci-synthetic-disease",
+      "source_ids": [
+        "ci-synthetic-nonrandomized-study"
+      ]
+    }
+  ],
+  "sources": [
+    {
+      "source_id": "ci-synthetic-nonrandomized-study",
+      "source_type": "PRIMARY_CLINICAL_STUDY",
+      "title": "Synthetic non-randomized intervention study for CI schema validation",
+      "url": "https://example.invalid/synthetic-study",
+      "doi": null,
+      "pmid": null,
+      "pmcid": null
+    }
+  ]
+}
