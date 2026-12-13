@@ -147,23 +147,6 @@ pub fn validate_rob2_assessment_json(input_raw: &str, registry_raw: &str) -> Res
             }
             total_questions += 1;
         }
-        domain_reports.push(json!({
-            "domain_id": expected.id,
-            "domain_name": expected.name,
-            "question_count": expected.questions.len(),
-            "signalling_questions": expected.questions.iter().map(|spec| {
-                let answer = questions.iter().find(|q| q["question_id"].as_str() == Some(spec.id)).expect("validated signalling question");
-                json!({
-                    "question_id": spec.id,
-                    "prompt": spec.prompt,
-                    "response": answer["response"],
-                    "justification": answer["justification"],
-                    "evidence_excerpt_ids": answer["evidence_excerpt_ids"]
-                })
-            }).collect::<Vec<_>>(),
-            "judgement": domain_judgement_map.as_ref().and_then(|m| m.get(expected.id)).map(|v| v["judgement"].clone()).unwrap_or(json!("NOT_CALCULATED")),
-            "judgement_status": if domain_judgement_map.is_some() { "HUMAN_REVIEWER_ENTERED_NOT_ALGORITHM_DERIVED" } else { "OFFICIAL_ALGORITHM_NOT_IMPLEMENTED" },
-        }));
     }
     let human_assessment = if let Some(review) = input.get("human_assessment").filter(|v| !v.is_null()) {
         if answered_questions != total_questions {
@@ -204,6 +187,22 @@ pub fn validate_rob2_assessment_json(input_raw: &str, registry_raw: &str) -> Res
     let domain_judgement_map = human_assessment.as_ref()
         .and_then(|v| v["domain_judgements"].as_array())
         .map(|items| items.iter().map(|v| (v["domain_id"].as_str().unwrap_or("").to_string(),v.clone())).collect::<std::collections::BTreeMap<_,_>>());
+    for expected in DOMAINS {
+        let domain = domains.iter().find(|d| d["domain_id"].as_str() == Some(expected.id)).expect("validated domain");
+        let questions = domain["signalling_questions"].as_array().expect("validated signalling questions");
+        domain_reports.push(json!({
+            "domain_id": expected.id,
+            "domain_name": expected.name,
+            "question_count": expected.questions.len(),
+            "signalling_questions": expected.questions.iter().map(|spec| {
+                let answer = questions.iter().find(|q| q["question_id"].as_str() == Some(spec.id)).expect("validated signalling question");
+                json!({"question_id":spec.id,"prompt":spec.prompt,"response":answer["response"],
+                    "justification":answer["justification"],"evidence_excerpt_ids":answer["evidence_excerpt_ids"]})
+            }).collect::<Vec<_>>(),
+            "judgement": domain_judgement_map.as_ref().and_then(|m| m.get(expected.id)).map(|v| v["judgement"].clone()).unwrap_or(json!("NOT_CALCULATED")),
+            "judgement_status": if domain_judgement_map.is_some() { "HUMAN_REVIEWER_ENTERED_NOT_ALGORITHM_DERIVED" } else { "OFFICIAL_ALGORITHM_NOT_IMPLEMENTED" }
+        }));
+    }
     Ok(json!({
         "schema_version": 1,
         "assessment_id": assessment_id,
@@ -233,7 +232,7 @@ pub fn validate_rob2_assessment_json(input_raw: &str, registry_raw: &str) -> Res
         "human_review_required": true,
         "clinical_conclusion_inferred": false,
         "clinical_recommendation_generated": false,
-        "warning": "This validates a result-specific RoB 2 worksheet and source links only. It does not appraise the trial, infer signalling answers, calculate domain or overall judgements, or establish efficacy or safety."
+        "warning": "MIZAN validates the result-specific worksheet and records reviewer-entered judgements; it does not infer signalling answers or calculate judgements with the official RoB 2 algorithm. This report does not establish efficacy or safety."
     }))
 }
 
