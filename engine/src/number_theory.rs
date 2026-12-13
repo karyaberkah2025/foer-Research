@@ -345,6 +345,7 @@ mod tests {
         assert_eq!(perfect.terms, vec![6]);
         assert_eq!(perfect.termination_status, "PERFECT_NUMBER_FIXED_POINT");
         assert_eq!(perfect.cycle_length, Some(1));
+        assert_eq!(analyze_aliquot_sequence(6, 1).unwrap().termination_status, "PERFECT_NUMBER_FIXED_POINT");
 
         let amicable = analyze_aliquot_sequence(220, 10).unwrap();
         assert_eq!(amicable.terms, vec![220, 284]);
