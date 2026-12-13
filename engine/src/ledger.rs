@@ -410,6 +410,29 @@ impl Ledger {
     /// Persist a dossier in an append-only SHA-256 chain. The chain is a separate
     /// integrity domain; legacy v3 checkpoints intentionally do not authenticate it.
     pub fn record_research_dossier(&mut self, dossier: &ResearchDossier) -> Result<String, String> {
+        for evidence in &dossier.evidence {
+            if let Some(chunk_id) = evidence.source_chunk_id.as_deref() {
+                let source_id = evidence.source_id.as_deref()
+                    .ok_or_else(|| format!("evidence {} links a corpus chunk without a source ID", evidence.evidence_id))?;
+                let page_or_folio = evidence.source_page_or_folio.as_deref()
+                    .ok_or_else(|| format!("evidence {} links a corpus chunk without page/folio provenance", evidence.evidence_id))?;
+                let chunk_sha256 = evidence.source_chunk_sha256.as_deref()
+                    .ok_or_else(|| format!("evidence {} links a corpus chunk without its SHA-256", evidence.evidence_id))?;
+                if !is_sha256_hex(chunk_id) || !is_sha256_hex(chunk_sha256) {
+                    return Err(format!("evidence {} has an invalid corpus chunk ID or SHA-256", evidence.evidence_id));
+                }
+                let recorded: Option<(String, String, String)> = self.connection.query_row(
+                    "SELECT source_id, page_or_folio, chunk_sha256 FROM knowledge_chunks WHERE chunk_id=?1",
+                    [chunk_id],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+                ).optional().map_err(|error| format!("cannot verify GDR corpus chunk link: {error}"))?;
+                let (recorded_source, recorded_page, recorded_hash) = recorded
+                    .ok_or_else(|| format!("evidence {} references a corpus chunk absent from the MIZAN knowledge ledger", evidence.evidence_id))?;
+                if recorded_source != source_id || recorded_page != page_or_folio || recorded_hash != chunk_sha256 {
+                    return Err(format!("evidence {} corpus source, folio, or chunk hash does not match the MIZAN knowledge ledger", evidence.evidence_id));
+                }
+            }
+        }
         let previous: Option<String> = self.connection.query_row(
             "SELECT record_sha256 FROM research_dossiers ORDER BY rowid DESC LIMIT 1", [],
             |row| row.get(0)
