@@ -1,0 +1,320 @@
+{
+  "schema_version": 1,
+  "registry_id": "MIZAN-ISLAMIC-MEDICAL-KNOWLEDGE-CATALOG-v1",
+  "catalog_status": "BIBLIOGRAPHIC_METADATA_ONLY",
+  "created_at": "2026-12-13",
+  "policy": {
+    "raw_manuscript_images_or_transcriptions_copied_into_repository": false,
+    "registration_is_not_ingestion": true,
+    "catalog_metadata_is_not_verified_transcription": true,
+    "rights_policy": "Manuscript age does not by itself establish rights to a particular digital image, scholarly edition, translation, or transcription. Each exact artifact requires rights review before ingestion or commercial reuse.",
+    "ingestion_gate": "Only exact source artifacts independently cleared as CC0-1.0, PUBLIC-DOMAIN, or PUBLIC-DOMAIN-MARK-1.0 may enter the current commercial-use ingestion path. Catalog-only items must be refused by the ingestion script.",
+    "epistemic_policy": "Historical medical claims are preserved as historical sources, not treated as current clinical recommendations. Every extracted claim must carry source and page/folio provenance and remain pending specialist collation and human review.",
+    "methodology_routing": "methodology_routing_module is an operational MIZAN retrieval/workflow tag selected for indexing. It does not claim that the historical scholar formulated or used the modern MIZAN module.",
+    "al_khwarizmi_scope": "Al-Khwarizmi is included as a cross-disciplinary mathematical-method foundation, not classified as a physician."
+  },
+  "scholars": [
+    {
+      "scholar_id": "al-razi",
+      "canonical_name": "Abu Bakr Muhammad ibn Zakariya al-Razi",
+      "name_variants": [
+        "al-Razi",
+        "Rhazes",
+        "Abu Bakr al-Razi"
+      ],
+      "role": "PHYSICIAN_AND_CLINICAL_WRITER",
+      "methodology_routing_module": "TAHAQQIQ",
+      "routing_rationale": "Clinical observations and case records are routed to falsification/verification workflows for indexing only; this is not an attribution of the modern module to al-Razi.",
+      "biographical_evidence_url": "https://www.nlm.nih.gov/hmd/arabic/authors.html",
+      "works": [
+        "al-razi-al-hawi-ms-a17"
+      ],
+      "catalog_notes": "The NLM catalogue describes al-Hawi as posthumously assembled working notes containing excerpts from earlier authorities, interpretations, and clinical cases. The NLM MS A17 witness preserves a gastrointestinal section and has a colophon dated 30 November 1094; it is not a complete copy of the work."
+    },
+    {
+      "scholar_id": "al-zahrawi",
+      "canonical_name": "Abu al-Qasim Khalaf ibn al-Abbas al-Zahrawi",
+      "name_variants": [
+        "al-Zahrawi",
+        "Abulcasis",
+        "Albucasis"
+      ],
+      "role": "PHYSICIAN_AND_SURGEON",
+      "methodology_routing_module": "TAHAQQIQ",
+      "routing_rationale": "Surgical and therapeutic practice sources are routed to verification workflows for indexing only; this is not an attribution of the modern module to al-Zahrawi.",
+      "biographical_evidence_url": "https://searcharchives.bl.uk/catalog/040-004362173",
+      "works": [
+        "al-zahrawi-tasrif-addms19619-fragment"
+      ],
+      "catalog_notes": "The British Library record identifies a fragmentary Arabic copy from part four of treatise 29 in the 30-volume Kitab al-Tasrif. The record describes a fragment, not a complete text."
+    },
+    {
+      "scholar_id": "ibn-al-nafis",
+      "canonical_name": "Ala al-Din Ali ibn Abi al-Hazm al-Qurashi (Ibn al-Nafis)",
+      "name_variants": [
+        "Ibn al-Nafis",
+        "Ibn al-Nafīs",
+        "al-Qurashi"
+      ],
+      "role": "PHYSICIAN_AND_MEDICAL_AUTHOR",
+      "methodology_routing_module": "ISTIDLAL",
+      "routing_rationale": "Anatomical and medical synthesis sources are routed to inference/argument workflows for indexing only; this is not an attribution of the modern module to Ibn al-Nafis.",
+      "biographical_evidence_url": "https://www.nlm.nih.gov/hmd/arabic/bioI.html",
+      "works": [
+        "ibn-al-nafis-mujiz-al-qanun-ms-a43"
+      ],
+      "catalog_notes": "NLM lists Kitab Mujiz al-Qanun among Ibn al-Nafis's works. Its MS A43 witness is an Arabic manuscript of 123 leaves, undated and tentatively described by NLM as possibly seventeenth century."
+    },
+    {
+      "scholar_id": "ibn-zuhr",
+      "canonical_name": "Abu Marwan Abd al-Malik ibn Abi al-Ala ibn Zuhr",
+      "name_variants": [
+        "Ibn Zuhr",
+        "Avenzoar",
+        "Abu Marwan ibn Zuhr"
+      ],
+      "role": "PHYSICIAN_AND_CLINICAL_AUTHOR",
+      "methodology_routing_module": "TAHAQQIQ",
+      "routing_rationale": "Clinical observation and treatment sources are routed to verification workflows for indexing only; this is not an attribution of the modern module to Ibn Zuhr.",
+      "biographical_evidence_url": "https://searcharchives.bl.uk/catalog/032-003380177",
+      "works": [
+        "ibn-zuhr-kitab-al-taysir-or9128"
+      ],
+      "catalog_notes": "The British Library catalogue describes Or 9128 as an Arabic medical compendium on drug therapy, dietetics, and pharmacopoeia, in three sections; the catalogue dates the witness to the fourteenth century."
+    },
+    {
+      "scholar_id": "ibn-rushd",
+      "canonical_name": "Abu al-Walid Muhammad ibn Ahmad ibn Rushd",
+      "name_variants": [
+        "Ibn Rushd",
+        "Averroes"
+      ],
+      "role": "PHYSICIAN_PHILOSOPHER_AND_COMMENTATOR",
+      "methodology_routing_module": "ISTIDLAL",
+      "routing_rationale": "Medical commentary and theoretical argument are routed to inference/argument workflows for indexing only; this is not an attribution of the modern module to Ibn Rushd.",
+      "biographical_evidence_url": "https://www.nlm.nih.gov/hmd/arabic/poetry_3.html",
+      "works": [
+        "ibn-rushd-sharh-urjuzat-ibn-sina-ms-a59"
+      ],
+      "catalog_notes": "NLM identifies MS A59 as Ibn Rushd's commentary on Ibn Sina's medical poem. The extant copy was completed in 1597 from an exemplar completed in 1236; the manuscript witness must not be confused with the author's lifetime."
+    },
+    {
+      "scholar_id": "al-biruni",
+      "canonical_name": "Abu Rayhan Muhammad ibn Ahmad al-Biruni",
+      "name_variants": [
+        "Al-Biruni",
+        "al-Bīrūnī",
+        "Biruni"
+      ],
+      "role": "SCHOLAR_OF_PHARMACOLOGY_AND_NATURAL_HISTORY",
+      "methodology_routing_module": "TARTEEB",
+      "routing_rationale": "Materia-medica classification and multilingual drug-name comparison are routed to normalization/classification workflows for indexing only; this is not an attribution of the modern module to al-Biruni.",
+      "biographical_evidence_url": "https://www.iranicaonline.org/articles/biruni-abu-rayhan-index/biruni-abu-rayhan-v/",
+      "works": [
+        "al-biruni-kitab-al-saydana-bibliographic-record"
+      ],
+      "catalog_notes": "The cited Encyclopaedia Iranica article describes Kitab al-Saydana as an alphabetical pharmacological treatise and reports that the Arabic text manuscript was identified at Bursa by A. Zeki Velidi Togan in 1926. This record is bibliographic evidence only; an exact primary manuscript witness and reuse terms remain to be identified."
+    },
+    {
+      "scholar_id": "ibn-sina",
+      "canonical_name": "Abu Ali al-Husayn ibn Abd Allah Ibn Sina",
+      "name_variants": [
+        "Ibn Sina",
+        "Avicenna",
+        "Ibn Sīnā"
+      ],
+      "role": "PHYSICIAN_AND_PHILOSOPHER",
+      "methodology_routing_module": "ISTIDLAL",
+      "routing_rationale": "Medical theory and diagnostic synthesis are routed to inference/argument workflows for indexing only; this is not an attribution of the modern module to Ibn Sina.",
+      "biographical_evidence_url": "https://www.nlm.nih.gov/hmd/arabic/E8.html",
+      "works": [
+        "ibn-sina-al-qanun-ms-a53"
+      ],
+      "catalog_notes": "NLM catalogues MS A53 as an Arabic witness of al-Qanun fi al-tibb. The registry records the catalogue reference only; it does not claim this copy is a complete or critically collated edition."
+    },
+    {
+      "scholar_id": "al-khwarizmi",
+      "canonical_name": "Muhammad ibn Musa al-Khwarizmi",
+      "name_variants": [
+        "Al-Khwarizmi",
+        "al-Khwārizmī"
+      ],
+      "role": "CROSS_DISCIPLINARY_MATHEMATICAL_FOUNDATION_NOT_PHYSICIAN",
+      "methodology_routing_module": "TARTEEB",
+      "routing_rationale": "Canonicalization and mathematical organization are used as an operational MIZAN indexing association, not as a claim about medicine authorship.",
+      "biographical_evidence_url": "https://www.nlm.nih.gov/hmd/arabic/authors.html",
+      "works": [
+        "khwarizmi-algebra-cc0-2026"
+      ],
+      "catalog_notes": "The existing rights-cleared candidate transcription is maintained in rights_cleared_sources.json and has its own independent ingestion gate. This cross-reference does not imply al-Khwarizmi was a physician."
+    }
+  ],
+  "sources": [
+    {
+      "source_id": "al-razi-al-hawi-ms-a17",
+      "scholar_id": "al-razi",
+      "scholar": "Abu Bakr Muhammad ibn Zakariya al-Razi",
+      "work_ar": "كتاب الحاوي في الطب",
+      "work_latin": "Kitab al-Hawi fi al-tibb",
+      "language": "Arabic",
+      "domain": [
+        "history of medicine",
+        "clinical observation",
+        "gastroenterology",
+        "pharmacology"
+      ],
+      "source_kind": "MANUSCRIPT_CATALOGUE_AND_DIGITIZED_WITNESS_REFERENCE",
+      "holding_institution": "U.S. National Library of Medicine",
+      "shelfmark": "MS A 17",
+      "witness_date": "1094 CE colophon; gastrointestinal section only",
+      "source_url": "https://www.nlm.nih.gov/hmd/arabic/E2_E4.html",
+      "related_digitized_collection_url": "https://www.nlm.nih.gov/hmd/topics/medieval/index_alla.html",
+      "license": "CATALOG_METADATA_ONLY",
+      "rights_status": "REUSE_REVIEW_REQUIRED_FOR_EXACT_DIGITAL_OBJECT",
+      "content_status": "CATALOGUED_PARTIAL_MANUSCRIPT_WITNESS",
+      "ingestion_status": "REGISTERED_NOT_INGESTED",
+      "methodology_module": "TAHAQQIQ"
+    },
+    {
+      "source_id": "al-zahrawi-tasrif-addms19619-fragment",
+      "scholar_id": "al-zahrawi",
+      "scholar": "Abu al-Qasim Khalaf ibn al-Abbas al-Zahrawi",
+      "work_ar": "كتاب التصريف لمن عجز عن التأليف",
+      "work_latin": "Kitab al-Tasrif li-man ajiza an al-ta'lif; fragment of treatise 29, part 4",
+      "language": "Arabic",
+      "domain": [
+        "medicine",
+        "pharmacology",
+        "surgery",
+        "materia medica"
+      ],
+      "source_kind": "MANUSCRIPT_CATALOGUE_RECORD",
+      "holding_institution": "British Library",
+      "shelfmark": "Add MS 19619, folios 243v-246r",
+      "witness_date": "Jumada II 1103 AH (catalogue date)",
+      "source_url": "https://searcharchives.bl.uk/catalog/040-004362173",
+      "license": "CATALOG_METADATA_ONLY",
+      "rights_status": "REUSE_REVIEW_REQUIRED_FOR_EXACT_DIGITAL_OBJECT",
+      "content_status": "FRAGMENTARY_MANUSCRIPT_CATALOGUED",
+      "ingestion_status": "REGISTERED_NOT_INGESTED",
+      "methodology_module": "TAHAQQIQ"
+    },
+    {
+      "source_id": "ibn-al-nafis-mujiz-al-qanun-ms-a43",
+      "scholar_id": "ibn-al-nafis",
+      "scholar": "Ala al-Din Ali ibn Abi al-Hazm al-Qurashi (Ibn al-Nafis)",
+      "work_ar": "كتاب موجز القانون",
+      "work_latin": "Kitab Mujiz al-Qanun",
+      "language": "Arabic",
+      "domain": [
+        "medicine",
+        "anatomy",
+        "diagnosis",
+        "medical synthesis"
+      ],
+      "source_kind": "MANUSCRIPT_CATALOGUE_RECORD",
+      "holding_institution": "U.S. National Library of Medicine",
+      "shelfmark": "MS A 43",
+      "witness_date": "Undated; NLM suggests possibly seventeenth century",
+      "source_url": "https://www.nlm.nih.gov/hmd/arabic/EP2_EP5.html",
+      "license": "CATALOG_METADATA_ONLY",
+      "rights_status": "REUSE_REVIEW_REQUIRED_FOR_EXACT_DIGITAL_OBJECT",
+      "content_status": "CATALOGUED_MANUSCRIPT_WITNESS",
+      "ingestion_status": "REGISTERED_NOT_INGESTED",
+      "methodology_module": "ISTIDLAL"
+    },
+    {
+      "source_id": "ibn-zuhr-kitab-al-taysir-or9128",
+      "scholar_id": "ibn-zuhr",
+      "scholar": "Abu Marwan Abd al-Malik ibn Abi al-Ala ibn Zuhr",
+      "work_ar": "كتاب التيسير في المداواة والتدبير",
+      "work_latin": "Kitab al-Taysir fi al-mudawat wa-al-tadbir",
+      "language": "Arabic",
+      "domain": [
+        "medicine",
+        "pharmacology",
+        "dietetics",
+        "therapeutics"
+      ],
+      "source_kind": "MANUSCRIPT_CATALOGUE_RECORD",
+      "holding_institution": "British Library",
+      "shelfmark": "Or 9128",
+      "witness_date": "14th century",
+      "source_url": "https://searcharchives.bl.uk/catalog/032-003380177",
+      "license": "CATALOG_METADATA_ONLY",
+      "rights_status": "REUSE_REVIEW_REQUIRED_FOR_EXACT_DIGITAL_OBJECT",
+      "content_status": "CATALOGUED_MANUSCRIPT_WITNESS",
+      "ingestion_status": "REGISTERED_NOT_INGESTED",
+      "methodology_module": "TAHAQQIQ"
+    },
+    {
+      "source_id": "ibn-rushd-sharh-urjuzat-ibn-sina-ms-a59",
+      "scholar_id": "ibn-rushd",
+      "scholar": "Abu al-Walid Muhammad ibn Ahmad ibn Rushd",
+      "work_ar": "شرح أرجوزة ابن سينا في الطب",
+      "work_latin": "Sharh urjuzat Ibn Sina fi al-tibb / Sharh ala alfiyah",
+      "language": "Arabic",
+      "domain": [
+        "medicine",
+        "medical theory",
+        "commentary"
+      ],
+      "source_kind": "MANUSCRIPT_CATALOGUE_RECORD",
+      "holding_institution": "U.S. National Library of Medicine",
+      "shelfmark": "MS A 59",
+      "witness_date": "Copy completed 1 July 1597 from exemplar completed 15 May 1236",
+      "source_url": "https://www.nlm.nih.gov/hmd/arabic/poetry_3.html",
+      "license": "CATALOG_METADATA_ONLY",
+      "rights_status": "REUSE_REVIEW_REQUIRED_FOR_EXACT_DIGITAL_OBJECT",
+      "content_status": "CATALOGUED_MANUSCRIPT_WITNESS",
+      "ingestion_status": "REGISTERED_NOT_INGESTED",
+      "methodology_module": "ISTIDLAL"
+    },
+    {
+      "source_id": "al-biruni-kitab-al-saydana-bibliographic-record",
+      "scholar_id": "al-biruni",
+      "scholar": "Abu Rayhan Muhammad ibn Ahmad al-Biruni",
+      "work_ar": "كتاب الصيدنة في الطب",
+      "work_latin": "Kitab al-Saydana fi al-tibb",
+      "language": "Arabic; Persian translation tradition also reported",
+      "domain": [
+        "pharmacology",
+        "materia medica",
+        "botany",
+        "lexicography"
+      ],
+      "source_kind": "SCHOLARLY_BIBLIOGRAPHIC_REFERENCE_NOT_PRIMARY_WITNESS",
+      "holding_institution": "Primary manuscript witness reported at Bursa; exact shelfmark not established in this record",
+      "source_url": "https://www.iranicaonline.org/articles/biruni-abu-rayhan-index/biruni-abu-rayhan-v/",
+      "license": "BIBLIOGRAPHIC_METADATA_ONLY",
+      "rights_status": "PRIMARY_WITNESS_AND_REUSE_TERMS_NOT_YET_VERIFIED",
+      "content_status": "WORK_IDENTIFIED_PRIMARY_WITNESS_PENDING",
+      "ingestion_status": "REGISTERED_NOT_INGESTED",
+      "methodology_module": "TARTEEB"
+    },
+    {
+      "source_id": "ibn-sina-al-qanun-ms-a53",
+      "scholar_id": "ibn-sina",
+      "scholar": "Abu Ali al-Husayn ibn Abd Allah Ibn Sina",
+      "work_ar": "القانون في الطب",
+      "work_latin": "al-Qanun fi al-tibb",
+      "language": "Arabic",
+      "domain": [
+        "medicine",
+        "anatomy",
+        "physiology",
+        "pharmacology",
+        "diagnosis"
+      ],
+      "source_kind": "MANUSCRIPT_CATALOGUE_RECORD",
+      "holding_institution": "U.S. National Library of Medicine",
+      "shelfmark": "MS A 53",
+      "source_url": "https://www.nlm.nih.gov/hmd/arabic/E8.html",
+      "license": "CATALOG_METADATA_ONLY",
+      "rights_status": "REUSE_REVIEW_REQUIRED_FOR_EXACT_DIGITAL_OBJECT",
+      "content_status": "CATALOGUED_MANUSCRIPT_WITNESS",
+      "ingestion_status": "REGISTERED_NOT_INGESTED",
+      "methodology_module": "ISTIDLAL"
+    }
+  ]
+}
