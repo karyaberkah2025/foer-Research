@@ -101,6 +101,21 @@ fn run_cli() -> i32 {
                     Err(e) => { eprintln!("sequence proof query failed: {e}"); 2 } }
             }
         }
+        "corpus-catalog" => {
+            if args.len() > 2 {
+                eprintln!("corpus-catalog syntax: corpus-catalog [scholar-or-work-query]");
+                return 2;
+            }
+            let catalog_path = engine_dir.join("corpus/islamic_medical_scholars.json");
+            let raw = match std::fs::read_to_string(&catalog_path) {
+                Ok(value) => value,
+                Err(error) => { eprintln!("cannot read Islamic medical scholar catalog {}: {error}", catalog_path.display()); return 2; }
+            };
+            match filter_medical_catalog_json(&raw, args.get(1).map(String::as_str)) {
+                Ok(result) => { println!("{}", serde_json::to_string_pretty(&result).unwrap()); 0 }
+                Err(error) => { eprintln!("Islamic medical catalog rejected: {error}"); 1 }
+            }
+        }
         "corpus-import" => {
             if args.len() != 3 {
                 eprintln!("corpus-import syntax: corpus-import <manifest.json> <chunks.jsonl>");
@@ -387,6 +402,76 @@ fn run_cli() -> i32 {
     }
 }
 
+fn filter_medical_catalog_json(
+    raw: &str,
+    query: Option<&str>,
+) -> Result<serde_json::Value, String> {
+    let catalog: serde_json::Value = serde_json::from_str(raw)
+        .map_err(|error| format!("invalid catalog JSON: {error}"))?;
+    if catalog.get("schema_version").and_then(serde_json::Value::as_u64) != Some(1)
+        || catalog.get("registry_id").and_then(serde_json::Value::as_str)
+            != Some("MIZAN-ISLAMIC-MEDICAL-KNOWLEDGE-CATALOG-v1")
+        || catalog.get("catalog_status").and_then(serde_json::Value::as_str)
+            != Some("BIBLIOGRAPHIC_METADATA_ONLY")
+    {
+        return Err("unsupported catalog identity, version, or status".into());
+    }
+    let scholars = catalog.get("scholars").and_then(serde_json::Value::as_array)
+        .ok_or_else(|| "catalog scholars must be an array".to_string())?;
+    let sources = catalog.get("sources").and_then(serde_json::Value::as_array)
+        .ok_or_else(|| "catalog sources must be an array".to_string())?;
+    let query = query.unwrap_or("").trim().to_lowercase();
+    let allowed_modules = ["TARTEEB", "ISTIDLAL", "TAHAQQIQ", "UMRAN"];
+    let mut selected_scholars = Vec::new();
+    let mut selected_ids = std::collections::BTreeSet::new();
+    for scholar in scholars {
+        let scholar_id = scholar.get("scholar_id").and_then(serde_json::Value::as_str)
+            .ok_or_else(|| "catalog scholar is missing scholar_id".to_string())?;
+        let module = scholar.get("methodology_routing_module").and_then(serde_json::Value::as_str)
+            .ok_or_else(|| format!("catalog scholar {scholar_id} is missing methodology routing"))?;
+        if !allowed_modules.contains(&module) {
+            return Err(format!("catalog scholar {scholar_id} has unsupported methodology routing"));
+        }
+        if query.is_empty() || scholar.to_string().to_lowercase().contains(&query) {
+            selected_scholars.push(scholar.clone());
+            selected_ids.insert(scholar_id.to_string());
+        }
+    }
+    let mut selected_sources = Vec::new();
+    for source in sources {
+        let scholar_id = source.get("scholar_id").and_then(serde_json::Value::as_str)
+            .ok_or_else(|| "catalog source is missing scholar_id".to_string())?;
+        if !scholars.iter().any(|item| item.get("scholar_id").and_then(serde_json::Value::as_str) == Some(scholar_id)) {
+            return Err(format!("catalog source references unknown scholar {scholar_id}"));
+        }
+        let source_status = source.get("ingestion_status").and_then(serde_json::Value::as_str)
+            .ok_or_else(|| "catalog source is missing ingestion_status".to_string())?;
+        if source_status != "REGISTERED_NOT_INGESTED" {
+            return Err("catalog-only sources must remain REGISTERED_NOT_INGESTED".into());
+        }
+        let matches_query = query.is_empty()
+            || source.to_string().to_lowercase().contains(&query)
+            || selected_ids.contains(scholar_id);
+        if matches_query {
+            selected_sources.push(source.clone());
+            selected_ids.insert(scholar_id.to_string());
+        }
+    }
+    if !query.is_empty() {
+        selected_scholars.retain(|scholar| scholar.get("scholar_id").and_then(serde_json::Value::as_str)
+            .map(|id| selected_ids.contains(id)).unwrap_or(false));
+    }
+    Ok(serde_json::json!({
+        "registry_id": "MIZAN-ISLAMIC-MEDICAL-KNOWLEDGE-CATALOG-v1",
+        "catalog_status": "BIBLIOGRAPHIC_METADATA_ONLY",
+        "count": selected_scholars.len(),
+        "source_count": selected_sources.len(),
+        "scholars": selected_scholars,
+        "sources": selected_sources,
+        "warning": "Catalog metadata is not an ingested transcription, a verified historical claim, or current medical advice. Rights review and specialist collation are required before ingestion."
+    }))
+}
+
 fn resolve_engine_dir() -> Result<PathBuf, String> {
     if let Some(home) = env::var_os("MIZAN_HOME") {
         return find_engine_dir(&PathBuf::from(home));
@@ -431,6 +516,25 @@ fn make_challenge(ledger: &Ledger, engine_dir: &std::path::Path, run_id: &str, d
 #[cfg(test)]
 mod path_tests {
     use super::*;
+
+    #[test]
+    fn islamic_medical_catalog_lists_eight_scholars_and_filters_by_work() {
+        let raw = include_str!("../corpus/islamic_medical_scholars.json");
+        let all = filter_medical_catalog_json(raw, None).unwrap();
+        assert_eq!(all["count"], 8);
+        assert_eq!(all["source_count"], 7);
+        let filtered = filter_medical_catalog_json(raw, Some("Ibn al-Nafis")).unwrap();
+        assert_eq!(filtered["count"], 1);
+        assert_eq!(filtered["scholars"][0]["scholar_id"], "ibn-al-nafis");
+        assert_eq!(filtered["source_count"], 1);
+        assert_eq!(filtered["sources"][0]["shelfmark"], "MS A 43");
+    }
+
+    #[test]
+    fn islamic_medical_catalog_rejects_wrong_registry_identity() {
+        let invalid = r#"{"schema_version":1,"registry_id":"OTHER","catalog_status":"BIBLIOGRAPHIC_METADATA_ONLY","scholars":[],"sources":[]}"#;
+        assert!(filter_medical_catalog_json(invalid, None).unwrap_err().contains("unsupported catalog identity"));
+    }
 
     #[test]
     fn discovers_engine_root_from_nested_runtime_directory() {
@@ -480,6 +584,10 @@ fn print_usage() {
         mizan reject RUN_ID TIMESTAMP_MS SIGNATURE_HEX RATIONALE...\n\
         mizan help");
     println!("        mizan checkpoint-prefix-verify CHECKPOINT_JSON_FILE");
+    println!("        mizan corpus-catalog [SCHOLAR_OR_WORK_QUERY]");
+    println!("        mizan corpus-import MANIFEST_JSON CHUNKS_JSONL");
+    println!("        mizan corpus-search TEXT [LIMIT]");
+    println!("        mizan corpus-stats");
     println!("        mizan research-decision-payload DOSSIER_ID accept|reject RATIONALE...");
     println!("        mizan research-accept DOSSIER_ID TIMESTAMP_MS SIGNATURE_HEX RATIONALE...");
     println!("        mizan research-reject DOSSIER_ID TIMESTAMP_MS SIGNATURE_HEX RATIONALE...");
