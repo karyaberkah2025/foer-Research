@@ -296,6 +296,30 @@ jobs:
           assert report["human_review_required"] is True
           print("RoB 2 result-level worksheet structure and RCT routing passed; no risk-of-bias judgement fabricated")
           PY
+      - name: Validate outcome-level GRADE evidence profile and reviewer judgements
+        shell: bash
+        run: |
+          cargo test --locked clinical_grade::tests -- --test-threads=1
+          mkdir -p .mizan
+          cargo run --locked -- clinical-grade-validate tests/fixtures/grade-synthetic-assessment.json > .mizan/grade-synthetic.json
+          python3 - <<'PY'
+          import json, pathlib
+          report=json.loads(pathlib.Path(".mizan/grade-synthetic.json").read_text())
+          assert report["report_status"] == "GRADE_OUTCOME_PROFILE_VALIDATED_REVIEWER_ENTERED_NOT_ALGORITHM_DERIVED"
+          assert report["outcome_id"] == "progression-free-survival"
+          assert report["evidence_count"] == 1
+          assert report["starting_certainty"] == "HIGH"
+          assert report["final_certainty"] == "MODERATE"
+          assert report["final_certainty_provenance"] == "HUMAN_REVIEWER_ENTERED_NOT_CALCULATED_BY_MIZAN"
+          assert len(report["downgrade_domains"]) == 5 and len(report["upgrade_domains"]) == 3
+          assert report["effect_pooling_status"] == "NOT_PERFORMED"
+          assert report["risk_of_bias_recalculated"] is False
+          assert report["domain_judgements_algorithmically_aggregated"] is False
+          assert report["source_excerpt_ids_resolved_against_verified_text"] is False
+          assert report["clinical_conclusion_inferred"] is False and report["clinical_recommendation_generated"] is False
+          assert report["fixture_marker"] == "SYNTHETIC_CI_FIXTURE_NOT_CLINICAL_ASSESSMENT"
+          print("outcome-specific GRADE profile structure and reviewer-input provenance validated; no pooled estimate or certainty calculation claimed")
+          PY
       - name: Validate bounded integer number theory and RAS approval provenance
         shell: bash
         run: |
