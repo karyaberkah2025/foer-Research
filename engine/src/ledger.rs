@@ -941,6 +941,92 @@ mod tests {
     }
 
     #[test]
+    fn gdr_historical_evidence_must_resolve_to_the_same_ledger_chunk_and_folio() {
+        use crate::research::{
+            EvidenceOutcome, ResearchContext, ResearchDossier, ResearchDossierInput,
+            ResearchEvidence, ResearchHypothesis, ResearchSource,
+        };
+        let path = db();
+        let mut ledger = Ledger::open(&path).unwrap();
+        let text = "transcription snippet from Ibn Zuhr witness".to_string();
+        let source_sha = "c".repeat(64);
+        let chunk_sha = sha256_hex(text.as_bytes());
+        let source_id = "ibn-zuhr-or9128-test".to_string();
+        let scholar = "Abu Marwan Abd al-Malik ibn Abi al-Ala ibn Zuhr".to_string();
+        let work = "Kitab al-Taysir fi al-mudawat wa-al-tadbir".to_string();
+        let domain = vec!["medicine".to_string(), "pharmacology".to_string()];
+        let source_url = "https://www.qdl.qa/en/iiif/81055/vdc_100048155982.0x000001/manifest".to_string();
+        let ingested_at = "2026-12-13T00:00:00Z".to_string();
+        let manifest = CorpusManifest {
+            source_id: source_id.clone(), scholar: scholar.clone(), methodology_module: "TAHAQQIQ".into(),
+            work: work.clone(), domain: domain.clone(), language: "Arabic".into(), source_url: source_url.clone(),
+            license: "PUBLIC-DOMAIN".into(), source_sha256: source_sha.clone(), page_count: 1, chunk_count: 1,
+            evidence_type: "TRANSCRIPTION_UNVERIFIED".into(), epistemic_status: "INGESTED_UNVERIFIED".into(),
+            human_review_status: "PENDING_SCHOLAR_COLLATION".into(), eligible_as_formal_proof: false,
+            ingested_at_utc: ingested_at.clone(),
+        };
+        let chunk_id = sha256_hex(format!("{source_id}|{source_sha}|87v|0|{chunk_sha}").as_bytes());
+        let chunk = CorpusChunk {
+            chunk_id: chunk_id.clone(), source_id: source_id.clone(), scholar: scholar.clone(),
+            methodology_module: "TAHAQQIQ".into(), work: work.clone(), domain: domain.clone(),
+            language: "Arabic".into(), page_or_folio: "87v".into(), chunk_index_on_page: 0,
+            chunk_text: text, source_sha256: source_sha, chunk_sha256: chunk_sha.clone(),
+            license: "PUBLIC-DOMAIN".into(), source_url: source_url.clone(),
+            evidence_type: "TRANSCRIPTION_UNVERIFIED".into(), epistemic_status: "INGESTED_UNVERIFIED".into(),
+            human_review_status: "PENDING_SCHOLAR_COLLATION".into(), eligible_as_formal_proof: false,
+            ingested_at_utc: ingested_at,
+        };
+        ledger.import_knowledge(&manifest, &[chunk]).unwrap();
+
+        let make_dossier = |linked_chunk_id: String| {
+            ResearchDossier::build(ResearchDossierInput {
+                question: "What does the unverified transcription record?".into(),
+                domain: vec!["history of medicine".into()],
+                variables: vec![],
+                assumptions: vec!["Transcription has not yet been specialist-collated.".into()],
+                sources: vec![ResearchSource {
+                    source_id: source_id.clone(),
+                    citation: "British Library Or 9128, Ibn Zuhr, folio 87v".into(),
+                    url: source_url.clone(),
+                    license: "PUBLIC-DOMAIN".into(),
+                    source_class: "CLASSICAL_MEDICAL_TEXT".into(),
+                    epistemic_status: "TRANSCRIPTION_UNVERIFIED".into(),
+                    witness_id: Some("British Library Oriental Manuscripts, Or 9128".into()),
+                    page_or_folio: Some("87v".into()),
+                    text_verification_status: Some("TRANSCRIPTION_UNVERIFIED".into()),
+                }],
+                hypotheses: vec![ResearchHypothesis {
+                    hypothesis_id: "h-historical-passage".into(),
+                    statement: "The unverified transcription contains the described historical passage.".into(),
+                    premises: vec![],
+                }],
+                evidence: vec![ResearchEvidence {
+                    evidence_id: "e-historical-passage".into(),
+                    hypothesis_id: "h-historical-passage".into(),
+                    description: "Unverified transcription snippet; no positive or negative historical claim is made.".into(),
+                    method: "UNVERIFIED_TRANSCRIPTION_RECORD".into(),
+                    outcome: EvidenceOutcome::Inconclusive,
+                    source_id: Some(source_id.clone()),
+                    source_chunk_id: Some(linked_chunk_id),
+                    source_page_or_folio: Some("87v".into()),
+                    source_chunk_sha256: Some(chunk_sha.clone()),
+                }],
+                context: ResearchContext::default(),
+                drug_development: None,
+            }).unwrap()
+        };
+
+        let valid_dossier = make_dossier(chunk_id);
+        assert!(ledger.record_research_dossier(&valid_dossier).is_ok());
+        let absent_chunk_dossier = make_dossier("b".repeat(64));
+        assert!(ledger.record_research_dossier(&absent_chunk_dossier)
+            .unwrap_err().contains("absent from the MIZAN knowledge ledger"));
+        assert_eq!(ledger.verify_research_dossier_chain().unwrap(), 1);
+        drop(ledger);
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
     fn imports_searches_and_keeps_unverified_corpus_append_only() {
         let path = db();
         let mut ledger = Ledger::open(&path).unwrap();
