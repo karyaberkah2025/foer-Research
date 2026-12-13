@@ -172,6 +172,7 @@ jobs:
           assert {s["methodology_routing_module"] for s in scholars} == {"TARTEEB", "ISTIDLAL", "TAHAQQIQ"}
           print("8 scholar profiles and 7 catalog-only source records validated; no unreviewed manuscript material is ingested")
           PY
+          mkdir -p .mizan
           cargo run --locked -- corpus-catalog > .mizan/islamic-medical-catalog-all.json
           cargo run --locked -- corpus-catalog "Ibn al-Nafis" > .mizan/islamic-medical-catalog-filtered.json
           python3 - <<'PY'
