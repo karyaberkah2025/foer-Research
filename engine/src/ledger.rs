@@ -1235,7 +1235,7 @@ mod tests {
             question: "Does X affect Y?".into(), domain: vec!["biology".into()],
             variables: vec![], assumptions: vec![], sources: vec![],
             hypotheses: vec![ResearchHypothesis { hypothesis_id: "h1".into(), statement: "X affects Y".into(), premises: vec![] }],
-            evidence: vec![], context: ResearchContext::default(),
+            evidence: vec![], context: ResearchContext::default(), drug_development: None,
         };
         let dossier = ResearchDossier::build(input).unwrap();
         let mut ledger = Ledger::open(&path).unwrap();
@@ -1282,7 +1282,7 @@ mod tests {
             question: "Can a claim be reproduced?".into(), domain: vec!["science".into()],
             variables: vec![], assumptions: vec![], sources: vec![],
             hypotheses: vec![ResearchHypothesis { hypothesis_id: "h1".into(), statement: "Claim".into(), premises: vec![] }],
-            evidence: vec![], context: ResearchContext::default(),
+            evidence: vec![], context: ResearchContext::default(), drug_development: None,
         };
         let dossier = ResearchDossier::build(input).unwrap();
         let mut ledger = Ledger::open(&path).unwrap();
