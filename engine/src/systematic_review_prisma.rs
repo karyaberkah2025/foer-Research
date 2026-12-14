@@ -541,6 +541,9 @@ mod tests {
     fn supports_empty_optional_register_and_other_methods_paths() {
         let mut input = fixture();
         input["databases_registers"]["registers"] = json!([]);
+        // Keep the database-only identification total at 130 so the downstream
+        // screening and eligibility counts remain balanced after removing the register.
+        input["databases_registers"]["databases"][0]["records_identified"] = json!(130);
         input["other_methods"] = json!({
             "sources": [],
             "reports_sought_for_retrieval": 0,
