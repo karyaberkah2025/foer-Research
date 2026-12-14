@@ -8,6 +8,7 @@ mod model;
 mod research;
 mod registry;
 mod clinical_evidence;
+mod clinical_evidence_binding;
 mod clinical_risk_of_bias;
 mod clinical_robins_i;
 mod clinical_grade;
@@ -264,6 +265,35 @@ fn run_cli() -> i32 {
             match clinical_robins_i::validate_robins_i_assessment_json(&input_raw, &registry_raw) {
                 Ok(report) => { println!("{}", serde_json::to_string_pretty(&report).unwrap()); 0 }
                 Err(error) => { eprintln!("ROBINS-I assessment rejected: {error}"); 1 }
+            }
+        }
+        "clinical-appraisal-bind-verify" => {
+            if args.len() != 5 && args.len() != 6 {
+                eprintln!("clinical-appraisal-bind-verify syntax: clinical-appraisal-bind-verify <AUTO|ROB_2|ROBINS_I|GRADE> <assessment.json> <registry.json> <verified-source-reports.json> [--allow-synthetic-fixtures]");
+                return 2;
+            }
+            let allow_synthetic = args.get(5).is_some_and(|value| value == "--allow-synthetic-fixtures");
+            if args.len() == 6 && !allow_synthetic {
+                eprintln!("the only optional flag is --allow-synthetic-fixtures");
+                return 2;
+            }
+            let assessment_raw = match std::fs::read_to_string(&args[2]) {
+                Ok(value) => value,
+                Err(error) => { eprintln!("cannot read clinical assessment {}: {error}", args[2]); return 2; }
+            };
+            let registry_raw = match std::fs::read_to_string(&args[3]) {
+                Ok(value) => value,
+                Err(error) => { eprintln!("cannot read disease/target/source registry {}: {error}", args[3]); return 2; }
+            };
+            let reports_raw = match std::fs::read_to_string(&args[4]) {
+                Ok(value) => value,
+                Err(error) => { eprintln!("cannot read verified source reports {}: {error}", args[4]); return 2; }
+            };
+            match clinical_evidence_binding::validate_and_bind_appraisal_json(
+                &args[1], &assessment_raw, &registry_raw, &reports_raw, allow_synthetic
+            ) {
+                Ok(report) => { println!("{}", serde_json::to_string_pretty(&report).unwrap()); 0 }
+                Err(error) => { eprintln!("clinical appraisal/evidence binding rejected: {error}"); 1 }
             }
         }
         "clinical-source-verify" => {
@@ -786,6 +816,7 @@ fn print_usage() {
     println!("        mizan disease-research-create DISEASE_ID");
     println!("        mizan clinical-evidence-assess RECORDS_JSON");
     println!("        mizan clinical-source-verify PACKET_JSON ORIGINAL_BYTES EXTRACTED_TEXT");
+    println!("        mizan clinical-appraisal-bind-verify <AUTO|ROB_2|ROBINS_I|GRADE> ASSESSMENT REGISTRY VERIFIED_SOURCE_REPORTS [--allow-synthetic-fixtures]");
     println!("        mizan clinical-rob2-validate ASSESSMENT_JSON");
     println!("        mizan clinical-robins-i-validate ASSESSMENT_JSON REGISTRY_JSON");
     println!("        mizan clinical-grade-validate ASSESSMENT_JSON");
