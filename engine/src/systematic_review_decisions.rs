@@ -113,7 +113,7 @@ pub fn validate_systematic_review_decisions_json(raw: &str) -> Result<Value,Stri
         let mut full_trail=Vec::new(); let mut full_conflict=false;
         let disposition=if title_vote=="EXCLUDE" {
             title_excluded+=1;
-            if decisions.iter().any(|d|d["record_id"].as_str()==Some(id)&&d["stage"].as_str()==Some("FULL_TEXT")) {
+            if decisions.iter().any(|d|d["record_id"].as_str()==Some(id.as_str())&&d["stage"].as_str()==Some("FULL_TEXT")) {
                 return Err(format!("{id} excluded at title/abstract but has full-text decisions"));
             }
             "EXCLUDED_TITLE_ABSTRACT"
