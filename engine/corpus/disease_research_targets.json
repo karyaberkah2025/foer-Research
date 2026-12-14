@@ -1,10 +1,10 @@
 {
   "schema_version": 1,
   "registry_id": "MIZAN-DISEASE-RESEARCH-TARGET-REGISTRY-v1",
-  "registry_status": "SOURCE_BACKED_INITIAL_COHORT_NOT_A_DRUG_DISCOVERY_RESULT",
-  "snapshot_date": "2026-12-13",
+  "registry_status": "SOURCE_BACKED_EXPANDED_COHORT_NOT_A_DRUG_DISCOVERY_RESULT",
+  "snapshot_date": "2026-12-14",
   "policy": {
-    "cohort_scope": "Nine initial diseases selected for a structured research registry; this is not a complete global disease ontology or complete target atlas.",
+    "cohort_scope": "Fifteen initial diseases across oncology, neurology, metabolic, cardiovascular, infectious, and autoimmune research; this is not a complete global disease ontology or target atlas.",
     "evidence_rule": "Target roles and treatment states are source-bounded summaries, not independent clinical validation by MIZAN.",
     "research_vs_care": "This registry is for research planning and hypothesis organization, not patient-specific diagnosis or treatment advice.",
     "drug_claim_rule": "No MIZAN-generated compound, efficacy, dose, safety result, preclinical result, or clinical outcome is claimed.",
@@ -137,6 +137,78 @@
       "research_focus": "Pyruvate dehydrogenase complex function, genotype-specific metabolic response, lactate/pyruvate biology, and safer long-term modulation.",
       "source_ids": [
         "med-pdcd-fda"
+      ],
+      "review_status": "SOURCE_BACKED_INITIAL_REGISTRY_ENTRY"
+    },
+    {
+      "disease_id": "breast-cancer",
+      "disease_name": "Breast cancer",
+      "subtype": "Molecularly heterogeneous disease; preserve ER/PR, HER2, triple-negative, stage, and histology strata.",
+      "unmet_need": "Outcomes and treatment options vary substantially by stage and molecular subtype; recurrence, metastatic disease, resistance, and treatment toxicity remain research priorities.",
+      "known_care_summary": "Treatment is multimodal and depends on stage, grade, and molecular status including estrogen receptor, progesterone receptor, and HER2; NCI PDQ is an evidence summary, not a patient-specific guideline.",
+      "research_focus": "Subtype-specific biology, endocrine resistance, HER2 signalling, triple-negative disease, tumour heterogeneity, and survivorship outcomes.",
+      "source_ids": [
+        "med-breast-nci"
+      ],
+      "review_status": "SOURCE_BACKED_INITIAL_REGISTRY_ENTRY"
+    },
+    {
+      "disease_id": "colorectal-cancer",
+      "disease_name": "Colorectal cancer",
+      "subtype": "Colon and rectal cancers; preserve anatomical site, TNM stage, histology, and molecular subgroups.",
+      "unmet_need": "Advanced and recurrent disease remains challenging; treatment response differs by stage and molecular profile.",
+      "known_care_summary": "Management is stage- and site-dependent and may include surgery, systemic therapy, immunotherapy in eligible molecular contexts, and clinical trials; NCI PDQ describes evidence and options but is not a patient-specific recommendation.",
+      "research_focus": "Mismatch-repair/MSI status, RAS/BRAF pathways, tumour microenvironment, resistance, early detection, and metastatic disease.",
+      "source_ids": [
+        "med-colorectal-nci"
+      ],
+      "review_status": "SOURCE_BACKED_INITIAL_REGISTRY_ENTRY"
+    },
+    {
+      "disease_id": "type-2-diabetes",
+      "disease_name": "Type 2 diabetes mellitus",
+      "subtype": "Heterogeneous metabolic disease; stratify by disease duration, glycaemic phenotype, comorbidity, and complication status.",
+      "unmet_need": "Long-term glycaemic control and prevention of cardiovascular, renal, neurologic, and ocular complications remain major research needs.",
+      "known_care_summary": "Type 2 diabetes involves impaired insulin action and inadequate insulin secretion relative to metabolic demand; management is individualized and may include lifestyle measures and prescribed medicines. This registry is not a treatment plan.",
+      "research_focus": "Insulin resistance, pancreatic beta-cell function, metabolic inflammation, cardiometabolic risk, kidney and cardiovascular outcomes, and precision phenotyping.",
+      "source_ids": [
+        "med-t2d-niddk"
+      ],
+      "review_status": "SOURCE_BACKED_INITIAL_REGISTRY_ENTRY"
+    },
+    {
+      "disease_id": "coronary-artery-disease",
+      "disease_name": "Coronary artery disease",
+      "subtype": "Atherosclerotic epicardial coronary disease; distinguish obstructive, non-obstructive, and coronary microvascular phenotypes.",
+      "unmet_need": "Residual cardiovascular risk, recurrent events, microvascular disease, and unequal representation in research populations remain important challenges.",
+      "known_care_summary": "Coronary disease involves impaired myocardial blood supply, commonly related to atherosclerotic plaque; management may include lifestyle measures, medicines, and procedures according to clinical assessment.",
+      "research_focus": "Atherosclerotic plaque biology, lipoproteins, inflammation, thrombosis, microvascular dysfunction, sex-specific phenotypes, and residual risk.",
+      "source_ids": [
+        "med-cad-nhlbi"
+      ],
+      "review_status": "SOURCE_BACKED_INITIAL_REGISTRY_ENTRY"
+    },
+    {
+      "disease_id": "tuberculosis",
+      "disease_name": "Tuberculosis",
+      "subtype": "Mycobacterium tuberculosis disease; distinguish drug-susceptible, rifampicin-resistant, multidrug-resistant, and HIV-associated disease.",
+      "unmet_need": "Drug resistance, diagnostic access, treatment burden, transmission, and TB/HIV comorbidity remain major research priorities.",
+      "known_care_summary": "WHO describes TB as preventable and curable with antibiotic treatment; drug-resistant TB requires resistance-informed regimens and bacteriological confirmation with drug-susceptibility testing. No regimen is recommended by this registry.",
+      "research_focus": "Pathogen biology, antimicrobial resistance, rapid diagnostics, host-pathogen interaction, vaccine development, and shorter safer treatment strategies.",
+      "source_ids": [
+        "med-tb-who"
+      ],
+      "review_status": "SOURCE_BACKED_INITIAL_REGISTRY_ENTRY"
+    },
+    {
+      "disease_id": "rheumatoid-arthritis",
+      "disease_name": "Rheumatoid arthritis",
+      "subtype": "Systemic autoimmune inflammatory disease; preserve serostatus, disease activity, duration, and extra-articular involvement.",
+      "unmet_need": "Persistent disease activity, irreversible joint damage, treatment non-response, toxicity, and extra-articular disease remain research challenges.",
+      "known_care_summary": "RA is an autoimmune disease in which immune activity damages joint tissues; treatment aims to control inflammation and limit damage, with choices requiring clinician assessment and monitoring.",
+      "research_focus": "Synovial immunobiology, cytokine networks, autoantibodies, early disease prediction, treatment response heterogeneity, and remission durability.",
+      "source_ids": [
+        "med-ra-niams"
       ],
       "review_status": "SOURCE_BACKED_INITIAL_REGISTRY_ENTRY"
     }
@@ -340,6 +412,84 @@
         "med-pdcd-fda"
       ],
       "safety_boundary": "No dosage recommendations. Product use requires specialist/genetic testing and jurisdiction-specific prescribing/regulatory controls."
+    },
+    {
+      "target_id": "breast-her2-subgroup",
+      "disease_id": "breast-cancer",
+      "target_symbol": "HER2 / ERBB2",
+      "target_role": "MOLECULAR_SUBGROUP_BIOMARKER_AND_THERAPEUTIC_TARGET",
+      "evidence_state": "CLINICALLY_RELEVANT_SUBGROUP_NOT_UNIVERSAL_TO_ALL_BREAST_CANCER",
+      "research_status": "SUBGROUP_STRATIFICATION_AND_RESISTANCE_RESEARCH",
+      "rationale": "NCI PDQ identifies HER2 status alongside ER and PR as a factor in treatment selection; this supports subtype stratification, not a universal HER2-directed claim for all breast cancer.",
+      "source_ids": [
+        "med-breast-nci"
+      ],
+      "safety_boundary": "Do not generalize HER2-directed treatment to HER2-negative disease or infer an individual treatment recommendation."
+    },
+    {
+      "target_id": "colorectal-msi-mmr",
+      "disease_id": "colorectal-cancer",
+      "target_symbol": "Mismatch-repair / microsatellite-instability status",
+      "target_role": "PREDICTIVE_BIOMARKER_NOT_A_SINGLE_DRUG_TARGET",
+      "evidence_state": "CLINICALLY_RELEVANT_MOLECULAR_SUBGROUP",
+      "research_status": "BIOMARKER_STRATIFICATION_AND_IMMUNOTHERAPY_RESPONSE_RESEARCH",
+      "rationale": "Molecular subgroup and stage influence colorectal cancer treatment; MSI/MMR status is retained as a biomarker axis for evidence stratification, not as a standalone intervention.",
+      "source_ids": [
+        "med-colorectal-nci"
+      ],
+      "safety_boundary": "Do not infer immunotherapy eligibility without validated tumour testing, disease context, and jurisdiction-specific review."
+    },
+    {
+      "target_id": "t2d-insulin-resistance-beta-cell",
+      "disease_id": "type-2-diabetes",
+      "target_symbol": "Insulin resistance and pancreatic beta-cell function",
+      "target_role": "DISEASE_MECHANISM_AND_RESEARCH_AXIS_NOT_SINGLE_TARGET",
+      "evidence_state": "ESTABLISHED_DISEASE_MECHANISMS_WITH_HETEROGENEOUS_PATIENT_PHENOTYPES",
+      "research_status": "MECHANISTIC_AND_PRECISION_PHENOTYPING_RESEARCH",
+      "rationale": "NIDDK describes impaired insulin use and inadequate insulin production relative to glucose needs; the registry records these as mechanistic axes rather than a single validated drug target.",
+      "source_ids": [
+        "med-t2d-niddk"
+      ],
+      "safety_boundary": "Do not infer medication choice, dose, or individual response from this mechanistic entry."
+    },
+    {
+      "target_id": "cad-atherosclerotic-lipid-plaque",
+      "disease_id": "coronary-artery-disease",
+      "target_symbol": "Atherosclerotic plaque and circulating lipoproteins",
+      "target_role": "PATHOPHYSIOLOGIC_RESEARCH_AXIS",
+      "evidence_state": "ESTABLISHED_ATHEROSCLEROTIC_DISEASE_PROCESS",
+      "research_status": "RESIDUAL_RISK_AND_PLAQUE_BIOLOGY_RESEARCH",
+      "rationale": "NHLBI describes coronary plaque as deposits including cholesterol and other substances that narrow coronary arteries; this entry is a research axis, not a specific therapeutic claim.",
+      "source_ids": [
+        "med-cad-nhlbi"
+      ],
+      "safety_boundary": "Do not infer a patient's lipid target, treatment threshold, or procedure from this registry entry."
+    },
+    {
+      "target_id": "tb-antimicrobial-resistance",
+      "disease_id": "tuberculosis",
+      "target_symbol": "Mycobacterium tuberculosis drug-susceptibility and resistance phenotype",
+      "target_role": "PATHOGEN_AND_ANTIMICROBIAL_RESISTANCE_RESEARCH_TARGET",
+      "evidence_state": "CLINICALLY_CRITICAL_RESISTANCE_PHENOTYPE",
+      "research_status": "DIAGNOSTIC_AND_RESISTANCE_MECHANISM_RESEARCH",
+      "rationale": "WHO identifies multidrug-resistant TB as a major challenge and recommends bacteriological confirmation with drug-resistance testing; this entry is a pathogen phenotype, not a named gene target.",
+      "source_ids": [
+        "med-tb-who"
+      ],
+      "safety_boundary": "Do not infer an antimicrobial regimen or susceptibility from this registry; resistance testing and specialist/public-health guidance are required."
+    },
+    {
+      "target_id": "ra-synovial-autoimmune-inflammation",
+      "disease_id": "rheumatoid-arthritis",
+      "target_symbol": "Synovial autoimmune inflammation and cytokine networks",
+      "target_role": "DISEASE_MECHANISM_AND_RESEARCH_AXIS",
+      "evidence_state": "AUTOIMMUNE_DISEASE_MECHANISM_ESTABLISHED_PATHWAY_SPECIFICITY_REQUIRES_REVIEW",
+      "research_status": "IMMUNOLOGY_AND_TREATMENT_RESPONSE_HETEROGENEITY_RESEARCH",
+      "rationale": "NIAMS describes RA as an autoimmune disease involving immune attack on joint tissues; cytokine and synovial pathways are retained as research axes rather than a universal target claim.",
+      "source_ids": [
+        "med-ra-niams"
+      ],
+      "safety_boundary": "Do not infer diagnosis, biologic selection, or individual treatment response from this entry."
     }
   ],
   "sources": [
@@ -463,6 +613,60 @@
       "doi": "10.1056/NEJMoa1903387",
       "pmid": "31157963",
       "pmcid": "PMC6810605"
+    },
+    {
+      "source_id": "med-breast-nci",
+      "title": "NCI: Breast Cancer Treatment (PDQ) — Health Professional Version",
+      "url": "https://www.cancer.gov/types/breast/hp/breast-treatment-pdq",
+      "publisher": "National Cancer Institute",
+      "published_or_updated": "Updated 2025-04-25; living evidence summary",
+      "source_type": "GOVERNMENT_CLINICAL_EVIDENCE",
+      "accessed_on": "2026-12-14"
+    },
+    {
+      "source_id": "med-colorectal-nci",
+      "title": "NCI: Colon Cancer Treatment (PDQ) — Health Professional Version",
+      "url": "https://www.cancer.gov/types/colorectal/hp/colon-treatment-pdq",
+      "publisher": "National Cancer Institute",
+      "published_or_updated": "Updated 2025-02-12; living evidence summary",
+      "source_type": "GOVERNMENT_CLINICAL_EVIDENCE",
+      "accessed_on": "2026-12-14"
+    },
+    {
+      "source_id": "med-t2d-niddk",
+      "title": "NIDDK: Type 2 Diabetes",
+      "url": "https://www.niddk.nih.gov/health-information/diabetes/overview/what-is-diabetes/type-2-diabetes",
+      "publisher": "National Institute of Diabetes and Digestive and Kidney Diseases",
+      "published_or_updated": "Living health information; accessed 2026-12-14",
+      "source_type": "GOVERNMENT_CLINICAL_INFORMATION",
+      "accessed_on": "2026-12-14"
+    },
+    {
+      "source_id": "med-cad-nhlbi",
+      "title": "NHLBI: Coronary Heart Disease",
+      "url": "https://www.nhlbi.nih.gov/health/coronary-heart-disease",
+      "publisher": "National Heart, Lung, and Blood Institute",
+      "published_or_updated": "Last updated 2024-12-27",
+      "source_type": "GOVERNMENT_CLINICAL_INFORMATION",
+      "accessed_on": "2026-12-14"
+    },
+    {
+      "source_id": "med-tb-who",
+      "title": "WHO: Tuberculosis Fact Sheet",
+      "url": "https://www.who.int/news-room/fact-sheets/detail/tuberculosis",
+      "publisher": "World Health Organization",
+      "published_or_updated": "Updated 2026-11-12",
+      "source_type": "GOVERNMENT_CLINICAL_EVIDENCE",
+      "accessed_on": "2026-12-14"
+    },
+    {
+      "source_id": "med-ra-niams",
+      "title": "NIAMS: Rheumatoid Arthritis",
+      "url": "https://www.niams.nih.gov/health-topics/rheumatoid-arthritis",
+      "publisher": "National Institute of Arthritis and Musculoskeletal and Skin Diseases",
+      "published_or_updated": "Living health information; accessed 2026-12-14",
+      "source_type": "GOVERNMENT_CLINICAL_INFORMATION",
+      "accessed_on": "2026-12-14"
     }
   ]
 }

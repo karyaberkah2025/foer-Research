@@ -12,6 +12,7 @@ mod clinical_evidence_binding;
 mod clinical_risk_of_bias;
 mod clinical_robins_i;
 mod clinical_grade;
+mod clinical_research_workspace;
 mod number_theory;
 mod verifier;
 
@@ -323,6 +324,31 @@ fn run_cli() -> i32 {
             ) {
                 Ok(report) => { println!("{}", serde_json::to_string_pretty(&report).unwrap()); 0 }
                 Err(error) => { eprintln!("clinical source packet rejected: {error}"); 1 }
+            }
+        }
+        "clinical-research-workspace" => {
+            if args.len() != 3 {
+                eprintln!("clinical-research-workspace syntax: clinical-research-workspace <workspace.json> <verified-source-reports.json>");
+                return 2;
+            }
+            let input_raw = match std::fs::read_to_string(&args[1]) {
+                Ok(value) => value,
+                Err(error) => { eprintln!("cannot read clinical research workspace {}: {error}", args[1]); return 2; }
+            };
+            let reports_raw = match std::fs::read_to_string(&args[2]) {
+                Ok(value) => value,
+                Err(error) => { eprintln!("cannot read verified source reports {}: {error}", args[2]); return 2; }
+            };
+            let registry_path = engine_dir.join("corpus/disease_research_targets.json");
+            let registry_raw = match std::fs::read_to_string(&registry_path) {
+                Ok(value) => value,
+                Err(error) => { eprintln!("cannot read disease registry {}: {error}", registry_path.display()); return 2; }
+            };
+            match clinical_research_workspace::build_clinical_research_workspace_json(
+                &input_raw, &registry_raw, &reports_raw, false
+            ) {
+                Ok(report) => { println!("{}", serde_json::to_string_pretty(&report).unwrap()); 0 }
+                Err(error) => { eprintln!("clinical research workspace rejected: {error}"); 1 }
             }
         }
         "disease-targets" => {
@@ -820,6 +846,8 @@ fn print_usage() {
     println!("        mizan clinical-rob2-validate ASSESSMENT_JSON");
     println!("        mizan clinical-robins-i-validate ASSESSMENT_JSON REGISTRY_JSON");
     println!("        mizan clinical-grade-validate ASSESSMENT_JSON");
+    println!("        mizan clinical-research-workspace WORKSPACE_JSON VERIFIED_SOURCE_REPORTS_JSON");
+    println!("        mizan clinical-research-workspace WORKSPACE_JSON VERIFIED_SOURCE_REPORTS_JSON");
     println!("        mizan corpus-import MANIFEST_JSON CHUNKS_JSONL");
     println!("        mizan corpus-search TEXT [LIMIT]");
     println!("        mizan corpus-stats");
