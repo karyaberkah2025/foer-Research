@@ -328,6 +328,38 @@ mod tests {
         }).to_string()
     }
 
+    fn report_with_ids(
+        source_id: &str,
+        excerpt_ids: &[String],
+        disease_id: &str,
+        target_id: &str,
+        synthetic: bool,
+    ) -> Value {
+        json!({
+            "report_status": VERIFIED_PACKET_STATUS,
+            "packet_id": format!("packet-{source_id}"),
+            "disease_id": disease_id,
+            "target_id": target_id,
+            "source_reference": {"source_id": source_id},
+            "source_identity_status": "REGISTRY_SOURCE_AND_BIBLIOGRAPHIC_IDENTIFIERS_MATCHED",
+            "source_artifact_sha256": "a".repeat(64),
+            "extracted_text_sha256": "b".repeat(64),
+            "packet_json_sha256": "c".repeat(64),
+            "artifact_format": if synthetic { "SYNTHETIC_FIXTURE" } else { "PDF" },
+            "extraction_method": if synthetic { "SYNTHETIC_FIXTURE" } else { "PDF_TEXT_EXTRACTION" },
+            "rights_basis": if synthetic { "SYNTHETIC_TEST_FIXTURE" } else { "OPEN_ACCESS_LICENSE" },
+            "fixture_marker": if synthetic { json!("SYNTHETIC_TEST_ONLY") } else { Value::Null },
+            "verified_excerpts": excerpt_ids.iter().map(|excerpt_id| json!({
+                "excerpt_id": excerpt_id,
+                "exact_text_sha256": "d".repeat(64),
+                "exact_occurrences": 1,
+                "match_status": "EXACT_TEXT_MATCHED_ONCE",
+                "byte_start": 10,
+                "byte_end_exclusive": 40
+            })).collect::<Vec<_>>()
+        })
+    }
+
     #[test]
     fn resolves_every_reference_to_exact_verified_source_and_excerpt() {
         let input = assessment("source-1", "excerpt-1");
@@ -351,7 +383,7 @@ mod tests {
         let input = assessment("source-1", "excerpt-1");
         let wrong_source = json!([report("source-2", "excerpt-1", "disease-1", "target-1")]).to_string();
         assert!(resolve_verified_source_excerpt_ids_json(&input, &wrong_source, false)
-            .unwrap_err().contains("not verified for assessment source"));
+            .unwrap_err().contains("not referenced by the assessment"));
         let wrong_target = json!([report("source-1", "excerpt-1", "disease-1", "other-target")]).to_string();
         assert!(resolve_verified_source_excerpt_ids_json(&input, &wrong_target, false)
             .unwrap_err().contains("does not match the appraisal disease and target"));
@@ -404,6 +436,68 @@ mod tests {
         ]).to_string();
         assert!(resolve_verified_source_excerpt_ids_json(&input, &reports, false)
             .unwrap_err().contains("ambiguous across multiple assessment sources"));
+    }
+
+    #[test]
+    fn integrated_auto_route_validates_robins_i_and_binds_all_reviewer_excerpts() {
+        let assessment_raw = include_str!("../tests/fixtures/robins-i-synthetic-assessment.json");
+        let registry_raw = include_str!("../tests/fixtures/robins-i-synthetic-registry.json");
+        let assessment: Value = serde_json::from_str(assessment_raw).unwrap();
+        let mut references = Vec::new();
+        let mut source_ids = BTreeSet::new();
+        collect_references(&assessment, None, &mut references, &mut source_ids).unwrap();
+        let excerpt_ids = references.iter().map(|reference| reference.excerpt_id.clone())
+            .collect::<BTreeSet<_>>().into_iter().collect::<Vec<_>>();
+        let source_id = "ci-synthetic-nonrandomized-study";
+        let reports = json!([report_with_ids(
+            source_id, &excerpt_ids, "ci-synthetic-disease",
+            "ci-synthetic-intervention-target", true
+        )]).to_string();
+
+        let result = validate_and_bind_appraisal_json(
+            "AUTO", assessment_raw, registry_raw, &reports, true
+        ).unwrap();
+        assert_eq!(result["selected_appraisal_tool"], "ROBINS_I");
+        assert_eq!(result["source_excerpt_ids_resolved_against_verified_text"], true);
+        assert_eq!(result["source_excerpt_binding_status"], "ALL_REFERENCED_EXCERPTS_VERIFIED");
+        assert_eq!(result["evidence_binding"]["reference_count"], references.len());
+    }
+
+    #[test]
+    fn integrated_grade_profile_resolves_evidence_and_domain_rationale_excerpts() {
+        let assessment_raw = include_str!("../tests/fixtures/grade-synthetic-assessment.json");
+        let registry_raw = include_str!("../corpus/disease_research_targets.json");
+        let assessment: Value = serde_json::from_str(assessment_raw).unwrap();
+        let mut references = Vec::new();
+        let mut source_ids = BTreeSet::new();
+        collect_references(&assessment, None, &mut references, &mut source_ids).unwrap();
+        let excerpt_ids = references.iter().map(|reference| reference.excerpt_id.clone())
+            .collect::<BTreeSet<_>>().into_iter().collect::<Vec<_>>();
+        let source_id = "med-pancreas-polo-primary";
+        let reports = json!([report_with_ids(
+            source_id, &excerpt_ids, "metastatic-pancreatic-ductal-adenocarcinoma",
+            "pdac-brca1-brca2-palb2", true
+        )]).to_string();
+
+        let result = validate_and_bind_appraisal_json(
+            "GRADE", assessment_raw, registry_raw, &reports, true
+        ).unwrap();
+        assert_eq!(result["selected_appraisal_tool"], "GRADE");
+        assert_eq!(result["evidence_count"], 1);
+        assert_eq!(result["source_excerpt_ids_resolved_against_verified_text"], true);
+        assert_eq!(result["evidence_binding"]["reference_count"], references.len());
+    }
+
+    #[test]
+    fn integrated_auto_route_selects_rob2_without_claiming_empty_excerpts_are_bound() {
+        let assessment_raw = include_str!("../tests/fixtures/rob2-polo-pfs-assessment.json");
+        let registry_raw = include_str!("../corpus/disease_research_targets.json");
+        let result = validate_and_bind_appraisal_json(
+            "AUTO", assessment_raw, registry_raw, "[]", false
+        ).unwrap();
+        assert_eq!(result["selected_appraisal_tool"], "ROB_2");
+        assert_eq!(result["source_excerpt_ids_resolved_against_verified_text"], false);
+        assert_eq!(result["source_excerpt_binding_status"], "NO_EVIDENCE_REFERENCES_TO_RESOLVE");
     }
 
     #[test]
