@@ -875,6 +875,7 @@ fn print_usage() {
     println!("        mizan clinical-grade-validate ASSESSMENT_JSON");
     println!("        mizan clinical-research-workspace WORKSPACE_JSON VERIFIED_SOURCE_REPORTS_JSON");
     println!("        mizan systematic-review-prisma-validate REVIEW_FLOW_JSON");
+    println!("        mizan systematic-review-reconciliation-validate RECONCILIATION_JSON");
     println!("        mizan systematic-review-decisions-validate DECISIONS_JSON");
     println!("        mizan clinical-research-workspace WORKSPACE_JSON VERIFIED_SOURCE_REPORTS_JSON");
     println!("        mizan corpus-import MANIFEST_JSON CHUNKS_JSONL");
