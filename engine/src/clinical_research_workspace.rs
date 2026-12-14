@@ -37,6 +37,71 @@ fn string_set(value: &Value, key: &str, context: &str) -> Result<BTreeSet<String
     Ok(result)
 }
 
+
+/// Refit the DerSimonian-Laird model after omitting each study in turn.
+/// This is an influence diagnostic, not a substitute for protocol-defined sensitivity analyses.
+fn leave_one_out_sensitivity(
+    parsed: &[(String, String, String, f64, f64, usize)],
+) -> Result<Value, String> {
+    if parsed.len() < 3 {
+        return Ok(json!({
+            "status": "NOT_COMPUTED_FEWER_THAN_THREE_STUDIES",
+            "method": "DER_SIMONIAN_LAIRD_LEAVE_ONE_STUDY_OUT",
+            "results": []
+        }));
+    }
+    let mut results = Vec::with_capacity(parsed.len());
+    for omitted in 0..parsed.len() {
+        let subset = parsed.iter().enumerate()
+            .filter(|(index, _)| *index != omitted)
+            .map(|(_, row)| row)
+            .collect::<Vec<_>>();
+        let weights = subset.iter().map(|row| 1.0 / row.4.powi(2)).collect::<Vec<_>>();
+        let sum_w: f64 = weights.iter().sum();
+        if !sum_w.is_finite() || sum_w <= 0.0 {
+            return Err("leave-one-out fixed-effect weights are not finite and positive".into());
+        }
+        let fixed_mean = subset.iter().zip(&weights)
+            .map(|(row, weight)| row.3 * weight).sum::<f64>() / sum_w;
+        let q = subset.iter().zip(&weights)
+            .map(|(row, weight)| weight * (row.3 - fixed_mean).powi(2)).sum::<f64>();
+        let df = subset.len().saturating_sub(1);
+        let sum_w_squared: f64 = weights.iter().map(|weight| weight.powi(2)).sum();
+        let c = sum_w - sum_w_squared / sum_w;
+        let tau_squared = if df > 0 && c > 0.0 {
+            ((q - df as f64) / c).max(0.0)
+        } else { 0.0 };
+        let random_weights = subset.iter()
+            .map(|row| 1.0 / (row.4.powi(2) + tau_squared)).collect::<Vec<_>>();
+        let random_sum: f64 = random_weights.iter().sum();
+        if !random_sum.is_finite() || random_sum <= 0.0 || !tau_squared.is_finite() {
+            return Err("leave-one-out random-effects weights are not finite and positive".into());
+        }
+        let pooled = subset.iter().zip(&random_weights)
+            .map(|(row, weight)| row.3 * weight).sum::<f64>() / random_sum;
+        let standard_error = (1.0 / random_sum).sqrt();
+        let lower = pooled - 1.96 * standard_error;
+        let upper = pooled + 1.96 * standard_error;
+        if !pooled.is_finite() || !standard_error.is_finite() || !lower.is_finite() || !upper.is_finite() {
+            return Err("leave-one-out analysis produced a non-finite result".into());
+        }
+        results.push(json!({
+            "omitted_study_id": parsed[omitted].0,
+            "remaining_study_count": subset.len(),
+            "pooled_effect_on_analysis_scale": pooled,
+            "standard_error": standard_error,
+            "confidence_interval_95_on_analysis_scale": {"lower": lower, "upper": upper},
+            "tau_squared": tau_squared
+        }));
+    }
+    Ok(json!({
+        "status": "LEAVE_ONE_OUT_INFLUENCE_ANALYSIS_COMPUTED",
+        "method": "DER_SIMONIAN_LAIRD_REFITTED_AFTER_EACH_SINGLE_STUDY_OMISSION",
+        "results": results,
+        "interpretation": "Compare each refitted estimate with the primary estimate; this diagnostic does not identify the cause of influence or replace pre-specified sensitivity analyses."
+    }))
+}
+
 fn registry_counts(registry: &Value) -> Result<Value, String> {
     let diseases = registry.get("diseases").and_then(Value::as_array)
         .ok_or_else(|| "disease registry requires diseases array".to_string())?;
@@ -331,7 +396,49 @@ fn meta_analysis(input: &Value, grade_assessment: &Value) -> Result<Value, Strin
         return Err("meta-analysis produced a non-finite pooled estimate; inspect effect estimates and standard errors".into());
     }
     let i_squared = if q > 0.0 && df > 0 { (100.0 * ((q - df as f64) / q)).max(0.0) } else { 0.0 };
+    let sensitivity_analysis = leave_one_out_sensitivity(&parsed)?;
+    // The normal-approximation prediction interval is withheld for fewer than five studies:
+    // Cochrane cautions that prediction intervals can be misleading with very few studies.
+    let prediction_interval = if parsed.len() >= 5 {
+        let prediction_se = (tau_squared + standard_error.powi(2)).sqrt();
+        let prediction_lower = pooled - 1.96 * prediction_se;
+        let prediction_upper = pooled + 1.96 * prediction_se;
+        if !prediction_se.is_finite() || !prediction_lower.is_finite() || !prediction_upper.is_finite() {
+            return Err("meta-analysis prediction interval produced a non-finite result".into());
+        }
+        json!({
+            "status": "APPROXIMATE_NORMAL_PREDICTION_INTERVAL_REPORTED",
+            "method": "NORMAL_1_96_MULTIPLIER",
+            "lower_on_analysis_scale": prediction_lower,
+            "upper_on_analysis_scale": prediction_upper,
+            "study_count_threshold": 5,
+            "limitation": "Uses a normal multiplier rather than a small-sample t quantile; interpret cautiously and do not treat as a clinical prediction."
+        })
+    } else {
+        json!({
+            "status": "NOT_REPORTED_FEWER_THAN_FIVE_STUDIES",
+            "study_count": parsed.len(),
+            "minimum_studies_for_this_approximation": 5,
+            "reason": "Prediction intervals can be misleading with very few studies."
+        })
+    };
     let ratio_scale = ["RISK_RATIO", "ODDS_RATIO", "HAZARD_RATIO"].contains(&effect_measure);
+    let prediction_interval_display = if prediction_interval["status"] == "APPROXIMATE_NORMAL_PREDICTION_INTERVAL_REPORTED" {
+        if ratio_scale {
+            let lower = prediction_interval["lower_on_analysis_scale"].as_f64().unwrap();
+            let upper = prediction_interval["upper_on_analysis_scale"].as_f64().unwrap();
+            if lower < -700.0 || upper > 700.0 {
+                return Err("prediction interval exceeds safe ratio exponentiation range".into());
+            }
+            json!({"lower": lower.exp(), "upper": upper.exp(), "scale": "RATIO_SCALE"})
+        } else {
+            json!({
+                "lower": prediction_interval["lower_on_analysis_scale"],
+                "upper": prediction_interval["upper_on_analysis_scale"],
+                "scale": "ORIGINAL_EFFECT_SCALE"
+            })
+        }
+    } else { Value::Null };
     if ratio_scale && (lower < -700.0 || upper > 700.0) {
         return Err("pooled ratio confidence interval exceeds safe exponentiation range".into());
     }
@@ -358,6 +465,9 @@ fn meta_analysis(input: &Value, grade_assessment: &Value) -> Result<Value, Strin
         "standard_error": standard_error,
         "confidence_interval_95_on_analysis_scale": {"lower": lower, "upper": upper},
         "display_effect": transformed,
+        "prediction_interval_95": prediction_interval,
+        "prediction_interval_95_display_scale": prediction_interval_display,
+        "sensitivity_analysis": sensitivity_analysis,
         "heterogeneity": {
             "cochran_q": q,
             "degrees_of_freedom": df,
@@ -636,6 +746,23 @@ mod tests {
             {"study_id":"study-1","result_id":"missing","source_id":"s1","effect_estimate":0.2,"standard_error":0.1,"sample_size":40}
         ]}});
         assert!(meta_analysis(&dangling, &grade).unwrap_err().contains("absent from GRADE"));
+    }
+
+    #[test]
+    fn leave_one_out_refits_each_study_and_withholds_small_samples() {
+        let rows = vec![
+            ("s1".to_string(), "r1".to_string(), "src1".to_string(), 1.0, 0.5, 100),
+            ("s2".to_string(), "r2".to_string(), "src2".to_string(), 2.0, 0.5, 100),
+            ("s3".to_string(), "r3".to_string(), "src3".to_string(), 8.0, 0.5, 100),
+        ];
+        let report = leave_one_out_sensitivity(&rows).unwrap();
+        assert_eq!(report["status"], "LEAVE_ONE_OUT_INFLUENCE_ANALYSIS_COMPUTED");
+        assert_eq!(report["results"].as_array().unwrap().len(), 3);
+        assert_eq!(report["results"][0]["omitted_study_id"], "s1");
+        assert_eq!(report["results"][2]["remaining_study_count"], 2);
+        let small = leave_one_out_sensitivity(&rows[..2]).unwrap();
+        assert_eq!(small["status"], "NOT_COMPUTED_FEWER_THAN_THREE_STUDIES");
+        assert!(small["results"].as_array().unwrap().is_empty());
     }
 
     #[test]
