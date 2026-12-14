@@ -520,7 +520,7 @@ mod tests {
         ).unwrap();
         assert_eq!(result["selected_appraisal_tool"], "ROB_2");
         assert_eq!(result["source_excerpt_ids_resolved_against_verified_text"], false);
-        assert_eq!(result["source_excerpt_binding_status"], "NO_EVIDENCE_REFERENCES_TO_RESOLVE");
+        assert_eq!(result["source_excerpt_binding_status"], "NO_EVIDENCE_REFERENCES_PRESENT");
     }
 
     #[test]
