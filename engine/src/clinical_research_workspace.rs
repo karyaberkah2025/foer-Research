@@ -472,6 +472,9 @@ pub fn build_clinical_research_workspace_json(
     let mut risk_of_bias_reports = Vec::new();
     if let Some(rows) = input.get("risk_of_bias_assessments") {
         let rows = rows.as_array().ok_or("risk_of_bias_assessments must be an array")?;
+        let grade_rows = assessment.get("evidence_set").and_then(Value::as_array)
+            .ok_or("GRADE assessment requires evidence_set array")?;
+        let mut seen_result_ids = BTreeSet::new();
         for (index, row) in rows.iter().enumerate() {
             let raw = serde_json::to_string(row)
                 .map_err(|error| format!("cannot serialize risk-of-bias assessment {index}: {error}"))?;
@@ -480,6 +483,27 @@ pub fn build_clinical_research_workspace_json(
             )?;
             if report["source_excerpt_ids_resolved_against_verified_text"] != true {
                 return Err(format!("risk-of-bias assessment {index} contains excerpts that are not bound to supplied source reports"));
+            }
+            let result_id = required_text(&report, "result_id", &format!("risk-of-bias report {index}"))?;
+            let source_id = required_text(&report, "source_id", &format!("risk-of-bias report {index}"))?;
+            if !seen_result_ids.insert(result_id.to_string()) {
+                return Err(format!("duplicate risk-of-bias assessment for result_id {result_id}"));
+            }
+            let grade_row = grade_rows.iter().find(|candidate| candidate["result_id"].as_str() == Some(result_id))
+                .ok_or_else(|| format!("risk-of-bias result {result_id} is not present in the GRADE evidence_set"))?;
+            if grade_row["source_id"].as_str() != Some(source_id) {
+                return Err(format!("risk-of-bias source_id for {result_id} differs from the GRADE evidence_set"));
+            }
+            if grade_row["risk_of_bias_tool"].as_str() != report["selected_appraisal_tool"].as_str() {
+                return Err(format!("risk-of-bias tool for {result_id} differs from the GRADE evidence_set"));
+            }
+            let judgement = report["overall_judgement"].as_str()
+                .ok_or_else(|| format!("risk-of-bias report for {result_id} has no overall judgement"))?;
+            if judgement == "NOT_CALCULATED" {
+                return Err(format!("risk-of-bias result {result_id} has no reviewer-entered overall judgement"));
+            }
+            if grade_row["risk_of_bias_judgement"].as_str() != Some(judgement) {
+                return Err(format!("risk-of-bias judgement for {result_id} differs from the GRADE evidence_set"));
             }
             risk_of_bias_reports.push(report);
         }
