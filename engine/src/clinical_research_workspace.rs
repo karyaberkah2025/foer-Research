@@ -669,7 +669,10 @@ pub fn build_clinical_research_workspace_json(
             "study_count": synthesis["study_count"],
             "display_effect": display_effect,
             "heterogeneity": synthesis["heterogeneity"],
-            "interpretation": "Statistical pooling only; clinical comparability and importance require human assessment."
+            "prediction_interval_95": synthesis["prediction_interval_95"],
+            "prediction_interval_95_display_scale": synthesis["prediction_interval_95_display_scale"],
+            "sensitivity_analysis": synthesis["sensitivity_analysis"],
+            "interpretation": "Statistical pooling and influence diagnostics only; clinical comparability and importance require human assessment."
         },
         "translational_research": {
             "target_id": translation["target_id"],
@@ -746,6 +749,47 @@ mod tests {
             {"study_id":"study-1","result_id":"missing","source_id":"s1","effect_estimate":0.2,"standard_error":0.1,"sample_size":40}
         ]}});
         assert!(meta_analysis(&dangling, &grade).unwrap_err().contains("absent from GRADE"));
+    }
+
+    #[test]
+    fn meta_analysis_reports_normal_prediction_interval_only_at_five_studies() {
+        let mut evidence = Vec::new();
+        let mut studies = Vec::new();
+        for index in 0..5 {
+            let id = format!("r{index}");
+            let source = format!("src{index}");
+            let estimate = (index + 1) as f64;
+            evidence.push(json!({
+                "result_id": id,
+                "source_id": source,
+                "effect_estimate": estimate,
+                "sample_size": 100,
+                "confidence_interval": {"lower": estimate - 1.0, "upper": estimate + 1.0}
+            }));
+            studies.push(json!({
+                "study_id": format!("study{index}"),
+                "result_id": id,
+                "source_id": source,
+                "effect_estimate": estimate,
+                "standard_error": 0.5,
+                "sample_size": 100
+            }));
+        }
+        let grade = json!({"effect_measure":"Mean difference","evidence_set":evidence});
+        let input = json!({"meta_analysis":{
+            "effect_measure":"MEAN_DIFFERENCE",
+            "studies":studies
+        }});
+        let report = meta_analysis(&input, &grade).unwrap();
+        assert_eq!(report["prediction_interval_95"]["status"], "APPROXIMATE_NORMAL_PREDICTION_INTERVAL_REPORTED");
+        assert_eq!(report["prediction_interval_95"]["method"], "NORMAL_1_96_MULTIPLIER");
+        assert_eq!(report["sensitivity_analysis"]["results"].as_array().unwrap().len(), 5);
+        let mut four = input.clone();
+        four["meta_analysis"]["studies"].as_array_mut().unwrap().pop();
+        let mut four_grade = grade.clone();
+        four_grade["evidence_set"].as_array_mut().unwrap().pop();
+        let four_report = meta_analysis(&four, &four_grade).unwrap();
+        assert_eq!(four_report["prediction_interval_95"]["status"], "NOT_REPORTED_FEWER_THAN_FIVE_STUDIES");
     }
 
     #[test]
