@@ -170,6 +170,7 @@ mod tests {
         let raw=include_str!("../corpus/disease_research_targets.json");
         let all=filter_disease_target_registry_json(raw,None).unwrap();
         assert_eq!(all["disease_count"],15); assert_eq!(all["target_count"],21);
+        assert_eq!(all["diseases"].as_array().unwrap().iter().filter(|row|row["review_status"]=="PENDING_HUMAN_SOURCE_REVIEW").count(),6);
         let target=filter_disease_target_registry_json(raw,Some("GFAP")).unwrap();
         assert_eq!(target["disease_count"],1); assert_eq!(target["target_count"],1); assert_eq!(target["targets"][0]["target_id"],"alexander-gfap");
         let recent=filter_disease_target_registry_json(raw,Some("2026-12-11")).unwrap();
