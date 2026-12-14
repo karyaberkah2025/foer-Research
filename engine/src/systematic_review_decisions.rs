@@ -1,0 +1,214 @@
+use serde_json::{json, Value};
+use std::collections::{BTreeMap, BTreeSet};
+const SCHEMA: &str = "MIZAN-SYSTEMATIC-REVIEW-DECISION-LEDGER-v1";
+
+fn req<'a>(v: &'a Value, k: &str, c: &str) -> Result<&'a str, String> {
+    v.get(k).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty())
+        .ok_or_else(|| format!("{c} requires non-empty {k}"))
+}
+fn arr<'a>(v: &'a Value, k: &str, c: &str) -> Result<&'a [Value], String> {
+    v.get(k).and_then(Value::as_array).map(Vec::as_slice)
+        .ok_or_else(|| format!("{c} requires {k} array"))
+}
+fn reviewers(v: &Value, key: &str) -> Result<BTreeSet<String>, String> {
+    let mut out = BTreeSet::new();
+    for row in arr(v,key,"reviewer configuration")? {
+        let id=row.as_str().map(str::trim).filter(|s| !s.is_empty())
+            .ok_or_else(|| format!("{key} reviewer IDs must be non-empty strings"))?;
+        if !out.insert(id.to_lowercase()) { return Err(format!("{key} contains duplicate reviewer {id}")); }
+    }
+    if out.is_empty() { return Err(format!("{key} must contain at least one reviewer")); }
+    Ok(out)
+}
+fn valid_sha(s: &str) -> bool { s.len()==64 && s.bytes().all(|b| b.is_ascii_hexdigit()) }
+fn choice<'a>(s: &'a str, who: &str) -> Result<&'a str,String> {
+    match s { "INCLUDE"|"EXCLUDE"|"UNCERTAIN"=>Ok(s), _=>Err(format!("{who} decision must be INCLUDE, EXCLUDE, or UNCERTAIN")) }
+}
+fn stage_result(
+    record: &str, stage: &str, expected: &BTreeSet<String>, decisions: &[Value],
+    resolutions: &BTreeMap<(String,String),&Value>, used: &mut BTreeSet<(String,String)>
+) -> Result<(String,Vec<Value>,bool),String> {
+    let mut votes=BTreeMap::<String,String>::new();
+    let mut trail=Vec::new();
+    for d in decisions {
+        if req(d,"record_id","decision")? != record || req(d,"stage","decision")? != stage { continue; }
+        let reviewer=req(d,"reviewer_id","decision")?;
+        let key=reviewer.to_lowercase();
+        if !expected.contains(&key) { return Err(format!("{record} {stage} uses unconfigured reviewer {reviewer}")); }
+        if votes.contains_key(&key) { return Err(format!("duplicate {stage} decision by reviewer {reviewer} for {record}")); }
+        let vote=choice(req(d,"decision","decision")?,"reviewer")?;
+        req(d,"decision_id","decision")?; req(d,"rationale","decision")?; req(d,"decided_at","decision")?;
+        votes.insert(key,vote.to_string()); trail.push(d.clone());
+    }
+    if votes.len()!=expected.len() {
+        return Err(format!("{record} {stage} requires one decision from each configured reviewer: expected {}, received {}",expected.len(),votes.len()));
+    }
+    let distinct:BTreeSet<String>=votes.values().cloned().collect();
+    let conflict=distinct.len()>1 || distinct.contains("UNCERTAIN");
+    let key=(record.to_string(),stage.to_string());
+    let final_vote=if conflict {
+        let r=resolutions.get(&key).ok_or_else(||format!("{record} {stage} disagreement requires an explicit adjudication"))?;
+        used.insert(key);
+        let adjudicator=req(r,"adjudicator_id","conflict resolution")?;
+        if expected.contains(&adjudicator.to_lowercase()) { return Err(format!("{record} {stage} adjudicator must be independent of initial reviewers")); }
+        let vote=choice(req(r,"final_decision","conflict resolution")?,"adjudication")?;
+        if vote=="UNCERTAIN" { return Err("adjudication must resolve to INCLUDE or EXCLUDE".into()); }
+        req(r,"resolution_id","conflict resolution")?; req(r,"rationale","conflict resolution")?; req(r,"resolved_at","conflict resolution")?;
+        vote.to_string()
+    } else { distinct.iter().next().cloned().ok_or("no reviewer decision")? };
+    Ok((final_vote,trail,conflict))
+}
+
+/// Validates recorded reviewer decisions and adjudications; never decides eligibility.
+pub fn validate_systematic_review_decisions_json(raw: &str) -> Result<Value,String> {
+    let input:Value=serde_json::from_str(raw).map_err(|e|format!("invalid decision ledger JSON: {e}"))?;
+    if input["schema_id"].as_str()!=Some(SCHEMA)||input["schema_version"].as_u64()!=Some(1) {
+        return Err(format!("unsupported decision ledger schema; expected {SCHEMA} version 1"));
+    }
+    let review_id=req(&input,"review_id","decision ledger")?;
+    let title_reviewers=reviewers(&input["reviewers"],"title_abstract")?;
+    let full_reviewers=reviewers(&input["reviewers"],"full_text")?;
+    let mut docs=BTreeMap::<String,Value>::new();
+    for d in arr(&input,"source_documents","decision ledger")? {
+        let id=req(d,"document_id","source document")?.to_string();
+        req(d,"source_id",&id)?; req(d,"locator",&id)?;
+        if !valid_sha(req(d,"sha256",&id)?) { return Err(format!("source document {id} sha256 must be 64 hexadecimal characters")); }
+        if docs.insert(id.clone(),d.clone()).is_some() { return Err(format!("duplicate source document_id {id}")); }
+    }
+    if docs.is_empty() { return Err("at least one source document is required".into()); }
+    let mut records=BTreeMap::<String,Value>::new();
+    for r in arr(&input,"records","decision ledger")? {
+        let id=req(r,"record_id","record")?.to_string();
+        let doc=req(r,"source_document_id",&id)?;
+        if !docs.contains_key(doc) { return Err(format!("record {id} references unknown source document {doc}")); }
+        if records.insert(id.clone(),r.clone()).is_some() { return Err(format!("duplicate record_id {id}")); }
+    }
+    if records.is_empty() { return Err("at least one screened record is required".into()); }
+    let decisions=arr(&input,"decisions","decision ledger")?;
+    let mut decision_ids=BTreeSet::new();
+    for d in decisions {
+        let id=req(d,"decision_id","decision")?;
+        if !decision_ids.insert(id.to_string()) { return Err(format!("duplicate decision_id {id}")); }
+        let record=req(d,"record_id","decision")?;
+        if !records.contains_key(record) { return Err(format!("decision {id} references unknown record {record}")); }
+        let record_doc=req(&records[record],"source_document_id",record)?;
+        let evidence_doc=req(d,"source_document_id","decision")?;
+        if evidence_doc!=record_doc||!docs.contains_key(evidence_doc) { return Err(format!("decision {id} source document does not match its record provenance")); }
+        let stage=req(d,"stage","decision")?;
+        if stage!="TITLE_ABSTRACT"&&stage!="FULL_TEXT" { return Err(format!("decision {id} has unsupported stage {stage}")); }
+    }
+    let mut resolution_map=BTreeMap::<(String,String),&Value>::new();
+    for r in arr(&input,"conflict_resolutions","decision ledger")? {
+        let record=req(r,"record_id","conflict resolution")?;
+        if !records.contains_key(record) { return Err(format!("conflict resolution references unknown record {record}")); }
+        let stage=req(r,"stage","conflict resolution")?;
+        if stage!="TITLE_ABSTRACT"&&stage!="FULL_TEXT" { return Err(format!("conflict resolution has unsupported stage {stage}")); }
+        if resolution_map.insert((record.to_string(),stage.to_string()),r).is_some() { return Err(format!("duplicate conflict resolution for {record} {stage}")); }
+    }
+    let mut used=BTreeSet::new();
+    let(mut title_excluded,mut full_assessed,mut full_excluded,mut included)=(0_u64,0_u64,0_u64,0_u64);
+    let mut output=Vec::new();
+    for (id,record) in &records {
+        let (title_vote,title_trail,title_conflict)=stage_result(id,"TITLE_ABSTRACT",&title_reviewers,decisions,&resolution_map,&mut used)?;
+        let mut full_trail=Vec::new(); let mut full_conflict=false;
+        let disposition=if title_vote=="EXCLUDE" {
+            title_excluded+=1;
+            if decisions.iter().any(|d|d["record_id"].as_str()==Some(id.as_str())&&d["stage"].as_str()==Some("FULL_TEXT")) {
+                return Err(format!("{id} excluded at title/abstract but has full-text decisions"));
+            }
+            "EXCLUDED_TITLE_ABSTRACT"
+        } else {
+            full_assessed+=1;
+            let (vote,trail,conflict)=stage_result(id,"FULL_TEXT",&full_reviewers,decisions,&resolution_map,&mut used)?;
+            full_trail=trail; full_conflict=conflict;
+            if vote=="INCLUDE" { included+=1; "INCLUDED" } else { full_excluded+=1; "EXCLUDED_FULL_TEXT" }
+        };
+        output.push(json!({
+            "record_id":id,"source_document_id":record["source_document_id"],
+            "title_abstract":{"consensus_or_adjudicated_decision":title_vote,"conflict_adjudicated":title_conflict,"reviewer_decisions":title_trail},
+            "full_text":if full_trail.is_empty(){Value::Null}else{json!({"conflict_adjudicated":full_conflict,"reviewer_decisions":full_trail})},
+            "final_disposition":disposition
+        }));
+    }
+    if used.len()!=resolution_map.len() { return Err("one or more conflict resolutions do not correspond to an actual reviewer disagreement".into()); }
+    Ok(json!({
+        "report_status":"PER_RECORD_SCREENING_AUDIT_VALIDATED_HUMAN_REPORTED","review_id":review_id,
+        "counts":{"records_screened_title_abstract":records.len(),"records_excluded_title_abstract":title_excluded,
+            "reports_assessed_full_text":full_assessed,"reports_excluded_full_text":full_excluded,"reports_included":included},
+        "records":output,"conflict_resolution_count":used.len(),
+        "human_authority":{"reviewer_identity_authenticated":false,"eligibility_decision_inferred_by_mizan":false,
+            "final_selection_authorized_by_mizan":false,"human_review_required":true},
+        "limitations":[
+            "Validates researcher-entered decisions, adjudications, and source references; it does not screen records or determine eligibility.",
+            "Locators and SHA-256 values are supplied metadata; this validator does not fetch documents or independently recompute/authenticate digests.",
+            "The report is not proof of reviewer identity, protocol compliance, search completeness, or scientific validity."
+        ]
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    fn fixture()->Value {
+        let digest="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        let mut decisions=Vec::new();
+        for (record,doc,stage,reviewer,vote,n) in [
+            ("r1","d1","TITLE_ABSTRACT","A","INCLUDE",1),("r1","d1","TITLE_ABSTRACT","B","INCLUDE",2),
+            ("r1","d1","FULL_TEXT","A","INCLUDE",3),("r1","d1","FULL_TEXT","B","INCLUDE",4),
+            ("r2","d2","TITLE_ABSTRACT","A","EXCLUDE",5),("r2","d2","TITLE_ABSTRACT","B","INCLUDE",6),
+            ("r2","d2","FULL_TEXT","A","EXCLUDE",7),("r2","d2","FULL_TEXT","B","INCLUDE",8),
+            ("r3","d3","TITLE_ABSTRACT","A","EXCLUDE",9),("r3","d3","TITLE_ABSTRACT","B","EXCLUDE",10)
+        ] { decisions.push(json!({"decision_id":format!("decision-{n}"),"record_id":record,"source_document_id":doc,
+            "stage":stage,"reviewer_id":reviewer,"decision":vote,"rationale":"Recorded against reviewed source.",
+            "decided_at":"2026-12-15T00:00:00Z"})); }
+        json!({"schema_id":SCHEMA,"schema_version":1,"review_id":"review-test-001",
+            "reviewers":{"title_abstract":["A","B"],"full_text":["A","B"]},
+            "source_documents":[
+                {"document_id":"d1","source_id":"db-a","locator":"https://example.org/r1","sha256":digest},
+                {"document_id":"d2","source_id":"db-b","locator":"https://example.org/r2","sha256":digest},
+                {"document_id":"d3","source_id":"db-c","locator":"https://example.org/r3","sha256":digest}],
+            "records":[{"record_id":"r1","source_document_id":"d1"},{"record_id":"r2","source_document_id":"d2"},{"record_id":"r3","source_document_id":"d3"}],
+            "decisions":decisions,"conflict_resolutions":[
+                {"resolution_id":"resolve-1","record_id":"r2","stage":"TITLE_ABSTRACT","adjudicator_id":"C","final_decision":"INCLUDE","rationale":"Adjudicator reviewed record.","resolved_at":"2026-12-15T00:05:00Z"},
+                {"resolution_id":"resolve-2","record_id":"r2","stage":"FULL_TEXT","adjudicator_id":"C","final_decision":"EXCLUDE","rationale":"Full text failed criteria.","resolved_at":"2026-12-15T00:10:00Z"}]})
+    }
+    #[test] fn validates_record_decisions_conflicts_and_traceability() {
+        let r=validate_systematic_review_decisions_json(&fixture().to_string()).unwrap();
+        assert_eq!(r["report_status"],"PER_RECORD_SCREENING_AUDIT_VALIDATED_HUMAN_REPORTED");
+        assert_eq!(r["counts"]["records_screened_title_abstract"],3);
+        assert_eq!(r["counts"]["records_excluded_title_abstract"],1);
+        assert_eq!(r["counts"]["reports_assessed_full_text"],2);
+        assert_eq!(r["counts"]["reports_excluded_full_text"],1);
+        assert_eq!(r["counts"]["reports_included"],1);
+        assert_eq!(r["conflict_resolution_count"],2);
+    }
+    #[test] fn rejects_missing_conflict_adjudication() {
+        let mut v=fixture(); v["conflict_resolutions"].as_array_mut().unwrap().pop();
+        assert!(validate_systematic_review_decisions_json(&v.to_string()).unwrap_err().contains("requires an explicit adjudication"));
+    }
+    #[test] fn rejects_unnecessary_conflict_adjudication() {
+        let mut v=fixture(); v["conflict_resolutions"].as_array_mut().unwrap().push(json!({"resolution_id":"spurious","record_id":"r1",
+            "stage":"TITLE_ABSTRACT","adjudicator_id":"C","final_decision":"INCLUDE","rationale":"No disagreement.","resolved_at":"2026-12-15T00:15:00Z"}));
+        assert!(validate_systematic_review_decisions_json(&v.to_string()).unwrap_err().contains("do not correspond"));
+    }
+    #[test] fn rejects_duplicate_decisions_and_unregistered_reviewers() {
+        let mut v=fixture(); let d=v["decisions"][0].clone(); v["decisions"].as_array_mut().unwrap().push(d);
+        assert!(validate_systematic_review_decisions_json(&v.to_string()).unwrap_err().contains("duplicate decision_id"));
+        let mut v=fixture(); v["decisions"][0]["reviewer_id"]=json!("UNKNOWN");
+        assert!(validate_systematic_review_decisions_json(&v.to_string()).unwrap_err().contains("unconfigured reviewer"));
+    }
+    #[test] fn rejects_dangling_source_and_mismatched_provenance() {
+        let mut v=fixture(); v["records"][0]["source_document_id"]=json!("missing");
+        assert!(validate_systematic_review_decisions_json(&v.to_string()).unwrap_err().contains("unknown source document"));
+        let mut v=fixture(); v["decisions"][0]["source_document_id"]=json!("d2");
+        assert!(validate_systematic_review_decisions_json(&v.to_string()).unwrap_err().contains("does not match"));
+    }
+    #[test] fn rejects_invalid_digest_and_uncertain_vote_without_adjudication() {
+        let mut v=fixture(); v["source_documents"][0]["sha256"]=json!("not-a-digest");
+        assert!(validate_systematic_review_decisions_json(&v.to_string()).unwrap_err().contains("64 hexadecimal"));
+        let mut v=fixture(); v["decisions"][0]["decision"]=json!("UNCERTAIN");
+        v["conflict_resolutions"].as_array_mut().unwrap().retain(|r|r["record_id"]!="r1");
+        assert!(validate_systematic_review_decisions_json(&v.to_string()).unwrap_err().contains("requires an explicit adjudication"));
+    }
+}
