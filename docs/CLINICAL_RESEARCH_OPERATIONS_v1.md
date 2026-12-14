@@ -112,3 +112,16 @@ Input schema: \`MIZAN-SYSTEMATIC-REVIEW-DECISION-LEDGER-v1\`, version 1.
 Run: \`mizan systematic-review-decisions-validate DECISIONS_JSON\`.
 
 CI includes six focused regression tests for valid decisions and adjudication, missing or unnecessary conflict resolution, duplicate/unregistered reviewer decisions, broken source provenance, invalid digests, and unresolved uncertain votes.
+
+
+## PRISMA-to-screening decision reconciliation
+
+The `systematic-review-reconciliation-validate` command cross-checks a PRISMA 2020 database/register pathway against the per-record decision ledger. It verifies matching review identifiers, screening and eligibility counts, one report crosswalk per ledger record, full-text exclusion reason totals, and exact included report-to-study mappings.
+
+Input schema: `MIZAN-PRISMA-SCREENING-RECONCILIATION-v1`, version 1. The input embeds the existing PRISMA flow and decision ledger plus `record_report_links`. A title/abstract-excluded record carries only `record_id`; a full-text-excluded record additionally requires `report_id` and `exclusion_reason`; an included record requires `report_id` and `study_id`.
+
+This bounded v1 rejects automation-excluded records, reports not retrieved, and non-empty other-methods pathways because the current decision ledger cannot represent those states. It does not authenticate crosswalk metadata or certify PRISMA compliance. Human review remains authoritative.
+
+Run: `mizan systematic-review-reconciliation-validate RECONCILIATION_JSON`.
+
+CI includes regression tests for balanced reconciliation, aggregate count mismatch, included report/study mismatch, exclusion-reason mismatch, unsupported not-retrieved states, and missing or duplicate record links.
