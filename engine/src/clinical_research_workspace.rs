@@ -260,7 +260,7 @@ fn meta_analysis(input: &Value, grade_assessment: &Value) -> Result<Value, Strin
         let upper = row.3 + 1.96 * row.4;
         let ratio_scale = ["RISK_RATIO", "ODDS_RATIO", "HAZARD_RATIO"].contains(&effect_measure);
         let display_effect = if ratio_scale {
-            if lower > 700.0 || upper > 700.0 {
+            if lower < -700.0 || upper > 700.0 {
                 return Err("single-study ratio confidence interval exceeds safe exponentiation range".into());
             }
             json!({
@@ -324,6 +324,9 @@ fn meta_analysis(input: &Value, grade_assessment: &Value) -> Result<Value, Strin
     }
     let i_squared = if q > 0.0 && df > 0 { (100.0 * ((q - df as f64) / q)).max(0.0) } else { 0.0 };
     let ratio_scale = ["RISK_RATIO", "ODDS_RATIO", "HAZARD_RATIO"].contains(&effect_measure);
+    if ratio_scale && (lower < -700.0 || upper > 700.0) {
+        return Err("pooled ratio confidence interval exceeds safe exponentiation range".into());
+    }
     let transformed = if ratio_scale {
         json!({
             "pooled_ratio": pooled.exp(),
@@ -492,6 +495,8 @@ pub fn build_clinical_research_workspace_json(
     };
     let grade_final_certainty = assessment.get("final_certainty")
         .and_then(Value::as_str).unwrap_or("UNSPECIFIED");
+    let display_effect = synthesis.get("display_effect").cloned()
+        .unwrap_or_else(|| synthesis["single_study_result"]["display_effect"].clone());
     let synthesis_description = if synthesis["status"] == "SINGLE_STUDY_NO_POOLING" {
         "one study (no pooling)".to_string()
     } else {
@@ -520,7 +525,7 @@ pub fn build_clinical_research_workspace_json(
             "method": synthesis["method"],
             "effect_measure": synthesis["effect_measure"],
             "study_count": synthesis["study_count"],
-            "display_effect": synthesis["display_effect"],
+            "display_effect": display_effect,
             "heterogeneity": synthesis["heterogeneity"],
             "interpretation": "Statistical pooling only; clinical comparability and importance require human assessment."
         },
