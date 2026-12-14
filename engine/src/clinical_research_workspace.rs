@@ -254,6 +254,50 @@ fn meta_analysis(input: &Value, grade_assessment: &Value) -> Result<Value, Strin
     if seen.len() != grade_by_result.len() {
         return Err("one or more GRADE evidence results are missing from meta_analysis.studies".into());
     }
+    if parsed.len() == 1 {
+        let row = &parsed[0];
+        let lower = row.3 - 1.96 * row.4;
+        let upper = row.3 + 1.96 * row.4;
+        let ratio_scale = ["RISK_RATIO", "ODDS_RATIO", "HAZARD_RATIO"].contains(&effect_measure);
+        let display_effect = if ratio_scale {
+            if lower > 700.0 || upper > 700.0 {
+                return Err("single-study ratio confidence interval exceeds safe exponentiation range".into());
+            }
+            json!({
+                "estimate": row.3.exp(),
+                "confidence_interval_95": {"lower": lower.exp(), "upper": upper.exp()},
+                "scale": "RATIO_SCALE"
+            })
+        } else {
+            json!({
+                "estimate": row.3,
+                "confidence_interval_95": {"lower": lower, "upper": upper},
+                "scale": "ORIGINAL_EFFECT_SCALE"
+            })
+        };
+        return Ok(json!({
+            "status": "SINGLE_STUDY_NO_POOLING",
+            "method": "NOT_APPLICABLE_SINGLE_STUDY",
+            "effect_measure": effect_measure,
+            "study_count": 1,
+            "single_study_result": {
+                "study_id": row.0,
+                "result_id": row.1,
+                "source_id": row.2,
+                "effect_estimate_on_analysis_scale": row.3,
+                "standard_error_on_analysis_scale": row.4,
+                "sample_size": row.5,
+                "display_effect": display_effect
+            },
+            "heterogeneity": {"status": "NOT_ESTIMABLE_FROM_ONE_STUDY"},
+            "certainty_interpretation": "NOT_AUTOMATICALLY_UPDATED; GRADE judgement remains reviewer-entered",
+            "limitations": [
+                "One study is not a meta-analysis and no pooled estimate has been computed.",
+                "The normal 1.96 confidence interval is a descriptive interval on the declared analysis scale.",
+                "Clinical comparability, importance, and certainty require human assessment."
+            ]
+        }));
+    }
 
     let fixed_weights = parsed.iter().map(|row| 1.0 / row.4.powi(2)).collect::<Vec<_>>();
     let fixed_sum: f64 = fixed_weights.iter().sum();
@@ -448,9 +492,13 @@ pub fn build_clinical_research_workspace_json(
     };
     let grade_final_certainty = assessment.get("final_certainty")
         .and_then(Value::as_str).unwrap_or("UNSPECIFIED");
+    let synthesis_description = if synthesis["status"] == "SINGLE_STUDY_NO_POOLING" {
+        "one study (no pooling)".to_string()
+    } else {
+        format!("a random-effects meta-analysis of {} studies", synthesis["study_count"].as_u64().unwrap_or(0))
+    };
     let narrative = format!(
-        "Workspace {workspace_id} contains a GRADE outcome profile with reviewer-entered certainty {grade_final_certainty}, a random-effects synthesis of {} studies, and a translational plan for target {}. The pooled estimate is a statistical synthesis, not a clinical recommendation. Human review remains required.",
-        synthesis["study_count"].as_u64().unwrap_or(0),
+        "Workspace {workspace_id} contains a GRADE outcome profile with reviewer-entered certainty {grade_final_certainty}, {synthesis_description}, and a translational plan for target {}. Quantitative estimates are not clinical recommendations. Human review remains required.",
         translation["target_id"].as_str().unwrap_or("UNKNOWN")
     );
     let researcher_report = json!({
@@ -693,12 +741,14 @@ mod tests {
         assert_eq!(output["report_status"], "CLINICAL_RESEARCH_WORKSPACE_VALIDATED_WITH_SYNTHESIS");
         assert_eq!(output["appraisal"]["selected_appraisal_tool"], "GRADE");
         assert_eq!(output["meta_analysis"]["study_count"], 1);
+        assert_eq!(output["meta_analysis"]["status"], "SINGLE_STUDY_NO_POOLING");
         assert_eq!(output["appraisal"]["final_certainty"], "MODERATE");
         assert_eq!(output["translation_pipeline"]["next_eligible_stage"], "TARGET_VALIDATION");
         assert_eq!(output["clinical_recommendation_generated"], false);
         assert_eq!(output["treatment_or_experiment_execution_authorized"], false);
         assert_eq!(output["provenance_boundary"]["synthetic_source_override_used"], true);
-        assert!(output["researcher_summary"].as_str().unwrap().contains("not a clinical recommendation"));
+        assert!(output["researcher_summary"].as_str().unwrap().contains("one study (no pooling)"));
+        assert!(output["researcher_summary"].as_str().unwrap().contains("not clinical recommendations"));
         assert_eq!(output["researcher_report"]["quantitative_synthesis"]["study_count"], 1);
         assert_eq!(output["researcher_report"]["translational_research"]["execution_performed"], false);
         assert!(build_clinical_research_workspace_json(
