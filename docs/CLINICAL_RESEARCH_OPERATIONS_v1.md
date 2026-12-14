@@ -1,0 +1,81 @@
+# MIZAN Clinical Research Operations v1
+
+## Purpose
+
+This package adds a researcher-facing orchestration layer over the existing clinical source packet verifier, evidence binding, RoB 2, ROBINS-I, and GRADE validators. It does not replace or reimplement those already merged modules.
+
+The command is:
+
+`mizan clinical-research-workspace WORKSPACE_JSON VERIFIED_SOURCE_REPORTS_JSON`
+
+The workspace JSON contains:
+- `schema_version: 1`
+- a stable `workspace_id`
+- a complete GRADE `assessment` using the existing GRADE schema
+- `meta_analysis.effect_measure` and `meta_analysis.studies[]`
+- `translation_plan.target_id` and `translation_plan.stage_records[]`
+- optional `risk_of_bias_assessments[]` using existing RoB 2 or ROBINS-I schemas
+- optional `registry_extension` with `diseases[]`, `targets[]`, and `sources[]`
+
+The command uses the canonical disease registry under `engine/corpus/disease_research_targets.json`. Synthetic source reports are rejected by the production CLI. The test-only override exists only at the internal function boundary and is not exposed by the CLI.
+
+## Five technical decisions implemented in this package
+
+### 1. Evidence acquisition and provenance
+
+The workspace consumes the existing source-packet integrity reports and evidence-binding result. Every GRADE excerpt must resolve to a supplied report. The report preserves packet IDs, source IDs, digest references, and excerpt resolution status.
+
+This is not publisher authentication. The current packet workflow still does not independently authenticate the publisher/download chain or extraction fidelity. The workspace states these limits explicitly and requires human source review.
+
+### 2. Risk-of-bias integration
+
+Optional RoB 2 and ROBINS-I assessments are passed through the already existing validators and evidence-binding resolver. This avoids rebuilding the GREEN modules. A failed assessment or unbound excerpt blocks workspace completion.
+
+Important boundary: the existing RoB 2 and ROBINS-I modules remain structured reviewer worksheets. Their official signalling algorithms and automatic domain/overall judgement derivation are not implemented by this package. The workspace does not fabricate judgements.
+
+### 3. Outcome-level evidence synthesis
+
+The workspace computes a DerSimonian-Laird random-effects inverse-variance meta-analysis for:
+- risk ratios, odds ratios, and hazard ratios (input estimates on the ratio scale; standard errors on the log scale)
+- mean differences
+- standardized mean differences
+
+It checks that every pooled result maps one-to-one to a GRADE evidence-set result, has the same source ID, effect estimate, sample size, and declared effect measure, and has a positive finite standard error.
+
+With two or more study results, it reports the pooled estimate, 95% normal-approximation confidence interval, Cochran's Q, I-squared, and tau-squared. A single study is explicitly returned as `SINGLE_STUDY_NO_POOLING`; it is never mislabeled as a meta-analysis. It does not change GRADE certainty. It does not yet implement prediction intervals, Hartung-Knapp adjustment, subgroup/sensitivity analysis, small-study effects, or publication-bias testing. Clinical comparability still requires reviewer judgement.
+
+### 4. Disease-registry expansion
+
+The canonical source-backed registry has been expanded from 9 to 15 diseases, 15 to 21 targets, and 13 to 19 registered sources. Six new disease areas were added: breast cancer, colorectal cancer, type 2 diabetes, coronary artery disease, tuberculosis, and rheumatoid arthritis. Each new disease and target is linked to registered HTTPS sources, with subtype and safety boundaries retained. The six new disease records remain `PENDING_HUMAN_SOURCE_REVIEW`; source linkage is not represented as completed expert clinical review.
+
+An optional future registry extension is checked for unique disease/target/source IDs, HTTPS source URLs, valid disease-target-source links, and a mandatory `PENDING_HUMAN_SOURCE_REVIEW` state for new diseases.
+
+The result is a preview only. It does not write to or silently alter the canonical registry. Human review of each source and clinical claim is required before a separate, reviewed registry change is merged.
+
+### 5. Research-to-experiment pipeline
+
+The workspace validates the ordered translational stages from target validation through post-market pharmacovigilance. It prevents a later stage from being marked AUTHORIZED before every earlier stage is authorized, and requires evidence IDs, a decision actor, and rationale for each authorization.
+
+This is a human-governed planning/state record. It does not execute wet-lab, animal, or human experiments, authenticate reviewer identity, or authorize treatment.
+
+## Research-platform architecture reference
+
+The design adopts selected reproducibility concepts from the Galaxy Project: inspectable analysis histories, explicit workflow inputs, reusable workflows, and provenance. Galaxy is a computational research platform, not a general-purpose research operating system or a replacement for MIZAN's local human-governed reasoning core. MIZAN keeps its local-first and human-authority architecture.
+
+References:
+- Galaxy documentation: https://docs.galaxyproject.org/en/latest/
+- Galaxy 2026 platform paper: https://academic.oup.com/nar/article/54/W1/W105/8704296
+- Galaxy reproducibility tutorial: https://training.galaxyproject.org/training-material/topics/introduction/tutorials/galaxy-reproduce/tutorial.html
+
+## Acceptance criteria
+
+The CI test module `clinical_research_workspace::tests` covers:
+- hand-calculated two-study DerSimonian-Laird pooling and heterogeneity
+- mismatched effect scales and dangling result IDs
+- registry extension structural validation and human-review gating
+- skipped translational stages and missing authorization evidence
+- first eligible stage calculation without execution
+- current registry disease/target/source referential integrity
+- end-to-end GRADE evidence binding, meta-analysis, human-gated translation, and synthetic-fixture rejection by the production policy
+
+A GREEN CI result demonstrates these bounded software behaviors. It does not establish clinical efficacy, complete guideline compliance, or completion of the full medical research domain.

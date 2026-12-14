@@ -230,13 +230,17 @@ jobs:
           assert all(x["url"].startswith("https://") for x in math["sources"])
           med=json.loads(pathlib.Path("corpus/disease_research_targets.json").read_text(encoding="utf-8"))
           assert med["registry_id"] == "MIZAN-DISEASE-RESEARCH-TARGET-REGISTRY-v1"
-          assert len(med["diseases"]) == 9 and len({x["disease_id"] for x in med["diseases"]}) == 9
-          assert len(med["targets"]) == 15 and len({x["target_id"] for x in med["targets"]}) == 15
+          assert len(med["diseases"]) == 15 and len({x["disease_id"] for x in med["diseases"]}) == 15
+          assert len(med["targets"]) == 21 and len({x["target_id"] for x in med["targets"]}) == 21
           med_sources={x["source_id"] for x in med["sources"]}
           disease_ids={x["disease_id"] for x in med["diseases"]}
           assert all(x["disease_id"] in disease_ids and set(x["source_ids"]).issubset(med_sources) for x in med["targets"])
           assert all(set(x["source_ids"]).issubset(med_sources) for x in med["diseases"])
           assert all(x["url"].startswith("https://") for x in med["sources"])
+          new_disease_ids={"breast-cancer","colorectal-cancer","type-2-diabetes","coronary-artery-disease","tuberculosis","rheumatoid-arthritis"}
+          assert {x["disease_id"] for x in med["diseases"] if x["disease_id"] in new_disease_ids} == new_disease_ids
+          assert all(x["review_status"] == "PENDING_HUMAN_SOURCE_REVIEW" for x in med["diseases"] if x["disease_id"] in new_disease_ids)
+          assert len(med["sources"]) == 19
           pdcd=next(x for x in med["diseases"] if x["disease_id"]=="primary-pyruvate-dehydrogenase-complex-deficiency")
           assert "2026-12-11" in pdcd["known_care_summary"]
           print("mathematics and medical registries passed schema, source-link, and disease-target reference checks")
@@ -259,7 +263,7 @@ jobs:
           source_check=json.loads(pathlib.Path(".mizan/clinical-source-verification.json").read_text())
           assert m["scholar_count"] == 10 and m["contribution_count"] == 10
           assert mq["scholar_count"] == 1 and mq["scholars"][0]["scholar_id"] == "al-samawal"
-          assert d["disease_count"] == 9 and d["target_count"] == 15
+          assert d["disease_count"] == 15 and d["target_count"] == 21
           assert dq["disease_count"] == 1 and dq["targets"][0]["target_id"] == "alexander-gfap"
           assert clinical["report_status"] == "APPRAISAL_INTAKE_VALIDATED_PENDING_HUMAN_REVIEW"
           assert clinical["record_count"] == 1 and clinical["human_review_required"] is True
@@ -345,6 +349,8 @@ jobs:
           assert report["fixture_marker"] == "SYNTHETIC_CI_FIXTURE_NOT_CLINICAL_ASSESSMENT"
           print("outcome-specific GRADE profile structure and reviewer-input provenance validated; no pooled estimate or certainty calculation claimed")
           PY
+      - name: Test integrated clinical research workspace, meta-analysis, registry intake, and translational gates
+        run: cargo test --locked clinical_research_workspace::tests -- --test-threads=1
       - name: Validate bounded integer number theory and RAS approval provenance
         shell: bash
         run: |
