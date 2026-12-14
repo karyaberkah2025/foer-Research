@@ -47,8 +47,8 @@ With two or more study results, it reports the pooled estimate, 95% normal-appro
 ### 4. Meta-analysis uncertainty and influence diagnostics
 
 The outcome synthesis reports the existing DerSimonian-Laird pooled estimate and heterogeneity statistics, plus two bounded diagnostics:
-- A normal-approximation 95% prediction interval is reported only for five or more studies. It is clearly labeled as a normal approximation, not a small-sample t-based interval; fewer than five studies produces an explicit not-reported status.
-- Leave-one-study-out analysis refits the DerSimonian-Laird model after omitting each study, when at least three studies are available. With fewer than three, it returns an explicit not-computed status.
+- A normal-approximation 95% prediction interval is reported only for five or more studies. It is clearly labeled as a normal approximation, not a small-sample t-based interval; fewer than five studies produces an explicit not-reported status, and one study is marked not estimable.
+- Leave-one-study-out analysis refits the DerSimonian-Laird model after omitting each study, when at least three studies are available. With fewer than three, it returns an explicit not-computed status, including a single-study record.
 
 These diagnostics do not establish clinical comparability, explain why a study is influential, change GRADE certainty, or replace pre-specified sensitivity analyses. The engine still does not implement Hartung-Knapp adjustment, subgroup analysis, small-study effects, or publication-bias testing.
 

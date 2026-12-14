@@ -41,7 +41,7 @@ fn string_set(value: &Value, key: &str, context: &str) -> Result<BTreeSet<String
 /// Refit the DerSimonian-Laird model after omitting each study in turn.
 /// This is an influence diagnostic, not a substitute for protocol-defined sensitivity analyses.
 fn leave_one_out_sensitivity(
-    parsed: &[(String, String, String, f64, f64, usize)],
+    parsed: &[(String, String, String, f64, f64, u64)],
 ) -> Result<Value, String> {
     if parsed.len() < 3 {
         return Ok(json!({
@@ -363,6 +363,16 @@ fn meta_analysis(input: &Value, grade_assessment: &Value) -> Result<Value, Strin
                 "display_effect": display_effect
             },
             "heterogeneity": {"status": "NOT_ESTIMABLE_FROM_ONE_STUDY"},
+            "prediction_interval_95": {
+                "status": "NOT_ESTIMABLE_FROM_ONE_STUDY",
+                "reason": "Between-study variance cannot be estimated from one study."
+            },
+            "prediction_interval_95_display_scale": null,
+            "sensitivity_analysis": {
+                "status": "NOT_COMPUTED_FEWER_THAN_THREE_STUDIES",
+                "method": "DER_SIMONIAN_LAIRD_LEAVE_ONE_STUDY_OUT",
+                "results": []
+            },
             "certainty_interpretation": "NOT_AUTOMATICALLY_UPDATED; GRADE judgement remains reviewer-entered",
             "limitations": [
                 "One study is not a meta-analysis and no pooled estimate has been computed.",
@@ -795,7 +805,7 @@ mod tests {
     #[test]
     fn leave_one_out_refits_each_study_and_withholds_small_samples() {
         let rows = vec![
-            ("s1".to_string(), "r1".to_string(), "src1".to_string(), 1.0, 0.5, 100),
+            ("s1".to_string(), "r1".to_string(), "src1".to_string(), 1.0, 0.5, 100u64),
             ("s2".to_string(), "r2".to_string(), "src2".to_string(), 2.0, 0.5, 100),
             ("s3".to_string(), "r3".to_string(), "src3".to_string(), 8.0, 0.5, 100),
         ];
@@ -950,6 +960,8 @@ mod tests {
         assert_eq!(output["appraisal"]["selected_appraisal_tool"], "GRADE");
         assert_eq!(output["meta_analysis"]["study_count"], 1);
         assert_eq!(output["meta_analysis"]["status"], "SINGLE_STUDY_NO_POOLING");
+        assert_eq!(output["meta_analysis"]["prediction_interval_95"]["status"], "NOT_ESTIMABLE_FROM_ONE_STUDY");
+        assert_eq!(output["meta_analysis"]["sensitivity_analysis"]["status"], "NOT_COMPUTED_FEWER_THAN_THREE_STUDIES");
         assert_eq!(output["appraisal"]["final_certainty"], "MODERATE");
         assert_eq!(output["translation_pipeline"]["next_eligible_stage"], "TARGET_VALIDATION");
         assert_eq!(output["clinical_recommendation_generated"], false);
