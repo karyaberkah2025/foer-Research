@@ -13,6 +13,7 @@ mod clinical_risk_of_bias;
 mod clinical_robins_i;
 mod clinical_grade;
 mod clinical_research_workspace;
+mod systematic_review_prisma;
 mod number_theory;
 mod verifier;
 
@@ -324,6 +325,14 @@ fn run_cli() -> i32 {
             ) {
                 Ok(report) => { println!("{}", serde_json::to_string_pretty(&report).unwrap()); 0 }
                 Err(error) => { eprintln!("clinical source packet rejected: {error}"); 1 }
+            }
+        }
+        "systematic-review-prisma-validate" => {
+            if args.len() != 2 { eprintln!("systematic-review-prisma-validate syntax: systematic-review-prisma-validate <review-flow.json>"); return 2; }
+            let raw = match std::fs::read_to_string(&args[1]) { Ok(value) => value, Err(error) => { eprintln!("cannot read review flow {}: {error}", args[1]); return 2; } };
+            match systematic_review_prisma::validate_prisma_2020_flow_json(&raw) {
+                Ok(report) => { println!("{}", serde_json::to_string_pretty(&report).unwrap()); 0 }
+                Err(error) => { eprintln!("systematic review PRISMA flow rejected: {error}"); 1 }
             }
         }
         "clinical-research-workspace" => {
@@ -847,6 +856,7 @@ fn print_usage() {
     println!("        mizan clinical-robins-i-validate ASSESSMENT_JSON REGISTRY_JSON");
     println!("        mizan clinical-grade-validate ASSESSMENT_JSON");
     println!("        mizan clinical-research-workspace WORKSPACE_JSON VERIFIED_SOURCE_REPORTS_JSON");
+    println!("        mizan systematic-review-prisma-validate REVIEW_FLOW_JSON");
     println!("        mizan clinical-research-workspace WORKSPACE_JSON VERIFIED_SOURCE_REPORTS_JSON");
     println!("        mizan corpus-import MANIFEST_JSON CHUNKS_JSONL");
     println!("        mizan corpus-search TEXT [LIMIT]");
