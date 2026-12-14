@@ -97,3 +97,18 @@ This is a flow-accounting validator, not a search engine, deduplication engine, 
 Run: `mizan systematic-review-prisma-validate REVIEW_FLOW_JSON`.
 
 Reference: Page MJ et al., *The PRISMA 2020 statement: an updated guideline for reporting systematic reviews*, BMJ 2021;372:n71. https://www.prisma-statement.org/prisma-2020-flow-diagram
+
+
+## Per-record screening decisions, adjudication, and source audit trail
+
+The \`systematic-review-decisions-validate\` command validates a researcher-entered record-level decision ledger. Each record links to a source document identifier; each source document carries a source identifier, locator, and declared SHA-256 digest. Every configured reviewer must record one title/abstract decision for each record. Records advanced to full-text assessment require one full-text decision from each configured full-text reviewer.
+
+When reviewers disagree or any reviewer records \`UNCERTAIN\`, explicit adjudication is mandatory. The adjudicator must be distinct from the initial reviewers for that stage and must record a final INCLUDE or EXCLUDE decision, rationale, and timestamp. The validator rejects unnecessary adjudications, duplicate decisions, unregistered reviewers, missing votes, dangling source references, and mismatched record/decision provenance.
+
+The validator derives per-record dispositions and aggregate counts from those recorded decisions. It does not make inclusion decisions, fetch documents, authenticate reviewer identities, or independently recompute supplied SHA-256 values. A locator and digest are traceability metadata, not proof of publisher authenticity or extraction fidelity. Human reviewers retain responsibility for eligibility criteria and final selection.
+
+Input schema: \`MIZAN-SYSTEMATIC-REVIEW-DECISION-LEDGER-v1\`, version 1.
+
+Run: \`mizan systematic-review-decisions-validate DECISIONS_JSON\`.
+
+CI includes six focused regression tests for valid decisions and adjudication, missing or unnecessary conflict resolution, duplicate/unregistered reviewer decisions, broken source provenance, invalid digests, and unresolved uncertain votes.
