@@ -201,11 +201,19 @@ fn meta_analysis(input: &Value, grade_assessment: &Value) -> Result<Value, Strin
     }
 
     let mut seen = BTreeSet::new();
+    let mut study_ids = BTreeSet::new();
+    let mut study_source_ids = BTreeSet::new();
     let mut parsed = Vec::new();
     for row in rows {
         let study_id = required_text(row, "study_id", "meta-analysis study")?;
         let result_id = required_text(row, "result_id", study_id)?;
         let source_id = required_text(row, "source_id", study_id)?;
+        if !study_ids.insert(study_id.to_string()) {
+            return Err(format!("duplicate meta-analysis study_id {study_id}; one result per study is required for this outcome"));
+        }
+        if !study_source_ids.insert(source_id.to_string()) {
+            return Err(format!("duplicate meta-analysis source_id {source_id}; a primary-study source may only contribute once to this outcome"));
+        }
         if !seen.insert(result_id.to_string()) {
             return Err(format!("duplicate meta-analysis result_id {result_id}"));
         }
