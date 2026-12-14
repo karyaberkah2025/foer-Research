@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "registry_id": "MIZAN-DISEASE-RESEARCH-TARGET-REGISTRY-v1",
-  "registry_status": "SOURCE_BACKED_EXPANDED_COHORT_NOT_A_DRUG_DISCOVERY_RESULT",
+  "registry_status": "EXPANDED_REGISTRY_WITH_PENDING_HUMAN_SOURCE_REVIEW_NOT_A_DRUG_DISCOVERY_RESULT",
   "snapshot_date": "2026-12-14",
   "policy": {
     "cohort_scope": "Fifteen initial diseases across oncology, neurology, metabolic, cardiovascular, infectious, and autoimmune research; this is not a complete global disease ontology or target atlas.",
@@ -150,7 +150,7 @@
       "source_ids": [
         "med-breast-nci"
       ],
-      "review_status": "SOURCE_BACKED_INITIAL_REGISTRY_ENTRY"
+      "review_status": "PENDING_HUMAN_SOURCE_REVIEW"
     },
     {
       "disease_id": "colorectal-cancer",
@@ -162,7 +162,7 @@
       "source_ids": [
         "med-colorectal-nci"
       ],
-      "review_status": "SOURCE_BACKED_INITIAL_REGISTRY_ENTRY"
+      "review_status": "PENDING_HUMAN_SOURCE_REVIEW"
     },
     {
       "disease_id": "type-2-diabetes",
@@ -174,7 +174,7 @@
       "source_ids": [
         "med-t2d-niddk"
       ],
-      "review_status": "SOURCE_BACKED_INITIAL_REGISTRY_ENTRY"
+      "review_status": "PENDING_HUMAN_SOURCE_REVIEW"
     },
     {
       "disease_id": "coronary-artery-disease",
@@ -186,7 +186,7 @@
       "source_ids": [
         "med-cad-nhlbi"
       ],
-      "review_status": "SOURCE_BACKED_INITIAL_REGISTRY_ENTRY"
+      "review_status": "PENDING_HUMAN_SOURCE_REVIEW"
     },
     {
       "disease_id": "tuberculosis",
@@ -198,7 +198,7 @@
       "source_ids": [
         "med-tb-who"
       ],
-      "review_status": "SOURCE_BACKED_INITIAL_REGISTRY_ENTRY"
+      "review_status": "PENDING_HUMAN_SOURCE_REVIEW"
     },
     {
       "disease_id": "rheumatoid-arthritis",
@@ -210,7 +210,7 @@
       "source_ids": [
         "med-ra-niams"
       ],
-      "review_status": "SOURCE_BACKED_INITIAL_REGISTRY_ENTRY"
+      "review_status": "PENDING_HUMAN_SOURCE_REVIEW"
     }
   ],
   "targets": [
