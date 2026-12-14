@@ -42,7 +42,7 @@ The workspace computes a DerSimonian-Laird random-effects inverse-variance meta-
 
 It checks that every pooled result maps one-to-one to a GRADE evidence-set result, has the same source ID, effect estimate, sample size, and declared effect measure, and has a positive finite standard error.
 
-It reports the pooled estimate, 95% normal-approximation confidence interval, Cochran's Q, I-squared, and tau-squared. It does not change GRADE certainty. It does not yet implement prediction intervals, Hartung-Knapp adjustment, subgroup/sensitivity analysis, small-study effects, or publication-bias testing. Clinical comparability still requires reviewer judgement.
+With two or more study results, it reports the pooled estimate, 95% normal-approximation confidence interval, Cochran's Q, I-squared, and tau-squared. A single study is explicitly returned as `SINGLE_STUDY_NO_POOLING`; it is never mislabeled as a meta-analysis. It does not change GRADE certainty. It does not yet implement prediction intervals, Hartung-Knapp adjustment, subgroup/sensitivity analysis, small-study effects, or publication-bias testing. Clinical comparability still requires reviewer judgement.
 
 ### 4. Disease-registry expansion
 
