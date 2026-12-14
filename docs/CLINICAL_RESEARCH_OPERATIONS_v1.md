@@ -42,9 +42,17 @@ The workspace computes a DerSimonian-Laird random-effects inverse-variance meta-
 
 It checks that every pooled result maps one-to-one to a GRADE evidence-set result, has the same source ID, effect estimate, sample size, and declared effect measure, and has a positive finite standard error.
 
-With two or more study results, it reports the pooled estimate, 95% normal-approximation confidence interval, Cochran's Q, I-squared, and tau-squared. A single study is explicitly returned as `SINGLE_STUDY_NO_POOLING`; it is never mislabeled as a meta-analysis. It does not change GRADE certainty. It does not yet implement prediction intervals, Hartung-Knapp adjustment, subgroup/sensitivity analysis, small-study effects, or publication-bias testing. Clinical comparability still requires reviewer judgement.
+With two or more study results, it reports the pooled estimate, 95% normal-approximation confidence interval, Cochran's Q, I-squared, and tau-squared. A single study is explicitly returned as `SINGLE_STUDY_NO_POOLING`; it is never mislabeled as a meta-analysis. It does not change GRADE certainty. It reports a normal-approximation prediction interval only when at least five studies are available, explicitly labels the normal multiplier limitation, and computes a leave-one-study-out refit diagnostic when at least three studies are available. These are descriptive diagnostics, not substitutes for protocol-defined sensitivity analyses. It still does not implement Hartung-Knapp adjustment, subgroup analysis, small-study effects, or publication-bias testing. Clinical comparability still requires reviewer judgement.
 
-### 4. Disease-registry expansion
+### 4. Meta-analysis uncertainty and influence diagnostics
+
+The outcome synthesis reports the existing DerSimonian-Laird pooled estimate and heterogeneity statistics, plus two bounded diagnostics:
+- A normal-approximation 95% prediction interval is reported only for five or more studies. It is clearly labeled as a normal approximation, not a small-sample t-based interval; fewer than five studies produces an explicit not-reported status, and one study is marked not estimable.
+- Leave-one-study-out analysis refits the DerSimonian-Laird model after omitting each study, when at least three studies are available. With fewer than three, it returns an explicit not-computed status, including a single-study record.
+
+These diagnostics do not establish clinical comparability, explain why a study is influential, change GRADE certainty, or replace pre-specified sensitivity analyses. The engine still does not implement Hartung-Knapp adjustment, subgroup analysis, small-study effects, or publication-bias testing.
+
+## 5. Disease-registry expansion
 
 The canonical source-backed registry has been expanded from 9 to 15 diseases, 15 to 21 targets, and 13 to 19 registered sources. Six new disease areas were added: breast cancer, colorectal cancer, type 2 diabetes, coronary artery disease, tuberculosis, and rheumatoid arthritis. Each new disease and target is linked to registered HTTPS sources, with subtype and safety boundaries retained. The six new disease records remain `PENDING_HUMAN_SOURCE_REVIEW`; source linkage is not represented as completed expert clinical review.
 
@@ -52,7 +60,7 @@ An optional future registry extension is checked for unique disease/target/sourc
 
 The result is a preview only. It does not write to or silently alter the canonical registry. Human review of each source and clinical claim is required before a separate, reviewed registry change is merged.
 
-### 5. Research-to-experiment pipeline
+### 6. Research-to-experiment pipeline
 
 The workspace validates the ordered translational stages from target validation through post-market pharmacovigilance. It prevents a later stage from being marked AUTHORIZED before every earlier stage is authorized, and requires evidence IDs, a decision actor, and rationale for each authorization.
 
