@@ -87,3 +87,13 @@ The CI test module `clinical_research_workspace::tests` covers:
 - end-to-end GRADE evidence binding, meta-analysis, human-gated translation, and synthetic-fixture rejection by the production policy
 
 A GREEN CI result demonstrates these bounded software behaviors. It does not establish clinical efficacy, complete guideline compliance, or completion of the full medical research domain.
+
+## Systematic review selection and PRISMA 2020 flow accounting
+
+The `systematic-review-prisma-validate` command validates researcher-entered counts for database/register and other-methods pathways. It checks records identified, pre-screening removals, human versus automation title/abstract exclusions, reports sought and not retrieved, full-text exclusion reasons, and the distinction between included reports and distinct included studies. It records protocol registration, reviewer configuration, disagreement resolution, and named automation tools.
+
+This is a flow-accounting validator, not a search engine, deduplication engine, screening classifier, document retriever, eligibility adjudicator, or full PRISMA checklist. It does not authenticate reviewer identity or establish search completeness, evidence quality, or scientific conclusions. It rejects unbalanced counts and duplicate source/report identifiers.
+
+Run: `mizan systematic-review-prisma-validate REVIEW_FLOW_JSON`.
+
+Reference: Page MJ et al., *The PRISMA 2020 statement: an updated guideline for reporting systematic reviews*, BMJ 2021;372:n71. https://www.prisma-statement.org/prisma-2020-flow-diagram

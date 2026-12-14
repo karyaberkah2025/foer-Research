@@ -351,6 +351,8 @@ jobs:
           PY
       - name: Test integrated clinical research workspace, meta-analysis, registry intake, and translational gates
         run: cargo test --locked clinical_research_workspace::tests -- --test-threads=1
+      - name: Validate PRISMA 2020 systematic review flow accounting
+        run: cargo test --locked systematic_review_prisma::tests -- --test-threads=1
       - name: Validate bounded integer number theory and RAS approval provenance
         shell: bash
         run: |
