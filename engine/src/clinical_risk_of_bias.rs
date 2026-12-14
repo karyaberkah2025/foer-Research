@@ -50,11 +50,11 @@ fn text<'a>(value: &'a Value, key: &str) -> Result<&'a str, String> {
         .filter(|s| !s.is_empty()).ok_or_else(|| format!("RoB 2 assessment requires non-empty {key}"))
 }
 
-/// Design-based routing. ROBINS-I is a routing label only here; its assessor is not implemented yet.
+/// Route randomized trials to RoB 2 and non-randomized intervention cohorts to ROBINS-I.
 pub fn tool_for_study_design(design: &str) -> Option<&'static str> {
     match design {
         "RANDOMIZED_CONTROLLED_TRIAL" => Some("ROB_2"),
-        "NON_RANDOMIZED_INTERVENTION" | "PROSPECTIVE_COHORT" | "RETROSPECTIVE_COHORT" => Some("ROBINS_I_NOT_YET_IMPLEMENTED"),
+        "NON_RANDOMIZED_INTERVENTION" | "PROSPECTIVE_COHORT" | "RETROSPECTIVE_COHORT" => Some("ROBINS_I"),
         _ => None,
     }
 }
@@ -280,7 +280,9 @@ mod tests {
     #[test]
     fn routes_designs_to_tool_without_claiming_unimplemented_assessments() {
         assert_eq!(tool_for_study_design("RANDOMIZED_CONTROLLED_TRIAL"), Some("ROB_2"));
-        assert_eq!(tool_for_study_design("NON_RANDOMIZED_INTERVENTION"), Some("ROBINS_I_NOT_YET_IMPLEMENTED"));
+        assert_eq!(tool_for_study_design("NON_RANDOMIZED_INTERVENTION"), Some("ROBINS_I"));
+        assert_eq!(tool_for_study_design("PROSPECTIVE_COHORT"), Some("ROBINS_I"));
+        assert_eq!(tool_for_study_design("RETROSPECTIVE_COHORT"), Some("ROBINS_I"));
         assert_eq!(tool_for_study_design("CASE_REPORT"), None);
     }
 

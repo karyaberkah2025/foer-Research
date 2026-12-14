@@ -278,6 +278,8 @@ jobs:
           assert source_check["fixture_marker"] == "SYNTHETIC_CI_FIXTURE_NOT_ARTICLE_CONTENT"
           print("clinical evidence intake and primary-source packet integrity CLI tests passed; source authentication and extraction fidelity remain explicit human-review limits")
           PY
+      - name: Test unified clinical evidence binding and design routing
+        run: cargo test --locked clinical_evidence_binding::tests -- --test-threads=1
       - name: Validate result-specific Cochrane RoB 2 worksheet routing and structure
         shell: bash
         run: |
