@@ -46,7 +46,7 @@ With two or more study results, it reports the pooled estimate, 95% normal-appro
 
 ### 4. Disease-registry expansion
 
-The canonical source-backed registry has been expanded from 9 to 15 diseases, 15 to 21 targets, and 13 to 19 registered sources. Six new disease areas were added: breast cancer, colorectal cancer, type 2 diabetes, coronary artery disease, tuberculosis, and rheumatoid arthritis. Each new disease and target is linked to registered HTTPS sources, with subtype and safety boundaries retained.
+The canonical source-backed registry has been expanded from 9 to 15 diseases, 15 to 21 targets, and 13 to 19 registered sources. Six new disease areas were added: breast cancer, colorectal cancer, type 2 diabetes, coronary artery disease, tuberculosis, and rheumatoid arthritis. Each new disease and target is linked to registered HTTPS sources, with subtype and safety boundaries retained. The six new disease records remain `PENDING_HUMAN_SOURCE_REVIEW`; source linkage is not represented as completed expert clinical review.
 
 An optional future registry extension is checked for unique disease/target/source IDs, HTTPS source URLs, valid disease-target-source links, and a mandatory `PENDING_HUMAN_SOURCE_REVIEW` state for new diseases.
 
