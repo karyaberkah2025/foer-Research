@@ -21,7 +21,7 @@ fn reviewers(v: &Value, key: &str) -> Result<BTreeSet<String>, String> {
     Ok(out)
 }
 fn valid_sha(s: &str) -> bool { s.len()==64 && s.bytes().all(|b| b.is_ascii_hexdigit()) }
-fn choice(s: &str, who: &str) -> Result<&str,String> {
+fn choice<'a>(s: &'a str, who: &str) -> Result<&'a str,String> {
     match s { "INCLUDE"|"EXCLUDE"|"UNCERTAIN"=>Ok(s), _=>Err(format!("{who} decision must be INCLUDE, EXCLUDE, or UNCERTAIN")) }
 }
 fn stage_result(
