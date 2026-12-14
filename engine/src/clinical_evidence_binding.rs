@@ -105,6 +105,18 @@ fn verified_excerpt_index(
         let source = report.get("source_reference")
             .ok_or_else(|| format!("source report {packet_id} is missing source_reference"))?;
         let source_id = required_text(source, "source_id", &packet_id)?.to_string();
+        if source.get("source_type").and_then(Value::as_str) != Some("PRIMARY_CLINICAL_STUDY") {
+            return Err(format!("source report {packet_id} does not identify a primary clinical study"));
+        }
+        for (field, expected) in [
+            ("source_authentication_status", "NOT_INDEPENDENTLY_AUTHENTICATED_BY_MIZAN"),
+            ("extraction_fidelity_status", "NOT_INDEPENDENTLY_VERIFIED"),
+            ("source_location_status", "USER_SUPPLIED_REQUIRES_HUMAN_CONFIRMATION"),
+        ] {
+            if required_text(&report, field, &packet_id)? != expected {
+                return Err(format!("source report {packet_id} has an unsupported or overstated {field}"));
+            }
+        }
 
         for field in ["source_artifact_sha256", "extracted_text_sha256", "packet_json_sha256"] {
             let digest = required_text(&report, field, &packet_id)?;
@@ -189,8 +201,10 @@ pub fn resolve_verified_source_excerpt_ids_json(
         return Ok(json!({
             "status": "NO_EVIDENCE_REFERENCES_TO_RESOLVE",
             "source_excerpt_ids_resolved_against_verified_text": false,
+            "verification_report_authentication_status": "NOT_CRYPTOGRAPHICALLY_AUTHENTICATED_BY_BINDING_STEP",
             "reference_count": 0,
-            "resolved_references": []
+            "resolved_references": [],
+            "warning": "No excerpt references were present. This binding step does not authenticate publisher identity, source-download provenance, extraction fidelity, or the verification report itself."
         }));
     }
 
@@ -233,9 +247,12 @@ pub fn resolve_verified_source_excerpt_ids_json(
     Ok(json!({
         "status": "ALL_EVIDENCE_REFERENCES_RESOLVED_TO_VERIFIED_SOURCE_EXCERPTS",
         "source_excerpt_ids_resolved_against_verified_text": true,
+        "verification_report_authentication_status": "NOT_CRYPTOGRAPHICALLY_AUTHENTICATED_BY_BINDING_STEP",
+        "synthetic_sources_present": index.values().any(|row| row["synthetic_source"].as_bool() == Some(true)),
         "reference_count": resolved.len(),
         "source_count": report_sources.len(),
-        "resolved_references": resolved
+        "resolved_references": resolved,
+        "warning": "Every excerpt ID was matched to the supplied primary-source integrity report and source ID. The binding step does not cryptographically authenticate that report, the publisher, the source-download chain, extraction fidelity, or user-supplied page labels; human source review remains required."
     }))
 }
 
@@ -295,8 +312,11 @@ mod tests {
             "packet_id": format!("packet-{source_id}"),
             "disease_id": disease_id,
             "target_id": target_id,
-            "source_reference": {"source_id": source_id},
+            "source_reference": {"source_id": source_id, "source_type": "PRIMARY_CLINICAL_STUDY"},
             "source_identity_status": "REGISTRY_SOURCE_AND_BIBLIOGRAPHIC_IDENTIFIERS_MATCHED",
+            "source_authentication_status": "NOT_INDEPENDENTLY_AUTHENTICATED_BY_MIZAN",
+            "extraction_fidelity_status": "NOT_INDEPENDENTLY_VERIFIED",
+            "source_location_status": "USER_SUPPLIED_REQUIRES_HUMAN_CONFIRMATION",
             "source_artifact_sha256": "a".repeat(64),
             "extracted_text_sha256": "b".repeat(64),
             "packet_json_sha256": "c".repeat(64),
@@ -340,8 +360,11 @@ mod tests {
             "packet_id": format!("packet-{source_id}"),
             "disease_id": disease_id,
             "target_id": target_id,
-            "source_reference": {"source_id": source_id},
+            "source_reference": {"source_id": source_id, "source_type": "PRIMARY_CLINICAL_STUDY"},
             "source_identity_status": "REGISTRY_SOURCE_AND_BIBLIOGRAPHIC_IDENTIFIERS_MATCHED",
+            "source_authentication_status": "NOT_INDEPENDENTLY_AUTHENTICATED_BY_MIZAN",
+            "extraction_fidelity_status": "NOT_INDEPENDENTLY_VERIFIED",
+            "source_location_status": "USER_SUPPLIED_REQUIRES_HUMAN_CONFIRMATION",
             "source_artifact_sha256": "a".repeat(64),
             "extracted_text_sha256": "b".repeat(64),
             "packet_json_sha256": "c".repeat(64),
