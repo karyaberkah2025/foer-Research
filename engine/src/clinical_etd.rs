@@ -637,12 +637,15 @@ pub fn validate_clinical_etd_json(
         setting
     );
     let recommendation_summary = if direction == "NO_RECOMMENDATION" {
-        format!("The human panel recorded no recommendation for outcome {}.", outcome_id)
+        format!("The human panel recorded no recommendation for outcome {}. Panel rationale: {}",
+            outcome_id,
+            required_text(recommendation, "rationale", "EtD recommendation")?
+        )
     } else {
         format!(
-            "The human panel recorded a {} {} recommendation for the intervention.",
+            "The human panel recorded a {} recommendation: {}",
             required_text(recommendation, "strength", "EtD recommendation")?.to_ascii_lowercase(),
-            if direction == "FOR_INTERVENTION" { "in favour of" } else { "against" }
+            required_text(recommendation, "statement", "EtD recommendation")?
         )
     };
 
