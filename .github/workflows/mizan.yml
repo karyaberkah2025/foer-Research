@@ -358,6 +358,8 @@ jobs:
 
       - name: Reconcile PRISMA flow with per-record screening decisions
         run: cargo test --locked systematic_review_reconciliation::tests -- --test-threads=1
+      - name: Validate dual-reviewer clinical study data extraction and source provenance
+        run: cargo test --locked clinical_data_extraction::tests -- --test-threads=1
       - name: Validate bounded integer number theory and RAS approval provenance
         shell: bash
         run: |
