@@ -650,6 +650,7 @@ mod tests {
         assert_eq!(report["source_excerpt_binding_status"], "ALL_REFERENCED_EXCERPTS_VERIFIED");
 
         let mut invalid = input;
+        invalid["downgrade_domains"][0]["source_id"] = json!("med-pancreas-polo-primary");
         invalid["downgrade_domains"][0]["evidence_excerpt_ids"] = json!(["not-in-packet"]);
         assert!(derive_grade_certainty_json(
             &invalid.to_string(), &registry_raw, &reports_raw, true
