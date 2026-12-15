@@ -101,14 +101,31 @@ Reference: Page MJ et al., *The PRISMA 2020 statement: an updated guideline for 
 
 ## Per-record screening decisions, adjudication, and source audit trail
 
-The \`systematic-review-decisions-validate\` command validates a researcher-entered record-level decision ledger. Each record links to a source document identifier; each source document carries a source identifier, locator, and declared SHA-256 digest. Every configured reviewer must record one title/abstract decision for each record. Records advanced to full-text assessment require one full-text decision from each configured full-text reviewer.
+The `systematic-review-decisions-validate` command validates a researcher-entered record-level decision ledger. Each screened record links to a source document identifier; each source document carries a source identifier, locator, and declared SHA-256 digest. Every configured reviewer must record one title/abstract decision for each manually screened record. Records advanced to full-text assessment require one full-text decision from each configured full-text reviewer.
 
-When reviewers disagree or any reviewer records \`UNCERTAIN\`, explicit adjudication is mandatory. The adjudicator must be distinct from the initial reviewers for that stage and must record a final INCLUDE or EXCLUDE decision, rationale, and timestamp. The validator rejects unnecessary adjudications, duplicate decisions, unregistered reviewers, missing votes, dangling source references, and mismatched record/decision provenance.
+When reviewers disagree or any reviewer records `UNCERTAIN`, explicit adjudication is mandatory. The adjudicator must be distinct from the initial reviewers for that stage and must record a final INCLUDE or EXCLUDE decision, rationale, and timestamp. The validator rejects unnecessary adjudications, duplicate decisions, unregistered reviewers, missing votes, dangling source references, and mismatched record/decision provenance.
 
-The validator derives per-record dispositions and aggregate counts from those recorded decisions. It does not make inclusion decisions, fetch documents, authenticate reviewer identities, or independently recompute supplied SHA-256 values. A locator and digest are traceability metadata, not proof of publisher authenticity or extraction fidelity. Human reviewers retain responsibility for eligibility criteria and final selection.
+Optional ledger fields support `identification_path` (`DATABASES_REGISTERS` by default or `OTHER_METHODS`), `automation_exclusions[]` for records excluded by a declared screening tool, `not_retrieved_reports[]` for records whose full text could not be obtained, and `pre_screening_removals[]` for duplicate, automation-ineligible, or other records removed before reviewer screening. Automation exclusions are explicitly separate from human votes; not-retrieved records do not receive fabricated full-text decisions. Pre-screening removals retain record and source-document provenance.
 
-Input schema: \`MIZAN-SYSTEMATIC-REVIEW-DECISION-LEDGER-v1\`, version 1.
+The validator derives per-record dispositions and aggregate counts from recorded decisions. It does not make inclusion decisions, fetch documents, authenticate reviewer identities, or independently recompute supplied SHA-256 values. A locator and digest are traceability metadata, not proof of publisher authenticity or extraction fidelity. Human reviewers retain responsibility for eligibility criteria and final selection.
 
-Run: \`mizan systematic-review-decisions-validate DECISIONS_JSON\`.
+Input schema: `MIZAN-SYSTEMATIC-REVIEW-DECISION-LEDGER-v1`, version 1.
 
-CI includes six focused regression tests for valid decisions and adjudication, missing or unnecessary conflict resolution, duplicate/unregistered reviewer decisions, broken source provenance, invalid digests, and unresolved uncertain votes.
+Run: `mizan systematic-review-decisions-validate DECISIONS_JSON`.
+
+CI includes regression tests for reviewer decisions and adjudication, missing or unnecessary conflict resolution, duplicate/unregistered reviewer decisions, broken source provenance, invalid digests, unresolved uncertain votes, not-retrieved reports, automation exclusions, other-methods records, and pre-screening removals.
+
+
+## PRISMA-to-screening decision reconciliation
+
+The `systematic-review-reconciliation-validate` command cross-checks the database/register and other-methods PRISMA 2020 pathways against the per-record decision ledger. It reconciles pre-screening removals by type, human and automation screening exclusions, reports sought and not retrieved, full-text assessments and exclusion reasons, and exact included report-to-study mappings. The crosswalk must contain one row for every screened record and every pre-screening removal.
+
+Input schema: `MIZAN-PRISMA-SCREENING-RECONCILIATION-v1`, version 1. The input embeds the existing PRISMA flow and decision ledger plus `record_report_links`. A pre-screening removal carries `record_id` and matching `removal_type`; a title/abstract-excluded or automation-excluded record carries only `record_id`; a not-retrieved report requires `report_id`; a full-text-excluded record requires `report_id` and `exclusion_reason`; an included record requires `report_id` and `study_id`. Automation tool names must match a tool declared in the PRISMA screening process.
+
+Other-methods records are retained as a separate identification path and reconciled against the corresponding PRISMA counts and report/study mappings. The ledger uses the same recorded reviewer stages for those records as an internal traceability mechanism; it does not imply that PRISMA 2020 depicts a separate title/abstract screening count for the other-methods pathway.
+
+This remains a structural reconciliation of researcher-supplied records and metadata. It does not search, retrieve, authenticate source documents or reviewer identities, decide eligibility, or certify PRISMA compliance. Human review remains authoritative.
+
+Run: `mizan systematic-review-reconciliation-validate RECONCILIATION_JSON`.
+
+CI includes regression tests for balanced reconciliation, aggregate and pathway count mismatches, report/study mapping, exclusion-reason mismatches, not-retrieved reports, automation exclusions, other-methods records, pre-screening removals, and missing or duplicate record links.

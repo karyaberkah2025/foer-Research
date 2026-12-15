@@ -15,6 +15,7 @@ mod clinical_grade;
 mod clinical_research_workspace;
 mod systematic_review_prisma;
 mod systematic_review_decisions;
+mod systematic_review_reconciliation;
 mod number_theory;
 mod verifier;
 
@@ -334,6 +335,14 @@ fn run_cli() -> i32 {
             match systematic_review_decisions::validate_systematic_review_decisions_json(&raw) {
                 Ok(report) => { println!("{}", serde_json::to_string_pretty(&report).unwrap()); 0 }
                 Err(error) => { eprintln!("systematic review decisions rejected: {error}"); 1 }
+            }
+        }
+        "systematic-review-reconciliation-validate" => {
+            if args.len() != 2 { eprintln!("systematic-review-reconciliation-validate syntax: systematic-review-reconciliation-validate <reconciliation.json>"); return 2; }
+            let raw = match std::fs::read_to_string(&args[1]) { Ok(value) => value, Err(error) => { eprintln!("cannot read reconciliation {}: {error}", args[1]); return 2; } };
+            match systematic_review_reconciliation::reconcile_prisma_screening_json(&raw) {
+                Ok(report) => { println!("{}", serde_json::to_string_pretty(&report).unwrap()); 0 }
+                Err(error) => { eprintln!("systematic review reconciliation rejected: {error}"); 1 }
             }
         }
         "systematic-review-prisma-validate" => {
@@ -866,6 +875,7 @@ fn print_usage() {
     println!("        mizan clinical-grade-validate ASSESSMENT_JSON");
     println!("        mizan clinical-research-workspace WORKSPACE_JSON VERIFIED_SOURCE_REPORTS_JSON");
     println!("        mizan systematic-review-prisma-validate REVIEW_FLOW_JSON");
+    println!("        mizan systematic-review-reconciliation-validate RECONCILIATION_JSON");
     println!("        mizan systematic-review-decisions-validate DECISIONS_JSON");
     println!("        mizan clinical-research-workspace WORKSPACE_JSON VERIFIED_SOURCE_REPORTS_JSON");
     println!("        mizan corpus-import MANIFEST_JSON CHUNKS_JSONL");
