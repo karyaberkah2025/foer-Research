@@ -1,0 +1,202 @@
+{
+  "schema_version": 1,
+  "registry_id": "MIZAN-CLINICAL-ETD-DECISION-v1",
+  "decision_id": "etd-polo-pfs-synthetic",
+  "workspace_id": "workspace-etd-synthetic",
+  "disease_id": "metastatic-pancreatic-ductal-adenocarcinoma",
+  "target_id": "pdac-brca1-brca2-palb2",
+  "perspective": "CLINICAL",
+  "setting": "Synthetic specialist oncology service",
+  "population": "Adults with metastatic pancreatic adenocarcinoma and germline BRCA1/2 mutation who had not progressed during first-line platinum-based chemotherapy",
+  "intervention": "Synthetic intervention under review",
+  "comparator": "Placebo plus maintenance standard care",
+  "outcome_id": "progression-free-survival",
+  "outcome": "Progression-free survival assessed by blinded independent central review",
+  "timepoint_or_analysis": "POLO primary PFS analysis; data cut-off 2019-01-15",
+  "outcome_importance": "CRITICAL",
+  "certainty_confirmation": {
+    "derived_certainty": "HIGH",
+    "confirmed_certainty": "HIGH",
+    "reviewer_id": "synthetic-panel-chair",
+    "reviewed_on": "2026-12-15",
+    "rationale": "Synthetic test confirms the provisional certainty output.",
+    "override_evidence_items": []
+  },
+  "criteria": [
+    {
+      "criterion": "PROBLEM_PRIORITY",
+      "judgement": "YES",
+      "evidence_basis": "SUPPORTED_BY_VERIFIED_EXCERPTS",
+      "rationale": "Synthetic reviewer rationale for PROBLEM_PRIORITY.",
+      "evidence_items": [
+        {
+          "source_id": "med-pancreas-polo-primary",
+          "evidence_excerpt_ids": [
+            "synthetic-excerpt-001"
+          ]
+        }
+      ]
+    },
+    {
+      "criterion": "DESIRABLE_EFFECTS",
+      "judgement": "MODERATE",
+      "evidence_basis": "SUPPORTED_BY_VERIFIED_EXCERPTS",
+      "rationale": "Synthetic reviewer rationale for DESIRABLE_EFFECTS.",
+      "evidence_items": [
+        {
+          "source_id": "med-pancreas-polo-primary",
+          "evidence_excerpt_ids": [
+            "synthetic-excerpt-001"
+          ]
+        }
+      ]
+    },
+    {
+      "criterion": "UNDESIRABLE_EFFECTS",
+      "judgement": "SMALL",
+      "evidence_basis": "SUPPORTED_BY_VERIFIED_EXCERPTS",
+      "rationale": "Synthetic reviewer rationale for UNDESIRABLE_EFFECTS.",
+      "evidence_items": [
+        {
+          "source_id": "med-pancreas-polo-primary",
+          "evidence_excerpt_ids": [
+            "synthetic-excerpt-001"
+          ]
+        }
+      ]
+    },
+    {
+      "criterion": "VALUES",
+      "judgement": "LITTLE_VARIABILITY",
+      "evidence_basis": "SUPPORTED_BY_VERIFIED_EXCERPTS",
+      "rationale": "Synthetic reviewer rationale for VALUES.",
+      "evidence_items": [
+        {
+          "source_id": "med-pancreas-polo-primary",
+          "evidence_excerpt_ids": [
+            "synthetic-excerpt-001"
+          ]
+        }
+      ]
+    },
+    {
+      "criterion": "BALANCE_OF_EFFECTS",
+      "judgement": "PROBABLY_FAVORS_INTERVENTION",
+      "evidence_basis": "SUPPORTED_BY_VERIFIED_EXCERPTS",
+      "rationale": "Synthetic reviewer rationale for BALANCE_OF_EFFECTS.",
+      "evidence_items": [
+        {
+          "source_id": "med-pancreas-polo-primary",
+          "evidence_excerpt_ids": [
+            "synthetic-excerpt-001"
+          ]
+        }
+      ]
+    },
+    {
+      "criterion": "RESOURCES",
+      "judgement": "MODERATE_INCREASE",
+      "evidence_basis": "SUPPORTED_BY_VERIFIED_EXCERPTS",
+      "rationale": "Synthetic reviewer rationale for RESOURCES.",
+      "evidence_items": [
+        {
+          "source_id": "med-pancreas-polo-primary",
+          "evidence_excerpt_ids": [
+            "synthetic-excerpt-001"
+          ]
+        }
+      ]
+    },
+    {
+      "criterion": "EQUITY",
+      "judgement": "PROBABLY_IMPROVE",
+      "evidence_basis": "SUPPORTED_BY_VERIFIED_EXCERPTS",
+      "rationale": "Synthetic reviewer rationale for EQUITY.",
+      "evidence_items": [
+        {
+          "source_id": "med-pancreas-polo-primary",
+          "evidence_excerpt_ids": [
+            "synthetic-excerpt-001"
+          ]
+        }
+      ]
+    },
+    {
+      "criterion": "ACCEPTABILITY",
+      "judgement": "PROBABLY_ACCEPTABLE",
+      "evidence_basis": "SUPPORTED_BY_VERIFIED_EXCERPTS",
+      "rationale": "Synthetic reviewer rationale for ACCEPTABILITY.",
+      "evidence_items": [
+        {
+          "source_id": "med-pancreas-polo-primary",
+          "evidence_excerpt_ids": [
+            "synthetic-excerpt-001"
+          ]
+        }
+      ]
+    },
+    {
+      "criterion": "FEASIBILITY",
+      "judgement": "PROBABLY_FEASIBLE",
+      "evidence_basis": "SUPPORTED_BY_VERIFIED_EXCERPTS",
+      "rationale": "Synthetic reviewer rationale for FEASIBILITY.",
+      "evidence_items": [
+        {
+          "source_id": "med-pancreas-polo-primary",
+          "evidence_excerpt_ids": [
+            "synthetic-excerpt-001"
+          ]
+        }
+      ]
+    }
+  ],
+  "panel": {
+    "chair_member_id": "clinician-1",
+    "decision_method": "VOTE",
+    "quorum_required": 2,
+    "members": [
+      {
+        "member_id": "clinician-1",
+        "role": "CLINICIAN",
+        "attendance": "PRESENT",
+        "conflict_status": "NONE_DECLARED",
+        "conflict_details": "",
+        "conflict_management": "NOT_REQUIRED",
+        "vote": "FOR_INTERVENTION"
+      },
+      {
+        "member_id": "patient-1",
+        "role": "PATIENT_REPRESENTATIVE",
+        "attendance": "PRESENT",
+        "conflict_status": "NONE_DECLARED",
+        "conflict_details": "",
+        "conflict_management": "NOT_REQUIRED",
+        "vote": "FOR_INTERVENTION"
+      },
+      {
+        "member_id": "economist-1",
+        "role": "HEALTH_ECONOMIST",
+        "attendance": "PRESENT",
+        "conflict_status": "DECLARED",
+        "conflict_details": "Synthetic declared interest for conflict management test.",
+        "conflict_management": "DISCLOSED_AND_MANAGED",
+        "vote": "AGAINST_INTERVENTION"
+      }
+    ],
+    "dissenting_views": [
+      {
+        "member_id": "economist-1",
+        "summary": "Synthetic dissent on resource opportunity cost.",
+        "rationale": "Synthetic test rationale for recording dissent."
+      }
+    ]
+  },
+  "recommendation": {
+    "direction": "FOR_INTERVENTION",
+    "strength": "CONDITIONAL",
+    "statement": "Synthetic human-panel recommendation statement.",
+    "rationale": "Synthetic test only; this is not a clinical recommendation.",
+    "recorded_on": "2026-12-15"
+  },
+  "fixture_marker": "SYNTHETIC_CI_FIXTURE_NOT_CLINICAL_ASSESSMENT"
+}
