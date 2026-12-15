@@ -52,6 +52,13 @@
       ]
     },
     {
+      "criterion": "CERTAINTY_OF_EFFECTS",
+      "judgement": "HIGH",
+      "evidence_basis": "GRADE_OUTCOME_PROFILE",
+      "rationale": "The panel confirms the GRADE certainty derived from the outcome-level evidence profile.",
+      "evidence_items": []
+    },
+    {
       "criterion": "UNDESIRABLE_EFFECTS",
       "judgement": "SMALL",
       "evidence_basis": "SUPPORTED_BY_VERIFIED_EXCERPTS",
