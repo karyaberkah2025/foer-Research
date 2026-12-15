@@ -159,6 +159,16 @@ fn validate_panel(panel: &Value, recommendation: &Value) -> Result<Value, String
     if !["CONSENSUS", "VOTE"].contains(&method) {
         return Err(format!("unsupported EtD decision_method {method}"));
     }
+    let approval_threshold = required_text(panel, "approval_threshold", "EtD panel")?;
+    match method {
+        "CONSENSUS" if approval_threshold != "UNANIMOUS" => {
+            return Err("CONSENSUS decision_method requires approval_threshold=UNANIMOUS".into());
+        }
+        "VOTE" if !["SIMPLE_MAJORITY", "TWO_THIRDS", "THREE_QUARTERS"].contains(&approval_threshold) => {
+            return Err(format!("unsupported VOTE approval_threshold {approval_threshold}"));
+        }
+        _ => {}
+    }
     let quorum = panel.get("quorum_required").and_then(Value::as_u64)
         .filter(|value| *value >= 2)
         .ok_or_else(|| "EtD panel quorum_required must be an integer of at least two".to_string())?;
@@ -255,14 +265,25 @@ fn validate_panel(panel: &Value, recommendation: &Value) -> Result<Value, String
     }
 
     let participating_votes = for_votes + against_votes + abstentions;
-    let computed_direction = if participating_votes < quorum {
+    let directional_votes = for_votes + against_votes;
+    let (for_meets_threshold, against_meets_threshold) = match approval_threshold {
+        "UNANIMOUS" => (
+            for_votes > 0 && for_votes == directional_votes,
+            against_votes > 0 && against_votes == directional_votes
+        ),
+        "SIMPLE_MAJORITY" => (for_votes * 2 > directional_votes, against_votes * 2 > directional_votes),
+        "TWO_THIRDS" => (for_votes * 3 >= directional_votes * 2, against_votes * 3 >= directional_votes * 2),
+        "THREE_QUARTERS" => (for_votes * 4 >= directional_votes * 3, against_votes * 4 >= directional_votes * 3),
+        _ => unreachable!("approval_threshold was validated"),
+    };
+    let computed_direction = if participating_votes < quorum || directional_votes == 0 {
         "NO_RECOMMENDATION"
     } else {
         match method {
-            "CONSENSUS" if for_votes > 0 && against_votes == 0 && abstentions == 0 => "FOR_INTERVENTION",
-            "CONSENSUS" if against_votes > 0 && for_votes == 0 && abstentions == 0 => "AGAINST_INTERVENTION",
-            "VOTE" if for_votes > against_votes => "FOR_INTERVENTION",
-            "VOTE" if against_votes > for_votes => "AGAINST_INTERVENTION",
+            "CONSENSUS" if for_meets_threshold && against_votes == 0 && abstentions == 0 => "FOR_INTERVENTION",
+            "CONSENSUS" if against_meets_threshold && for_votes == 0 && abstentions == 0 => "AGAINST_INTERVENTION",
+            "VOTE" if for_meets_threshold => "FOR_INTERVENTION",
+            "VOTE" if against_meets_threshold => "AGAINST_INTERVENTION",
             _ => "NO_RECOMMENDATION",
         }
     };
@@ -338,6 +359,7 @@ fn validate_panel(panel: &Value, recommendation: &Value) -> Result<Value, String
     Ok(json!({
         "chair_member_id": chair_id,
         "decision_method": method,
+        "approval_threshold": approval_threshold,
         "quorum_required": quorum,
         "panel_member_count": members.len(),
         "vote_counts": {
@@ -351,9 +373,10 @@ fn validate_panel(panel: &Value, recommendation: &Value) -> Result<Value, String
         "quorum_status": if participating_votes >= quorum { "QUORUM_MET" } else { "QUORUM_NOT_MET" },
         "decision_status": match computed_direction {
             "NO_RECOMMENDATION" if participating_votes < quorum => "NO_QUORUM_NO_RECOMMENDATION",
+            "NO_RECOMMENDATION" if method == "VOTE" => "PREDEFINED_APPROVAL_THRESHOLD_NOT_MET",
             "NO_RECOMMENDATION" => "NO_CONSENSUS_NO_RECOMMENDATION",
-            _ if for_votes > 0 && against_votes > 0 => "MAJORITY_WITH_RECORDED_DISSENT",
-            _ => "UNANIMOUS_DIRECTION_RECORDED"
+            _ if for_votes > 0 && against_votes > 0 => "APPROVAL_THRESHOLD_MET_WITH_RECORDED_DISSENT",
+            _ => "APPROVAL_THRESHOLD_MET_WITHOUT_OPPOSING_VOTES"
         },
         "recommendation": {
             "direction": direction,
@@ -765,6 +788,7 @@ mod tests {
             "panel": {
                 "chair_member_id": "clinician-1",
                 "decision_method": "VOTE",
+                "approval_threshold": "SIMPLE_MAJORITY",
                 "quorum_required": 2,
                 "members": [
                     {
