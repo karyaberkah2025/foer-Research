@@ -983,7 +983,7 @@ mod tests {
         assert_eq!(report["criteria_with_verified_excerpt_support"], 8);
 
         input["criteria"][9]["evidence_basis"] = json!("SUPPORTED_BY_VERIFIED_EXCERPTS");
-        assert!(validate(&input, &workspace(), true).unwrap_err().contains("requires evidence_items"));
+        assert!(validate(&input, &workspace(), true).unwrap_err().contains("claims verified evidence but has no evidence_items"));
     }
 
     #[test]
