@@ -107,6 +107,8 @@ pub fn reconcile_prisma_screening_json(raw:&str)->Result<Value,String>{
    },
    "NOT_RETRIEVED"=>{
     let rid=req(link,"report_id",id)?;
+    let ledger_report=req(record.get("not_retrieved_report").ok_or_else(||format!("{id} not-retrieved metadata missing"))?,"report_id",id)?;
+    if rid!=ledger_report{return Err(format!("{id} crosswalk report_id does not match the ledger retrieval outcome"));}
     if link.get("study_id").is_some()||link.get("exclusion_reason").is_some(){return Err(format!("{id} not-retrieved report cannot have study_id or exclusion_reason"));}
     if !seen_reports.insert(rid.to_string()){return Err(format!("duplicate report_id {rid}"));}
     normalized.push(json!({"record_id":id,"report_id":rid,"identification_path":path,"final_disposition":disposition}));
