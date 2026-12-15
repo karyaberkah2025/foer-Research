@@ -350,7 +350,12 @@ pub fn derive_grade_certainty_from_validated_profile_json(
             .find(|row| row["domain"].as_str() == Some(domain_name))
             .ok_or_else(|| format!("GRADE derivation is missing upgrade domain {domain_name}"))?;
         let judgement = required_text(row, "judgement", domain_name)?;
-        let declared_levels = row.get("upgrade_levels").and_then(Value::as_u64).unwrap_or(0);
+        let declared_levels = match row.get("upgrade_levels") {
+            None => 0,
+            Some(value) => value.as_u64().ok_or_else(|| {
+                format!("{domain_name} upgrade_levels must be a non-negative integer")
+            })?,
+        };
         let levels = match judgement {
             "NOT_APPLICABLE" => {
                 if declared_levels != 0 {
@@ -500,6 +505,15 @@ mod tests {
     }
 
     #[test]
+    fn derives_without_legacy_final_certainty_field() {
+        let mut input = derivation_fixture();
+        input.as_object_mut().unwrap().remove("final_certainty");
+        let report = run_derivation(&input).unwrap();
+        assert_eq!(report["derived_certainty"], "HIGH");
+        assert_eq!(report["legacy_reviewer_final_certainty_ignored"], Value::Null);
+    }
+
+    #[test]
     fn derives_high_for_fully_assessed_rct_without_downgrade_concerns() {
         let input = derivation_fixture();
         let report = run_derivation(&input).unwrap();
@@ -567,6 +581,17 @@ mod tests {
     }
 
     #[test]
+    fn rejects_non_integer_upgrade_levels_even_when_domain_is_not_applicable() {
+        let mut input = derivation_fixture();
+        input["upgrade_domains"][0]["upgrade_levels"] = json!(-1);
+        assert!(run_derivation(&input).unwrap_err().contains("must be a non-negative integer"));
+
+        let mut input = derivation_fixture();
+        input["upgrade_domains"][0]["upgrade_levels"] = json!("0");
+        assert!(run_derivation(&input).unwrap_err().contains("must be a non-negative integer"));
+    }
+
+    #[test]
     fn rejects_upgrade_without_explicit_level_and_invalid_level_mapping() {
         let mut input = derivation_fixture();
         input["upgrade_domains"][0]["judgement"] = json!("POSSIBLE");
@@ -614,6 +639,9 @@ mod tests {
             include_str!("../tests/fixtures/clinical-source-extract.txt"),
         ).unwrap();
         let reports_raw = json!([verified]).to_string();
+        assert!(derive_grade_certainty_json(
+            &input.to_string(), &registry_raw, &reports_raw, false
+        ).unwrap_err().contains("synthetic"));
         let report = derive_grade_certainty_json(
             &input.to_string(), &registry_raw, &reports_raw, true
         ).unwrap();
