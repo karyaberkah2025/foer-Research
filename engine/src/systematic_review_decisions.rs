@@ -84,6 +84,22 @@ pub fn validate_systematic_review_decisions_json(raw: &str) -> Result<Value,Stri
         if records.insert(id.clone(),r.clone()).is_some() { return Err(format!("duplicate record_id {id}")); }
     }
     if records.is_empty() { return Err("at least one screened record is required".into()); }
+    let removal_rows=input.get("pre_screening_removals").map(|v|v.as_array()
+        .ok_or("pre_screening_removals must be an array")).transpose()?.cloned().unwrap_or_default();
+    let mut pre_screening_removals=BTreeMap::<String,Value>::new();
+    for row in &removal_rows {
+        let id=req(row,"record_id","pre-screening removal")?.to_string();
+        let doc=req(row,"source_document_id",&id)?;
+        if !docs.contains_key(doc) { return Err(format!("pre-screening removal {id} references unknown source document {doc}")); }
+        if records.contains_key(&id) { return Err(format!("record {id} cannot be both screened and removed before screening")); }
+        let kind=req(row,"removal_type",&id)?;
+        if kind!="DUPLICATE" && kind!="AUTOMATION_INELIGIBLE" && kind!="OTHER" {
+            return Err(format!("{id} removal_type must be DUPLICATE, AUTOMATION_INELIGIBLE, or OTHER"));
+        }
+        req(row,"rationale",&id)?;
+        if kind=="AUTOMATION_INELIGIBLE" { req(row,"tool_name",&id)?; req(row,"decided_at",&id)?; }
+        if pre_screening_removals.insert(id.clone(),row.clone()).is_some() { return Err(format!("duplicate pre-screening removal for {id}")); }
+    }
     let decisions=arr(&input,"decisions","decision ledger")?;
     let mut decision_ids=BTreeSet::new();
     for d in decisions {
@@ -184,8 +200,11 @@ pub fn validate_systematic_review_decisions_json(raw: &str) -> Result<Value,Stri
             "other_methods_records_identified":records.values().filter(|r|r.get("identification_path").and_then(Value::as_str)==Some("OTHER_METHODS")).count(),
             "other_methods_records_excluded_at_triage":other_title_excluded,"other_methods_reports_sought_for_retrieval":other_sought,"other_methods_reports_not_retrieved":other_not_retrieved,
             "other_methods_reports_assessed_full_text":other_assessed,"other_methods_reports_excluded_full_text":other_excluded,
-            "other_methods_reports_included":other_included},
-        "records":output,"conflict_resolution_count":used.len(),
+            "other_methods_reports_included":other_included,
+            "pre_screening_duplicates":pre_screening_removals.values().filter(|r|r["removal_type"]=="DUPLICATE").count(),
+            "pre_screening_automation_ineligible":pre_screening_removals.values().filter(|r|r["removal_type"]=="AUTOMATION_INELIGIBLE").count(),
+            "pre_screening_other_removals":pre_screening_removals.values().filter(|r|r["removal_type"]=="OTHER").count()},
+        "records":output,"pre_screening_removals":pre_screening_removals.values().cloned().collect::<Vec<_>>(),"conflict_resolution_count":used.len(),
         "human_authority":{"reviewer_identity_authenticated":false,"eligibility_decision_inferred_by_mizan":false,
             "final_selection_authorized_by_mizan":false,"human_review_required":true},
         "limitations":[
