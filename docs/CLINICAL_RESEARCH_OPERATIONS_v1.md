@@ -33,7 +33,30 @@ Optional RoB 2 and ROBINS-I assessments are passed through the already existing 
 
 Important boundary: the existing RoB 2 and ROBINS-I modules remain structured reviewer worksheets. Their official signalling algorithms and automatic domain/overall judgement derivation are not implemented by this package. The workspace does not fabricate judgements.
 
-### 3. Outcome-level evidence synthesis
+### 3. Outcome-level GRADE certainty derivation v1
+
+Run: `mizan clinical-grade-derive ASSESSMENT_JSON VERIFIED_SOURCE_REPORTS_JSON`.
+
+The command first validates the existing outcome-level GRADE assessment and resolves every evidence excerpt against the supplied verified source-packet reports. Production mode rejects synthetic source packets. The optional `--allow-synthetic-fixtures` flag is reserved for CI and explicit test fixtures.
+
+The derivation is fail-closed. All five downgrade domains (risk of bias, inconsistency, indirectness, imprecision, and publication bias) and all three upgrade domains (large effect, dose-response, and plausible residual confounding) must have explicit reviewer judgements. Any `NOT_ASSESSED` domain, unassessed study-level risk-of-bias judgement, or unbound excerpt blocks derivation. The command does not infer missing judgements from confidence intervals, sample sizes, or signalling-question responses.
+
+MIZAN v1 applies a transparent arithmetic policy to those reviewer decisions:
+- RCT evidence starts HIGH; the supported intervention-cohort evidence set starts LOW.
+- A SERIOUS downgrade contributes one level; VERY_SERIOUS contributes two. Total downgrading is capped at three levels (VERY_LOW).
+- Upgrading is restricted to observational evidence, requires an explicit `upgrade_levels` value on every applicable upgrade domain, and is capped at two levels overall. LARGE_EFFECT may contribute one or two levels; DOSE_RESPONSE and PLAUSIBLE_RESIDUAL_CONFOUNDING may contribute one level each.
+- No upgrade is applied when any downgrade level is applied. RCT upgrade domains must be NOT_APPLICABLE.
+
+The legacy reviewer-entered `final_certainty` field is optional for this command and is never used as the derived result. The output records the starting level, each domain contribution, raw and applied totals, derivation policy, evidence-binding status, and the provisional derived certainty. A human review group must confirm the final certainty; this command does not make clinical conclusions or recommendations.
+
+This v1 policy is deterministic aggregation of reviewer-assigned domain levels, not an implementation of every context-sensitive GRADE deliberation rule. It currently does not support mixed design sets, diagnostic/prognostic/qualitative evidence frameworks, ROBINS-I-based high starting certainty for selected observational bodies, or GRADE Evidence-to-Decision recommendations. Reviewers remain responsible for clinical comparability, domain judgements, and any justified departures from the default arithmetic policy.
+
+References:
+- CDC ACIP GRADE Handbook, Chapter 7, criteria for determining certainty: https://www.cdc.gov/acip-grade-handbook/hcp/chapter-7-grade-criteria-determining-certainty-of-evidence/
+- CDC ACIP GRADE Handbook, Chapter 9, domains increasing certainty: https://www.cdc.gov/acip-grade-handbook/hcp/chapter-9-domains-increasing-ones-certainty-in-the-evidence/
+- NHMRC, Assessing certainty of evidence: https://www.nhmrc.gov.au/guidelinesforguidelines/develop/assessing-certainty-evidence
+
+### 4. Outcome-level evidence synthesis
 
 The workspace computes a DerSimonian-Laird random-effects inverse-variance meta-analysis for:
 - risk ratios, odds ratios, and hazard ratios (input estimates on the ratio scale; standard errors on the log scale)
@@ -44,7 +67,7 @@ It checks that every pooled result maps one-to-one to a GRADE evidence-set resul
 
 With two or more study results, it reports the pooled estimate, 95% normal-approximation confidence interval, Cochran's Q, I-squared, and tau-squared. A single study is explicitly returned as `SINGLE_STUDY_NO_POOLING`; it is never mislabeled as a meta-analysis. It does not change GRADE certainty. It reports a normal-approximation prediction interval only when at least five studies are available, explicitly labels the normal multiplier limitation, and computes a leave-one-study-out refit diagnostic when at least three studies are available. These are descriptive diagnostics, not substitutes for protocol-defined sensitivity analyses. It still does not implement Hartung-Knapp adjustment, subgroup analysis, small-study effects, or publication-bias testing. Clinical comparability still requires reviewer judgement.
 
-### 4. Meta-analysis uncertainty and influence diagnostics
+### 5. Meta-analysis uncertainty and influence diagnostics
 
 The outcome synthesis reports the existing DerSimonian-Laird pooled estimate and heterogeneity statistics, plus two bounded diagnostics:
 - A normal-approximation 95% prediction interval is reported only for five or more studies. It is clearly labeled as a normal approximation, not a small-sample t-based interval; fewer than five studies produces an explicit not-reported status, and one study is marked not estimable.
@@ -52,7 +75,7 @@ The outcome synthesis reports the existing DerSimonian-Laird pooled estimate and
 
 These diagnostics do not establish clinical comparability, explain why a study is influential, change GRADE certainty, or replace pre-specified sensitivity analyses. The engine still does not implement Hartung-Knapp adjustment, subgroup analysis, small-study effects, or publication-bias testing.
 
-## 5. Disease-registry expansion
+## 6. Disease-registry expansion
 
 The canonical source-backed registry has been expanded from 9 to 15 diseases, 15 to 21 targets, and 13 to 19 registered sources. Six new disease areas were added: breast cancer, colorectal cancer, type 2 diabetes, coronary artery disease, tuberculosis, and rheumatoid arthritis. Each new disease and target is linked to registered HTTPS sources, with subtype and safety boundaries retained. The six new disease records remain `PENDING_HUMAN_SOURCE_REVIEW`; source linkage is not represented as completed expert clinical review.
 
@@ -60,7 +83,7 @@ An optional future registry extension is checked for unique disease/target/sourc
 
 The result is a preview only. It does not write to or silently alter the canonical registry. Human review of each source and clinical claim is required before a separate, reviewed registry change is merged.
 
-### 6. Research-to-experiment pipeline
+### 7. Research-to-experiment pipeline
 
 The workspace validates the ordered translational stages from target validation through post-market pharmacovigilance. It prevents a later stage from being marked AUTHORIZED before every earlier stage is authorized, and requires evidence IDs, a decision actor, and rationale for each authorization.
 
@@ -86,7 +109,7 @@ The CI test module `clinical_research_workspace::tests` covers:
 - current registry disease/target/source referential integrity
 - end-to-end GRADE evidence binding, meta-analysis, human-gated translation, and synthetic-fixture rejection by the production policy
 
-A GREEN CI result demonstrates these bounded software behaviors. It does not establish clinical efficacy, complete guideline compliance, or completion of the full medical research domain.
+The CI workflow separately tests the GRADE derivation arithmetic, all three upgrade constraints, downgrade caps, incomplete-domain rejection, legacy-field non-use, and source-excerpt binding. A GREEN CI result demonstrates these bounded software behaviors. It does not establish clinical efficacy, complete guideline compliance, or completion of the full medical research domain.
 
 ## Systematic review selection and PRISMA 2020 flow accounting
 
