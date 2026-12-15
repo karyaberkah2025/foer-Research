@@ -331,9 +331,19 @@ jobs:
           cargo test --locked clinical_grade::tests -- --test-threads=1
           mkdir -p .mizan
           cargo run --locked -- clinical-grade-validate tests/fixtures/grade-synthetic-assessment.json > .mizan/grade-synthetic.json
+          cargo run --locked -- clinical-grade-derive tests/fixtures/grade-certainty-synthetic-assessment.json .mizan/clinical-source-verification.json --allow-synthetic-fixtures > .mizan/grade-certainty-derived.json
           python3 - <<'PY'
           import json, pathlib
           report=json.loads(pathlib.Path(".mizan/grade-synthetic.json").read_text())
+          derived=json.loads(pathlib.Path(".mizan/grade-certainty-derived.json").read_text())
+          assert derived["report_status"] == "GRADE_CERTAINTY_DERIVED_PROVISIONAL_REQUIRES_HUMAN_CONFIRMATION"
+          assert derived["schema"] == "MIZAN-GRADE-CERTAINTY-DERIVATION-v1"
+          assert derived["starting_certainty"] == "HIGH" and derived["derived_certainty"] == "HIGH"
+          assert derived["legacy_reviewer_final_certainty_ignored"] == "VERY_LOW"
+          assert derived["source_excerpt_ids_resolved_against_verified_text"] is True
+          assert derived["clinical_conclusion_inferred"] is False
+          assert derived["clinical_recommendation_generated"] is False
+          assert derived["human_confirmation_required_before_acceptance"] is True
           assert report["report_status"] == "GRADE_OUTCOME_PROFILE_VALIDATED_REVIEWER_ENTERED_NOT_ALGORITHM_DERIVED"
           assert report["outcome_id"] == "progression-free-survival"
           assert report["evidence_count"] == 1
@@ -347,7 +357,7 @@ jobs:
           assert report["source_excerpt_ids_resolved_against_verified_text"] is False
           assert report["clinical_conclusion_inferred"] is False and report["clinical_recommendation_generated"] is False
           assert report["fixture_marker"] == "SYNTHETIC_CI_FIXTURE_NOT_CLINICAL_ASSESSMENT"
-          print("outcome-specific GRADE profile structure and reviewer-input provenance validated; no pooled estimate or certainty calculation claimed")
+          print("GRADE outcome profile validated; v1 certainty derivation, evidence binding, fail-closed domain completeness, and human-confirmation gate verified")
           PY
       - name: Test integrated clinical research workspace, meta-analysis, registry intake, and translational gates
         run: cargo test --locked clinical_research_workspace::tests -- --test-threads=1
