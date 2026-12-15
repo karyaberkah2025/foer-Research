@@ -265,6 +265,208 @@ pub fn validate_grade_outcome_json(input_raw: &str, registry_raw: &str) -> Resul
     }))
 }
 
+
+/// Derive an outcome-level certainty rating from explicit reviewer-entered GRADE domain decisions.
+/// This is deterministic aggregation under the MIZAN v1 policy; it does not infer domain judgements.
+pub fn derive_grade_certainty_from_validated_profile_json(
+    input_raw: &str,
+    validated_profile: &Value,
+) -> Result<Value, String> {
+    let input: Value = serde_json::from_str(input_raw)
+        .map_err(|error| format!("invalid GRADE derivation input JSON: {error}"))?;
+
+    let design_rows = validated_profile.get("study_design_set").and_then(Value::as_array)
+        .ok_or_else(|| "validated GRADE profile is missing study_design_set".to_string())?;
+    let designs = design_rows.iter().filter_map(Value::as_str).collect::<BTreeSet<_>>();
+    if designs.is_empty() || designs.len() != design_rows.len() {
+        return Err("GRADE derivation requires a non-empty, valid study_design_set".into());
+    }
+    let randomized = designs.len() == 1 && designs.contains("RANDOMIZED_CONTROLLED_TRIAL");
+    let observational = designs.iter().all(|design| matches!(
+        *design,
+        "NON_RANDOMIZED_INTERVENTION" | "PROSPECTIVE_COHORT" | "RETROSPECTIVE_COHORT"
+    ));
+    if !randomized && !observational {
+        return Err("GRADE v1 derivation requires a homogeneous RCT or intervention-cohort evidence set".into());
+    }
+
+    let evidence_set = input.get("evidence_set").and_then(Value::as_array)
+        .ok_or_else(|| "GRADE derivation requires evidence_set array".to_string())?;
+    for row in evidence_set {
+        let result_id = required_text(row, "result_id", "GRADE evidence_set")?;
+        let judgement = required_text(row, "risk_of_bias_judgement", result_id)?;
+        if judgement == "NOT_ASSESSED" || judgement == "NO_INFORMATION" {
+            return Err(format!("GRADE derivation requires an assessed risk-of-bias judgement for result {result_id}"));
+        }
+    }
+
+    let downgrade_rows = input.get("downgrade_domains").and_then(Value::as_array)
+        .ok_or_else(|| "GRADE derivation requires downgrade_domains array".to_string())?;
+    if downgrade_rows.len() != DOWNGRADE_DOMAINS.len() {
+        return Err("GRADE derivation requires all five downgrade domains".into());
+    }
+    let mut downgrade_total_raw = 0u8;
+    let mut downgrade_contributions = Vec::with_capacity(DOWNGRADE_DOMAINS.len());
+    for domain_name in DOWNGRADE_DOMAINS {
+        let row = downgrade_rows.iter()
+            .find(|row| row["domain"].as_str() == Some(domain_name))
+            .ok_or_else(|| format!("GRADE derivation is missing downgrade domain {domain_name}"))?;
+        let judgement = required_text(row, "judgement", domain_name)?;
+        let levels = match judgement {
+            "NOT_SERIOUS" => 0,
+            "SERIOUS" => 1,
+            "VERY_SERIOUS" => 2,
+            "NOT_ASSESSED" => return Err(format!("GRADE derivation cannot proceed: {domain_name} is NOT_ASSESSED")),
+            other => return Err(format!("unsupported GRADE downgrade judgement {other} for {domain_name}")),
+        };
+        downgrade_total_raw = downgrade_total_raw.saturating_add(levels);
+        downgrade_contributions.push(json!({
+            "domain": domain_name,
+            "judgement": judgement,
+            "certainty_levels_deducted": levels,
+            "rationale": row["rationale"],
+            "evidence_excerpt_ids": row["evidence_excerpt_ids"]
+        }));
+    }
+    // GRADE has four certainty categories; repeated concerns cannot lower the rating below VERY_LOW.
+    let downgrade_levels_applied = downgrade_total_raw.min(3);
+
+    let upgrade_rows = input.get("upgrade_domains").and_then(Value::as_array)
+        .ok_or_else(|| "GRADE derivation requires upgrade_domains array".to_string())?;
+    if upgrade_rows.len() != UPGRADE_DOMAINS.len() {
+        return Err("GRADE derivation requires all three upgrade domains".into());
+    }
+    let mut upgrade_total_raw = 0u8;
+    let mut upgrade_contributions = Vec::with_capacity(UPGRADE_DOMAINS.len());
+    for domain_name in UPGRADE_DOMAINS {
+        let row = upgrade_rows.iter()
+            .find(|row| row["domain"].as_str() == Some(domain_name))
+            .ok_or_else(|| format!("GRADE derivation is missing upgrade domain {domain_name}"))?;
+        let judgement = required_text(row, "judgement", domain_name)?;
+        let declared_levels = row.get("upgrade_levels").and_then(Value::as_u64).unwrap_or(0);
+        let levels = match judgement {
+            "NOT_APPLICABLE" => {
+                if declared_levels != 0 {
+                    return Err(format!("{domain_name} is NOT_APPLICABLE and must not declare upgrade_levels"));
+                }
+                0u8
+            }
+            "NOT_ASSESSED" => return Err(format!("GRADE derivation cannot proceed: {domain_name} is NOT_ASSESSED")),
+            "POSSIBLE" => {
+                if declared_levels != 1 {
+                    return Err(format!("{domain_name} with POSSIBLE judgement requires upgrade_levels=1"));
+                }
+                1u8
+            }
+            "STRONG" => {
+                let maximum = if *domain_name == "LARGE_EFFECT" { 2 } else { 1 };
+                if declared_levels == 0 || declared_levels > maximum {
+                    return Err(format!("{domain_name} with STRONG judgement requires upgrade_levels between 1 and {maximum}"));
+                }
+                declared_levels as u8
+            }
+            other => return Err(format!("unsupported GRADE upgrade judgement {other} for {domain_name}")),
+        };
+        if randomized && levels > 0 {
+            return Err(format!("GRADE v1 does not apply observational upgrade criteria to RCT evidence; {domain_name} must be NOT_APPLICABLE"));
+        }
+        upgrade_total_raw = upgrade_total_raw.saturating_add(levels);
+        upgrade_contributions.push(json!({
+            "domain": domain_name,
+            "judgement": judgement,
+            "certainty_levels_added": levels,
+            "rationale": row["rationale"],
+            "evidence_excerpt_ids": row["evidence_excerpt_ids"]
+        }));
+    }
+    // Conservative v1 policy: do not offset any downgrade concern with upgrade criteria.
+    if downgrade_levels_applied > 0 && upgrade_total_raw > 0 {
+        return Err("GRADE v1 does not combine upgrades with any downgrade concern; resolve the downgrade assessment first".into());
+    }
+    if randomized && upgrade_total_raw > 0 {
+        return Err("GRADE v1 upgrade criteria are restricted to observational evidence".into());
+    }
+    let upgrade_levels_applied = upgrade_total_raw.min(2);
+
+    let starting_certainty = if randomized { "HIGH" } else { "LOW" };
+    let starting_rank: i8 = if randomized { 3 } else { 1 };
+    let derived_rank = (starting_rank - downgrade_levels_applied as i8 + upgrade_levels_applied as i8).clamp(0, 3);
+    let derived_certainty = match derived_rank {
+        3 => "HIGH",
+        2 => "MODERATE",
+        1 => "LOW",
+        _ => "VERY_LOW",
+    };
+
+    Ok(json!({
+        "report_status": "GRADE_CERTAINTY_DERIVED_PROVISIONAL_REQUIRES_HUMAN_CONFIRMATION",
+        "schema": "MIZAN-GRADE-CERTAINTY-DERIVATION-v1",
+        "assessment_id": validated_profile["assessment_id"],
+        "disease_id": validated_profile["disease_id"],
+        "target_id": validated_profile["target_id"],
+        "outcome_id": validated_profile["outcome_id"],
+        "outcome": validated_profile["outcome"],
+        "study_design_set": design_rows,
+        "starting_certainty": starting_certainty,
+        "starting_certainty_basis": if randomized {
+            "STANDARD_GRADE_RANDOMIZED_TRIAL_BASELINE_HIGH"
+        } else {
+            "STANDARD_GRADE_OBSERVATIONAL_BASELINE_LOW"
+        },
+        "downgrade_domains": downgrade_contributions,
+        "downgrade_levels_raw": downgrade_total_raw,
+        "downgrade_levels_applied": downgrade_levels_applied,
+        "upgrade_domains": upgrade_contributions,
+        "upgrade_levels_raw": upgrade_total_raw,
+        "upgrade_levels_applied": upgrade_levels_applied,
+        "derived_certainty": derived_certainty,
+        "derived_certainty_rank": derived_rank,
+        "derivation_policy": "MIZAN_GRADE_REVIEWER_RATING_AGGREGATION_v1",
+        "aggregation_rules": {
+            "serious_downgrade": 1,
+            "very_serious_downgrade": 2,
+            "maximum_total_downgrade": 3,
+            "observational_upgrade_only": true,
+            "large_effect_maximum_upgrade": 2,
+            "dose_response_maximum_upgrade": 1,
+            "plausible_residual_confounding_maximum_upgrade": 1,
+            "maximum_total_upgrade": 2,
+            "upgrade_blocked_when_any_downgrade_is_applied": true,
+            "unassessed_domains_block_derivation": true
+        },
+        "legacy_reviewer_final_certainty_ignored": input["final_certainty"],
+        "final_certainty_provenance": "MIZAN_POLICY_ARITHMETIC_FROM_REVIEWER_ASSIGNED_DOMAIN_LEVELS_NOT_AUTOMATIC_CLINICAL_JUDGEMENT",
+        "reviewer_domain_judgements_algorithmically_inferred": false,
+        "risk_of_bias_recalculated": false,
+        "human_review_required": true,
+        "human_confirmation_required_before_acceptance": true,
+        "clinical_conclusion_inferred": false,
+        "clinical_recommendation_generated": false,
+        "warning": "This provisional certainty is a deterministic aggregation of explicit reviewer-assigned GRADE domain levels under the documented MIZAN v1 policy. MIZAN does not infer clinical domain judgements, authenticate reviewers, or replace expert GRADE deliberation. A human review group must confirm the final rating."
+    }))
+}
+
+/// Production entry point: validate GRADE input, bind all excerpt references to verified source packets,
+/// then derive the provisional certainty rating. Synthetic packets are rejected by default.
+pub fn derive_grade_certainty_json(
+    assessment_raw: &str,
+    registry_raw: &str,
+    verified_reports_raw: &str,
+    allow_synthetic: bool,
+) -> Result<Value, String> {
+    let validated = crate::clinical_evidence_binding::validate_and_bind_appraisal_json(
+        "GRADE", assessment_raw, registry_raw, verified_reports_raw, allow_synthetic
+    )?;
+    if validated.get("source_excerpt_ids_resolved_against_verified_text").and_then(Value::as_bool) != Some(true) {
+        return Err("GRADE certainty derivation requires every evidence excerpt to resolve against verified source packets".into());
+    }
+    let mut report = derive_grade_certainty_from_validated_profile_json(assessment_raw, &validated)?;
+    report["evidence_binding"] = validated["evidence_binding"].clone();
+    report["source_excerpt_ids_resolved_against_verified_text"] = json!(true);
+    report["source_excerpt_binding_status"] = json!("ALL_REFERENCED_EXCERPTS_VERIFIED");
+    Ok(report)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
