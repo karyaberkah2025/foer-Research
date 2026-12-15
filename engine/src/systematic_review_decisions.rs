@@ -255,6 +255,35 @@ mod tests {
         let mut v=fixture(); v["decisions"][0]["source_document_id"]=json!("d2");
         assert!(validate_systematic_review_decisions_json(&v.to_string()).unwrap_err().contains("does not match"));
     }
+
+    #[test] fn supports_report_not_retrieved_without_full_text_decisions() {
+        let mut v=fixture();
+        v["decisions"].as_array_mut().unwrap().retain(|d| !(d["record_id"]=="r3" && d["stage"]=="FULL_TEXT"));
+        v["not_retrieved_reports"]=json!([{"record_id":"r3","report_id":"report-r3","rationale":"Full text unavailable after documented attempts."}]);
+        let r=validate_systematic_review_decisions_json(&v.to_string()).unwrap();
+        assert_eq!(r["counts"]["reports_not_retrieved"],1);
+        assert_eq!(r["counts"]["reports_assessed_full_text"],1);
+        assert_eq!(r["records"][2]["final_disposition"],"NOT_RETRIEVED");
+    }
+    #[test] fn supports_explicit_automation_exclusion_without_human_votes() {
+        let mut v=fixture();
+        v["decisions"].as_array_mut().unwrap().retain(|d| d["record_id"]!="r1");
+        v["automation_exclusions"]=json!([{"record_id":"r1","tool_name":"deduplication software","rationale":"Duplicate detected by configured rule.","decided_at":"2026-12-15T00:20:00Z"}]);
+        let r=validate_systematic_review_decisions_json(&v.to_string()).unwrap();
+        assert_eq!(r["counts"]["records_excluded_automation"],1);
+        assert_eq!(r["counts"]["records_screened_title_abstract"],3);
+        assert_eq!(r["records"][0]["final_disposition"],"EXCLUDED_BY_AUTOMATION");
+    }
+    #[test] fn separates_other_methods_pathway_counts() {
+        let mut v=fixture();
+        v["records"][2]["identification_path"]=json!("OTHER_METHODS");
+        let r=validate_systematic_review_decisions_json(&v.to_string()).unwrap();
+        assert_eq!(r["counts"]["records_screened_title_abstract"],2);
+        assert_eq!(r["counts"]["other_methods_records_identified"],1);
+        assert_eq!(r["counts"]["other_methods_reports_sought_for_retrieval"],1);
+        assert_eq!(r["counts"]["other_methods_reports_assessed_full_text"],1);
+        assert_eq!(r["counts"]["other_methods_reports_included"],1);
+    }
     #[test] fn rejects_invalid_digest_and_uncertain_vote_without_adjudication() {
         let mut v=fixture(); v["source_documents"][0]["sha256"]=json!("not-a-digest");
         assert!(validate_systematic_review_decisions_json(&v.to_string()).unwrap_err().contains("64 hexadecimal"));
