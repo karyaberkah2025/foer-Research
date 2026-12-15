@@ -182,8 +182,8 @@ fn validate_panel(panel: &Value, recommendation: &Value) -> Result<Value, String
                 if !["DISCLOSED_AND_MANAGED", "RECUSED_FROM_VOTE", "RECUSED_FROM_DELIBERATION"].contains(&management) {
                     return Err(format!("panel member {member_id} has invalid conflict_management"));
                 }
-                if management.starts_with("RECUSED") && vote != "RECUSED" {
-                    return Err(format!("panel member {member_id} must have vote=RECUSED under {management}"));
+                if attendance == "PRESENT" && management.starts_with("RECUSED") && vote != "RECUSED" {
+                    return Err(format!("present panel member {member_id} must have vote=RECUSED under {management}"));
                 }
             }
             other => return Err(format!("panel member {member_id} has unsupported conflict_status {other}")),
@@ -459,6 +459,15 @@ pub fn validate_clinical_etd_json(
     let panel = decision.get("panel")
         .ok_or_else(|| "EtD requires panel membership, votes, and conflict-of-interest records".to_string())?;
     let panel_report = validate_panel(panel, recommendation)?;
+    let confirmer_is_present_panel_member = panel_report["panel_members"].as_array()
+        .is_some_and(|members| members.iter().any(|member| {
+            member["member_id"].as_str() == Some(confirmation_reviewer)
+                && member["attendance"].as_str() == Some("PRESENT")
+                && member["vote"].as_str() != Some("RECUSED")
+        }));
+    if !confirmer_is_present_panel_member {
+        return Err(format!("certainty reviewer {confirmation_reviewer} must be a present, non-recused EtD panel member"));
+    }
     let direction = required_text(recommendation, "direction", "EtD recommendation")?;
     if direction != "NO_RECOMMENDATION" && supported_effect_count == 0 {
         return Err("a FOR/AGAINST recommendation requires verified excerpt support for desirable or undesirable effects".into());
