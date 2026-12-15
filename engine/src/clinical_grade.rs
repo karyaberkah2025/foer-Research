@@ -219,8 +219,11 @@ pub fn validate_grade_outcome_json(input_raw: &str, registry_raw: &str) -> Resul
         &input, "upgrade_domains", UPGRADE_DOMAINS,
         &["NOT_APPLICABLE", "POSSIBLE", "STRONG", "NOT_ASSESSED"],
     )?;
-    let final_certainty = required_text(&input, "final_certainty", assessment_id)?;
-    valid_judgement(final_certainty, &["HIGH", "MODERATE", "LOW", "VERY_LOW"], assessment_id)?;
+    let final_certainty = input.get("final_certainty").and_then(Value::as_str)
+        .map(str::trim).filter(|value| !value.is_empty());
+    if let Some(value) = final_certainty {
+        valid_judgement(value, &["HIGH", "MODERATE", "LOW", "VERY_LOW"], assessment_id)?;
+    }
     let overall_rationale = required_text(&input, "overall_rationale", assessment_id)?;
     let overall_evidence = input.get("overall_evidence_excerpt_ids").and_then(Value::as_array)
         .filter(|ids| !ids.is_empty()).ok_or_else(|| "GRADE requires overall_evidence_excerpt_ids".to_string())?;
@@ -247,8 +250,12 @@ pub fn validate_grade_outcome_json(input_raw: &str, registry_raw: &str) -> Resul
         "evidence_set": evidence_reports,
         "downgrade_domains": downgrade_domains,
         "upgrade_domains": upgrade_domains,
-        "final_certainty": final_certainty,
-        "final_certainty_provenance": "HUMAN_REVIEWER_ENTERED_NOT_CALCULATED_BY_MIZAN",
+        "final_certainty": final_certainty.unwrap_or("NOT_PROVIDED"),
+        "final_certainty_provenance": if final_certainty.is_some() {
+            "HUMAN_REVIEWER_ENTERED_NOT_CALCULATED_BY_MIZAN"
+        } else {
+            "NOT_SUPPLIED_FOR_THIS_VALIDATION"
+        },
         "overall_rationale": overall_rationale,
         "overall_evidence_excerpt_ids": overall_evidence,
         "reviewer": {"reviewer_id": reviewer_id, "reviewed_on": reviewed_on, "identity_authenticated": false},
@@ -599,7 +606,6 @@ mod tests {
         let input = derivation_fixture();
         let registry_raw = registry();
         let packet_raw = include_str!("../tests/fixtures/clinical-source-packet.json");
-        let registry_value: Value = serde_json::from_str(&registry_raw).unwrap();
         let packet: Value = serde_json::from_str(packet_raw).unwrap();
         let verified = crate::clinical_evidence::verify_primary_source_packet_json(
             &packet.to_string(),
