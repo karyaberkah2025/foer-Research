@@ -94,6 +94,13 @@
       ]
     },
     {
+      "criterion": "COST_EFFECTIVENESS",
+      "judgement": "UNCERTAIN",
+      "evidence_basis": "NO_DIRECT_EVIDENCE",
+      "rationale": "No cost-effectiveness analysis is available in this synthetic source fixture.",
+      "evidence_items": []
+    },
+    {
       "criterion": "RESOURCES",
       "judgement": "MODERATE_INCREASE",
       "evidence_basis": "SUPPORTED_BY_VERIFIED_EXCERPTS",
@@ -106,6 +113,13 @@
           ]
         }
       ]
+    },
+    {
+      "criterion": "CERTAINTY_OF_RESOURCE_USE",
+      "judgement": "LOW",
+      "evidence_basis": "EXPERT_PANEL_JUDGEMENT_ONLY",
+      "rationale": "Synthetic panel-only resource certainty rating; not an empirical economic assessment.",
+      "evidence_items": []
     },
     {
       "criterion": "EQUITY",
