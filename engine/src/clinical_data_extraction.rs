@@ -149,6 +149,7 @@ fn validate_field_value(field: &Value, entry: &Value, context: &str) -> Result<(
 fn validate_evidence(
     entry: &Value,
     study_sources: &BTreeSet<String>,
+    study_packets: &BTreeSet<String>,
     index: &BTreeMap<(String, String), Value>,
     context: &str,
 ) -> Result<Vec<Value>, String> {
@@ -163,6 +164,11 @@ fn validate_evidence(
         let key = (source_id.to_string(), excerpt_id.to_string());
         if !seen.insert(key.clone()) { return Err(format!("{context} contains duplicate evidence citation {source_id}/{excerpt_id}")); }
         let verified = index.get(&key).ok_or_else(|| format!("{context} cites unverified source excerpt {source_id}/{excerpt_id}"))?;
+        let packet_id = verified.get("packet_id").and_then(Value::as_str)
+            .ok_or_else(|| format!("{context} verified excerpt is missing packet provenance"))?;
+        if !study_packets.contains(packet_id) {
+            return Err(format!("{context} cites excerpt {source_id}/{excerpt_id} from packet {packet_id}, which is not linked to this study"));
+        }
         output.push(verified.clone());
     }
     Ok(output)
@@ -220,6 +226,7 @@ pub fn validate_study_data_extraction_json(
     }
     let mut report_sources = BTreeMap::<String, String>::new();
     let mut study_sources = BTreeMap::<String, BTreeSet<String>>::new();
+    let mut study_packets = BTreeMap::<String, BTreeSet<String>>::new();
     for row in study_report_rows {
         let report_id = req(row, "report_id", "study report")?.to_string();
         let study_id = req(row, "study_id", &report_id)?;
@@ -236,6 +243,7 @@ pub fn validate_study_data_extraction_json(
             return Err(format!("duplicate study report_id {report_id}"));
         }
         study_sources.entry(study_id.to_string()).or_default().insert(source_id);
+        study_packets.entry(study_id.to_string()).or_default().insert(packet_id.to_string());
     }
     if report_sources.len() != included.len() { return Err("one or more included reports are not mapped to a study source".into()); }
     let studies = study_sources.keys().cloned().collect::<BTreeSet<_>>();
@@ -301,7 +309,8 @@ pub fn validate_study_data_extraction_json(
             let field = field_map.get(&field_id).ok_or_else(|| format!("unknown extraction field_id {field_id}"))?;
             let context = format!("study {study_id} reviewer {reviewer_id} field {field_id}");
             let (value, unit) = validate_field_value(field, entry, &context)?;
-            let evidence = validate_evidence(entry, sources, &source_index, &context)?;
+            let packets = study_packets.get(&study_id).ok_or("study packet map missing")?;
+            let evidence = validate_evidence(entry, sources, packets, &source_index, &context)?;
             if value_map.insert(field_id.clone(), json!({"value":value,"unit":unit,"evidence":evidence})).is_some() {
                 return Err(format!("{context} is duplicated"));
             }
@@ -336,7 +345,9 @@ pub fn validate_study_data_extraction_json(
         let field = field_map.get(&field_id).ok_or_else(|| format!("adjudication references unknown field {field_id}"))?;
         let context = format!("adjudication for study {study} field {field_id}");
         let (value, unit) = validate_field_value(field, row, &context)?;
-        let evidence = validate_evidence(row, study_sources.get(&study).ok_or("study source map missing")?, &source_index, &context)?;
+        let sources = study_sources.get(&study).ok_or("study source map missing")?;
+        let packets = study_packets.get(&study).ok_or("study packet map missing")?;
+        let evidence = validate_evidence(row, sources, packets, &source_index, &context)?;
         let key = (study.clone(), field_id.clone());
         if adjudications.insert(key, json!({"adjudicator_id":adjudicator,"value":value,"unit":unit,"rationale":row["rationale"],"adjudicated_at":row["adjudicated_at"],"evidence":evidence})).is_some() {
             return Err(format!("duplicate adjudication for study {study} field {field_id}"));
@@ -556,6 +567,35 @@ mod tests {
     #[test]
     fn production_rejects_synthetic_source_packets() {
         assert!(validate(&input(),false).unwrap_err().contains("production data extraction rejects synthetic"));
+    }
+
+    #[test]
+    fn rejects_excerpt_from_another_packet_when_source_id_is_shared_across_studies() {
+        let mut value = input();
+        value["study_reports"][1]["study_id"] = json!("study-2");
+        value["study_reports"][1]["packet_id"] = json!("packet-3");
+
+        for reviewer in ["A", "B"] {
+            let mut extraction = value["extractions"].iter()
+                .find(|row| row["reviewer_id"] == reviewer).unwrap().clone();
+            extraction["study_id"] = json!("study-2");
+            for field in extraction["values"].as_array_mut().unwrap() {
+                field["evidence"] = json!([{"source_id":"source-1","excerpt_id":"excerpt-3"}]);
+            }
+            value["extractions"].as_array_mut().unwrap().push(extraction);
+        }
+        value["extractions"][2]["values"][0]["evidence"][0]["excerpt_id"] = json!("excerpt-1");
+
+        let mut reconciliation = reconciliation();
+        reconciliation["record_report_links"][1]["study_id"] = json!("study-2");
+        let reports = json!([
+            report("packet-1", "source-1", "excerpt-1"),
+            report("packet-3", "source-1", "excerpt-3")
+        ]);
+        let error = validate_study_data_extraction_json(
+            &value.to_string(), &reconciliation.to_string(), &reports.to_string(), true
+        ).unwrap_err();
+        assert!(error.contains("which is not linked to this study"));
     }
 
     #[test]
