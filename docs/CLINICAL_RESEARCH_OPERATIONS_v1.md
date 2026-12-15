@@ -62,21 +62,13 @@ Run: `mizan clinical-etd-validate DECISION_JSON WORKSPACE_JSON VERIFIED_SOURCE_R
 
 The EtD validator binds one human decision record to one validated clinical research workspace and its selected GRADE outcome. It recomputes the provisional v1 GRADE certainty from the source-bound outcome profile, requires an explicit human confirmation, and requires a documented rationale plus bound evidence when the panel confirms a different certainty level.
 
-The decision record requires explicit judgements for nine criteria:
-- Problem priority.
-- Desirable effects and undesirable effects.
-- Values and preferences.
-- Balance of desirable and undesirable effects.
-- Resource requirements.
-- Health equity.
-- Acceptability.
-- Feasibility.
+The decision record contains the eleven standard intervention EtD criteria from the NHMRC/GRADE table: desirable effects, undesirable effects, certainty of effects, values, balance of effects, cost-effectiveness, resources, certainty of resource use, equity, acceptability, and feasibility. MIZAN adds a twelfth, decision-context field, `PROBLEM_PRIORITY`, so the research group must also record why the problem warrants attention. The `CERTAINTY_OF_EFFECTS` criterion is not free text: it must exactly match the human-confirmed outcome-level GRADE certainty recorded in the separate `certainty_confirmation` block.
 
-Each of the eleven v1 criteria records a judgement, rationale, and evidence basis: problem priority; desirable and undesirable effects; values; balance of effects; cost-effectiveness; resource requirements; certainty of resource-use estimates; equity; acceptability; and feasibility. Evidence may be linked to verified excerpts from the selected workspace's registered primary-study packets, or explicitly recorded as unavailable, panel-judgement-only, or not applicable. A directional recommendation is blocked unless at least one desirable/undesirable effects criterion has verified excerpt support.
+Each criterion records a judgement, rationale, and evidence basis. Evidence may be linked to verified excerpts from the selected workspace's registered primary-study packets, or explicitly recorded as unavailable, panel-judgement-only, or not applicable. A directional recommendation is blocked unless at least one desirable/undesirable effects criterion has verified excerpt support.
 
 The panel record captures membership, roles, attendance, conflict-of-interest disclosure and management, votes, a declared quorum, dissenting views, recommendation direction, strength, wording, rationale, and date. MIZAN checks vote/quorum consistency; a tie or unmet quorum must result in NO_RECOMMENDATION. Conflicts requiring recusal cannot cast a directional vote. Dissent must be recorded when members vote in different directions.
 
-The recommendation itself is human-entered. MIZAN does not infer benefit-harm balance, patient values, cost-effectiveness, equity, acceptability, feasibility, recommendation direction, or strength. It does not authenticate panel identities or authorize treatment, guideline adoption, or experiments. The output is a validated research decision record pending external adoption.
+The recommendation itself is human-entered. The EtD certainty-of-effects criterion is tied to the output of the GRADE certainty derivation and the panel's documented human confirmation; MIZAN does not infer a certainty rating from other EtD criteria.  MIZAN does not infer benefit-harm balance, patient values, cost-effectiveness, equity, acceptability, feasibility, recommendation direction, or strength. It does not authenticate panel identities or authorize treatment, guideline adoption, or experiments. The output is a validated research decision record pending external adoption.
 
 Version 1 is intentionally bounded to one outcome/workspace per EtD record and evidence excerpts in the selected workspace's verified primary-clinical-study source set. It does not yet provide a multi-outcome EtD bundle, diagnostic-test EtD, qualitative evidence synthesis, independently authenticated panel credentials, or cryptographic approval signatures. The panel quorum minimum of two and the vote-consistency checks are MIZAN governance rules, not claims that every GRADE panel must use identical voting procedures.
 
