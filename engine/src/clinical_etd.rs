@@ -679,7 +679,7 @@ mod tests {
             "certainty_confirmation": {
                 "derived_certainty": "HIGH",
                 "confirmed_certainty": "HIGH",
-                "reviewer_id": "synthetic-panel-chair",
+                "reviewer_id": "clinician-1",
                 "reviewed_on": "2026-12-15",
                 "rationale": "Synthetic test confirms the provisional certainty output.",
                 "override_evidence_items": []
