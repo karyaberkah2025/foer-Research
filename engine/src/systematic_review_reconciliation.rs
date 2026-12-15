@@ -27,55 +27,112 @@ pub fn reconcile_prisma_screening_json(raw:&str)->Result<Value,String>{
  if req(&prisma,"review_id","PRISMA")?!=review||req(&ledger,"review_id","decision ledger")?!=review{return Err("review_id must match reconciliation, PRISMA flow, and decision ledger".into());}
  let db=&prisma["identification_via_databases_and_registers"];
  let other=&prisma["identification_via_other_methods"];
- if num(other,"records_identified","other methods")?!=0||num(other,"reports_sought_for_retrieval","other methods")?!=0||other["included_reports"].as_array().map_or(true,|a|!a.is_empty()){
-  return Err("v1 supports database/register pathway only; other-methods records must be zero".into());
- }
- let auto=num(&db["records_excluded"],"automation","screening exclusions")?;
- if auto!=0{return Err("v1 cannot map automation-excluded records to reviewer decisions".into());}
- if num(db,"reports_not_retrieved","database pathway")?!=0{return Err("v1 requires zero reports_not_retrieved; ledger has no NOT_RETRIEVED disposition".into());}
  let lc=&ledger["counts"];
+ let records=ledger["records"].as_array().ok_or("validated ledger records missing")?;
+ let db_records=records.iter().filter(|r|r.get("identification_path").and_then(Value::as_str).unwrap_or("DATABASES_REGISTERS")=="DATABASES_REGISTERS").count() as u64;
+ let other_records=records.iter().filter(|r|r.get("identification_path").and_then(Value::as_str)==Some("OTHER_METHODS")).count() as u64;
  let pairs=[
- ("records_screened_title_abstract",num(lc,"records_screened_title_abstract","ledger")?,num(db,"records_screened","PRISMA")?),
- ("records_excluded_title_abstract",num(lc,"records_excluded_title_abstract","ledger")?,num(&db["records_excluded"],"human","PRISMA")?),
- ("reports_assessed_full_text",num(lc,"reports_assessed_full_text","ledger")?,num(db,"reports_sought_for_retrieval","PRISMA")?),
- ("reports_assessed_full_text",num(lc,"reports_assessed_full_text","ledger")?,num(db,"reports_assessed_for_eligibility","PRISMA")?),
- ("reports_excluded_full_text",num(lc,"reports_excluded_full_text","ledger")?,num(&db["reports_excluded"],"count","PRISMA")?),
- ("reports_included",num(lc,"reports_included","ledger")?,num(db,"reports_included","PRISMA")?)
+  ("database records screened",db_records,num(db,"records_screened","PRISMA databases/registers")?),
+  ("database human title/abstract exclusions",num(lc,"records_excluded_title_abstract","ledger")?,num(&db["records_excluded"],"human","PRISMA")?),
+  ("database automation exclusions",num(lc,"records_excluded_automation","ledger")?,num(&db["records_excluded"],"automation","PRISMA")?),
+  ("database reports sought",num(lc,"reports_sought_for_retrieval","ledger")?,num(db,"reports_sought_for_retrieval","PRISMA")?),
+  ("database reports not retrieved",num(lc,"reports_not_retrieved","ledger")?,num(db,"reports_not_retrieved","PRISMA")?),
+  ("database reports assessed",num(lc,"reports_assessed_full_text","ledger")?,num(db,"reports_assessed_for_eligibility","PRISMA")?),
+  ("database reports excluded",num(lc,"reports_excluded_full_text","ledger")?,num(&db["reports_excluded"],"count","PRISMA")?),
+  ("database reports included",num(lc,"reports_included","ledger")?,num(db,"reports_included","PRISMA")?),
+  ("other-methods records identified",num(lc,"other_methods_records_identified","ledger")?,num(other,"records_identified","PRISMA other methods")?),
+  ("other-methods reports sought",num(lc,"other_methods_reports_sought_for_retrieval","ledger")?,num(other,"reports_sought_for_retrieval","PRISMA other methods")?),
+  ("other-methods reports not retrieved",num(lc,"other_methods_reports_not_retrieved","ledger")?,num(other,"reports_not_retrieved","PRISMA other methods")?),
+  ("other-methods reports assessed",num(lc,"other_methods_reports_assessed_full_text","ledger")?,num(other,"reports_assessed_for_eligibility","PRISMA other methods")?),
+  ("other-methods reports excluded",num(lc,"other_methods_reports_excluded_full_text","ledger")?,num(&other["reports_excluded"],"count","PRISMA other methods")?),
+  ("other-methods reports included",num(lc,"other_methods_reports_included","ledger")?,num(other,"reports_included","PRISMA other methods")?)
  ];
  for (name,a,b) in pairs{if a!=b{return Err(format!("reconciliation mismatch for {name}: ledger={a}, PRISMA={b}"));}}
+ let tools=prisma["screening_process"]["automation_tools"].as_array().ok_or("validated PRISMA automation_tools missing")?;
  let links=input.get("record_report_links").and_then(Value::as_array).ok_or("record_report_links array is required")?;
- let records=ledger["records"].as_array().ok_or("validated ledger records missing")?;
  if links.len()!=records.len(){return Err(format!("record_report_links must contain exactly one row per ledger record: expected {}, received {}",records.len(),links.len()));}
- let mut dispositions=BTreeMap::new();
- for r in records{dispositions.insert(req(r,"record_id","ledger record")?.to_string(),req(r,"final_disposition","ledger record")?.to_string());}
+ let mut record_info=BTreeMap::new();
+ for r in records{
+  let id=req(r,"record_id","ledger record")?.to_string();
+  let path=r.get("identification_path").and_then(Value::as_str).unwrap_or("DATABASES_REGISTERS");
+  let disposition=req(r,"final_disposition","ledger record")?.to_string();
+  record_info.insert(id,(path.to_string(),disposition,r));
+ }
  let(mut seen_records,mut seen_reports)=(BTreeSet::new(),BTreeSet::new());
- let(mut excluded_reasons,mut included_map)=(BTreeMap::<String,u64>::new(),BTreeMap::<String,String>::new());
+ let(mut db_reasons,mut other_reasons)=(BTreeMap::<String,u64>::new(),BTreeMap::<String,u64>::new());
+ let(mut db_included,mut other_included)=(BTreeMap::<String,String>::new(),BTreeMap::<String,String>::new());
  let mut normalized=Vec::new();
  for link in links{
   let id=req(link,"record_id","record_report_link")?;
   if !seen_records.insert(id.to_string()){return Err(format!("duplicate record_report_link for {id}"));}
-  let disposition=dispositions.get(id).ok_or_else(||format!("link references unknown record {id}"))?;
+  let(path,disposition,record)=record_info.get(id).ok_or_else(||format!("link references unknown record {id}"))?;
+  let automation=record.get("automation_exclusion");
   match disposition.as_str(){
-   "EXCLUDED_TITLE_ABSTRACT"=>{if link.get("report_id").is_some()||link.get("study_id").is_some()||link.get("exclusion_reason").is_some(){return Err(format!("{id} title-excluded record must not carry full-text metadata"));} normalized.push(json!({"record_id":id,"final_disposition":disposition}));}
-   "EXCLUDED_FULL_TEXT"=>{let rid=req(link,"report_id",id)?;let reason=req(link,"exclusion_reason",id)?.to_lowercase();if link.get("study_id").is_some(){return Err(format!("{id} excluded report cannot have study_id"));}if !seen_reports.insert(rid.to_string()){return Err(format!("duplicate report_id {rid}"));}*excluded_reasons.entry(reason.clone()).or_insert(0)+=1;normalized.push(json!({"record_id":id,"report_id":rid,"final_disposition":disposition,"exclusion_reason":reason}));}
-   "INCLUDED"=>{let rid=req(link,"report_id",id)?;let sid=req(link,"study_id",id)?;if link.get("exclusion_reason").is_some(){return Err(format!("{id} included report cannot have exclusion_reason"));}if !seen_reports.insert(rid.to_string()){return Err(format!("duplicate report_id {rid}"));}included_map.insert(rid.to_string(),sid.to_string());normalized.push(json!({"record_id":id,"report_id":rid,"study_id":sid,"final_disposition":disposition}));}
+   "EXCLUDED_TITLE_ABSTRACT"=>{
+    if link.get("report_id").is_some()||link.get("study_id").is_some()||link.get("exclusion_reason").is_some(){return Err(format!("{id} title-excluded record must not carry full-text metadata"));}
+    normalized.push(json!({"record_id":id,"identification_path":path,"final_disposition":disposition}));
+   },
+   "EXCLUDED_BY_AUTOMATION"=>{
+    if link.get("report_id").is_some()||link.get("study_id").is_some()||link.get("exclusion_reason").is_some(){return Err(format!("{id} automation-excluded record must not carry report metadata"));}
+    let tool=req(automation.ok_or_else(||format!("{id} automation metadata missing"))?,"tool_name",id)?;
+    if !tools.iter().any(|t|t.as_str().map(|v|v.eq_ignore_ascii_case(tool)).unwrap_or(false)){return Err(format!("{id} automation tool {tool} is not declared in PRISMA screening_process"));}
+    normalized.push(json!({"record_id":id,"identification_path":path,"final_disposition":disposition,"automation_exclusion":automation}));
+   },
+   "NOT_RETRIEVED"=>{
+    let rid=req(link,"report_id",id)?;
+    if link.get("study_id").is_some()||link.get("exclusion_reason").is_some(){return Err(format!("{id} not-retrieved report cannot have study_id or exclusion_reason"));}
+    if !seen_reports.insert(rid.to_string()){return Err(format!("duplicate report_id {rid}"));}
+    normalized.push(json!({"record_id":id,"report_id":rid,"identification_path":path,"final_disposition":disposition}));
+   },
+   "EXCLUDED_FULL_TEXT"=>{
+    let rid=req(link,"report_id",id)?;let reason=req(link,"exclusion_reason",id)?.to_lowercase();
+    if link.get("study_id").is_some(){return Err(format!("{id} excluded report cannot have study_id"));}
+    if !seen_reports.insert(rid.to_string()){return Err(format!("duplicate report_id {rid}"));}
+    let target=if path=="OTHER_METHODS"{&mut other_reasons}else{&mut db_reasons};
+    *target.entry(reason.clone()).or_insert(0)+=1;
+    normalized.push(json!({"record_id":id,"report_id":rid,"identification_path":path,"final_disposition":disposition,"exclusion_reason":reason}));
+   },
+   "INCLUDED"=>{
+    let rid=req(link,"report_id",id)?;let sid=req(link,"study_id",id)?;
+    if link.get("exclusion_reason").is_some(){return Err(format!("{id} included report cannot have exclusion_reason"));}
+    if !seen_reports.insert(rid.to_string()){return Err(format!("duplicate report_id {rid}"));}
+    let target=if path=="OTHER_METHODS"{&mut other_included}else{&mut db_included};
+    target.insert(rid.to_string(),sid.to_string());
+    normalized.push(json!({"record_id":id,"report_id":rid,"study_id":sid,"identification_path":path,"final_disposition":disposition}));
+   },
    _=>return Err(format!("unsupported disposition for {id}: {disposition}"))
   }
  }
- if seen_records.len()!=dispositions.len(){return Err("record_report_links omit ledger records".into());}
- if excluded_reasons!=reasons(&db["reports_excluded"])?{return Err(format!("full-text exclusion reason mismatch: ledger={excluded_reasons:?}, PRISMA={:?}",reasons(&db["reports_excluded"])?));}
- let mut prisma_included=BTreeMap::new();
- for r in db["included_reports"].as_array().ok_or("PRISMA included_reports missing")?{
-  let id=req(r,"report_id","PRISMA included report")?;let study=req(r,"study_id",id)?;
-  if prisma_included.insert(id.to_string(),study.to_string()).is_some(){return Err(format!("duplicate PRISMA report_id {id}"));}
- }
- if included_map!=prisma_included{return Err("included report_id/study_id mapping differs between ledger crosswalk and PRISMA".into());}
+ if seen_records.len()!=record_info.len(){return Err("record_report_links omit ledger records".into());}
+ if db_reasons!=reasons(&db["reports_excluded"])?{return Err(format!("database full-text exclusion reason mismatch: ledger={db_reasons:?}, PRISMA={:?}",reasons(&db["reports_excluded"])?));}
+ if other_reasons!=reasons(&other["reports_excluded"])?{return Err(format!("other-methods full-text exclusion reason mismatch: ledger={other_reasons:?}, PRISMA={:?}",reasons(&other["reports_excluded"])?));}
+ let included_map=|rows:&Value,context:&str|->Result<BTreeMap<String,String>,String>{
+  let mut out=BTreeMap::new();
+  for r in rows.as_array().ok_or_else(||format!("{context} included_reports missing"))?{
+   let id=req(r,"report_id",context)?;let study=req(r,"study_id",id)?;
+   if out.insert(id.to_string(),study.to_string()).is_some(){return Err(format!("duplicate {context} report_id {id}"));}
+  }
+  Ok(out)
+ };
+ if db_included!=included_map(&db["included_reports"],"PRISMA database")?{return Err("database included report_id/study_id mapping differs between ledger crosswalk and PRISMA".into());}
+ if other_included!=included_map(&other["included_reports"],"PRISMA other methods")?{return Err("other-methods included report_id/study_id mapping differs between ledger crosswalk and PRISMA".into());}
  Ok(json!({"report_status":"PRISMA_SCREENING_DECISION_RECONCILIATION_VALIDATED_HUMAN_REPORTED","review_id":review,
-  "reconciled_counts":{"records_screened_title_abstract":pairs[0].1,"records_excluded_title_abstract":pairs[1].1,"reports_assessed_full_text":pairs[2].1,"reports_excluded_full_text":pairs[4].1,"reports_included":pairs[5].1},
-  "record_report_links":normalized,"cross_checks":{"review_ids_match":true,"aggregate_counts_match":true,"full_text_exclusion_reasons_match":true,"included_report_study_mapping_matches":true,"all_ledger_records_linked_exactly_once":true},
+  "reconciled_counts":{"records_screened_title_abstract":pairs[0].1,"records_excluded_title_abstract":pairs[1].1,"records_excluded_automation":pairs[2].1,
+   "reports_sought_for_retrieval":pairs[3].1,"reports_not_retrieved":pairs[4].1,"reports_assessed_full_text":pairs[5].1,
+   "reports_excluded_full_text":pairs[6].1,"reports_included":pairs[7].1,
+   "other_methods_records_identified":pairs[8].1,"other_methods_reports_sought_for_retrieval":pairs[9].1,
+   "other_methods_reports_not_retrieved":pairs[10].1,"other_methods_reports_assessed_full_text":pairs[11].1,
+   "other_methods_reports_excluded_full_text":pairs[12].1,"other_methods_reports_included":pairs[13].1},
+  "record_report_links":normalized,"cross_checks":{"review_ids_match":true,"aggregate_counts_match":true,
+   "database_and_other_methods_exclusion_reasons_match":true,"included_report_study_mappings_match":true,
+   "all_ledger_records_linked_exactly_once":true,"automation_tools_declared":true},
   "human_authority":{"selection_decisions_authenticated":false,"eligibility_decisions_inferred_by_mizan":false,"human_review_required":true},
-  "limitations":["Reconciles researcher-entered records and identifiers; it does not search, screen, retrieve, or assess eligibility.","v1 covers database/register records only and requires zero automation exclusions, zero reports not retrieved, and zero other-methods records.","Crosswalk identifiers and exclusion reasons are researcher-supplied metadata, not independently authenticated.","Structural consistency is not PRISMA compliance certification or evidence-quality assessment."]}))
+  "limitations":["Reconciles researcher-entered records and identifiers; it does not search, screen, retrieve, or assess eligibility.",
+   "Other-methods records are represented with the ledger's documented reviewer stages and reconciled against the separate PRISMA other-methods pathway.",
+   "Crosswalk identifiers, automation outcomes, and exclusion reasons are researcher-supplied metadata, not independently authenticated.",
+   "Structural consistency is not PRISMA compliance certification or evidence-quality assessment."]}))
 }
+
 #[cfg(test)]
 mod tests{
  use super::*;use serde_json::json;
