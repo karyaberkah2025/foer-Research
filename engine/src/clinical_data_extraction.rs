@@ -574,6 +574,7 @@ mod tests {
         let mut value = input();
         value["study_reports"][1]["study_id"] = json!("study-2");
         value["study_reports"][1]["packet_id"] = json!("packet-3");
+        value["study_reports"][1]["source_id"] = json!("source-1");
 
         for reviewer in ["A", "B"] {
             let mut extraction = value["extractions"].as_array().unwrap().iter()
