@@ -31,7 +31,6 @@ pub fn reconcile_prisma_screening_json(raw:&str)->Result<Value,String>{
  let records=ledger["records"].as_array().ok_or("validated ledger records missing")?;
  let removals=ledger["pre_screening_removals"].as_array().ok_or("validated ledger pre_screening_removals missing")?;
  let db_records=records.iter().filter(|r|r.get("identification_path").and_then(Value::as_str).unwrap_or("DATABASES_REGISTERS")=="DATABASES_REGISTERS").count() as u64;
- let other_records=records.iter().filter(|r|r.get("identification_path").and_then(Value::as_str)==Some("OTHER_METHODS")).count() as u64;
  let removal_count=|kind:&str| removals.iter().filter(|r|r["removal_type"]==kind).count() as u64;
  let pre_duplicates=removal_count("DUPLICATE");
  let pre_automation=removal_count("AUTOMATION_INELIGIBLE");
@@ -145,12 +144,14 @@ pub fn reconcile_prisma_screening_json(raw:&str)->Result<Value,String>{
  if db_included!=included_map(&db["included_reports"],"PRISMA database")?{return Err("database included report_id/study_id mapping differs between ledger crosswalk and PRISMA".into());}
  if other_included!=included_map(&other["included_reports"],"PRISMA other methods")?{return Err("other-methods included report_id/study_id mapping differs between ledger crosswalk and PRISMA".into());}
  Ok(json!({"report_status":"PRISMA_SCREENING_DECISION_RECONCILIATION_VALIDATED_HUMAN_REPORTED","review_id":review,
-  "reconciled_counts":{"records_screened_title_abstract":pairs[0].1,"records_excluded_title_abstract":pairs[1].1,"records_excluded_automation":pairs[2].1,
-   "reports_sought_for_retrieval":pairs[3].1,"reports_not_retrieved":pairs[4].1,"reports_assessed_full_text":pairs[5].1,
-   "reports_excluded_full_text":pairs[6].1,"reports_included":pairs[7].1,
-   "other_methods_records_identified":pairs[8].1,"other_methods_reports_sought_for_retrieval":pairs[9].1,
-   "other_methods_reports_not_retrieved":pairs[10].1,"other_methods_reports_assessed_full_text":pairs[11].1,
-   "other_methods_reports_excluded_full_text":pairs[12].1,"other_methods_reports_included":pairs[13].1},
+  "reconciled_counts":{"database_records_identified":pairs[0].1,"pre_screening_duplicates":pairs[1].1,
+   "pre_screening_automation_ineligible":pairs[2].1,"pre_screening_other_removals":pairs[3].1,
+   "records_screened_title_abstract":pairs[4].1,"records_excluded_title_abstract":pairs[5].1,"records_excluded_automation":pairs[6].1,
+   "reports_sought_for_retrieval":pairs[7].1,"reports_not_retrieved":pairs[8].1,"reports_assessed_full_text":pairs[9].1,
+   "reports_excluded_full_text":pairs[10].1,"reports_included":pairs[11].1,
+   "other_methods_records_identified":pairs[12].1,"other_methods_reports_sought_for_retrieval":pairs[13].1,
+   "other_methods_reports_not_retrieved":pairs[14].1,"other_methods_reports_assessed_full_text":pairs[15].1,
+   "other_methods_reports_excluded_full_text":pairs[16].1,"other_methods_reports_included":pairs[17].1},
   "record_report_links":normalized,"cross_checks":{"review_ids_match":true,"aggregate_counts_match":true,
    "database_and_other_methods_exclusion_reasons_match":true,"included_report_study_mappings_match":true,
    "all_ledger_records_linked_exactly_once":true,"automation_tools_declared":true},
