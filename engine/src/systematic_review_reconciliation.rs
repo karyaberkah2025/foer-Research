@@ -29,9 +29,20 @@ pub fn reconcile_prisma_screening_json(raw:&str)->Result<Value,String>{
  let other=&prisma["identification_via_other_methods"];
  let lc=&ledger["counts"];
  let records=ledger["records"].as_array().ok_or("validated ledger records missing")?;
+ let removals=ledger["pre_screening_removals"].as_array().ok_or("validated ledger pre_screening_removals missing")?;
  let db_records=records.iter().filter(|r|r.get("identification_path").and_then(Value::as_str).unwrap_or("DATABASES_REGISTERS")=="DATABASES_REGISTERS").count() as u64;
  let other_records=records.iter().filter(|r|r.get("identification_path").and_then(Value::as_str)==Some("OTHER_METHODS")).count() as u64;
+ let removal_count=|kind:&str| removals.iter().filter(|r|r["removal_type"]==kind).count() as u64;
+ let pre_duplicates=removal_count("DUPLICATE");
+ let pre_automation=removal_count("AUTOMATION_INELIGIBLE");
+ let pre_other=removal_count("OTHER");
+ let identified_db=db_records+pre_duplicates+pre_automation+pre_other;
+ let removed=&db["records_removed_before_screening"];
  let pairs=[
+  ("database records identified",identified_db,num(db,"records_identified","PRISMA databases/registers")?),
+  ("pre-screening duplicate removals",num(lc,"pre_screening_duplicates","ledger")?,num(removed,"duplicates","PRISMA pre-screening removals")?),
+  ("pre-screening automation removals",num(lc,"pre_screening_automation_ineligible","ledger")?,num(removed,"automation_ineligible","PRISMA pre-screening removals")?),
+  ("other pre-screening removals",num(lc,"pre_screening_other_removals","ledger")?,num(removed,"other_reasons","PRISMA pre-screening removals")?),
   ("database records screened",db_records,num(db,"records_screened","PRISMA databases/registers")?),
   ("database human title/abstract exclusions",num(lc,"records_excluded_title_abstract","ledger")?,num(&db["records_excluded"],"human","PRISMA")?),
   ("database automation exclusions",num(lc,"records_excluded_automation","ledger")?,num(&db["records_excluded"],"automation","PRISMA")?),
@@ -50,13 +61,20 @@ pub fn reconcile_prisma_screening_json(raw:&str)->Result<Value,String>{
  for (name,a,b) in pairs{if a!=b{return Err(format!("reconciliation mismatch for {name}: ledger={a}, PRISMA={b}"));}}
  let tools=prisma["screening_process"]["automation_tools"].as_array().ok_or("validated PRISMA automation_tools missing")?;
  let links=input.get("record_report_links").and_then(Value::as_array).ok_or("record_report_links array is required")?;
- if links.len()!=records.len(){return Err(format!("record_report_links must contain exactly one row per ledger record: expected {}, received {}",records.len(),links.len()));}
+ let expected_links=records.len()+removals.len();
+ if links.len()!=expected_links{return Err(format!("record_report_links must contain exactly one row per screened or pre-screening-removed record: expected {}, received {}",expected_links,links.len()));}
  let mut record_info=BTreeMap::new();
  for r in records{
   let id=req(r,"record_id","ledger record")?.to_string();
   let path=r.get("identification_path").and_then(Value::as_str).unwrap_or("DATABASES_REGISTERS");
   let disposition=req(r,"final_disposition","ledger record")?.to_string();
   record_info.insert(id,(path.to_string(),disposition,r));
+ }
+ for r in removals{
+  let id=req(r,"record_id","pre-screening removal")?.to_string();
+  if record_info.insert(id.clone(),("DATABASES_REGISTERS".to_string(),"REMOVED_BEFORE_SCREENING".to_string(),r)).is_some(){
+   return Err(format!("duplicate record_id {id} across screened and pre-screening records"));
+  }
  }
  let(mut seen_records,mut seen_reports)=(BTreeSet::new(),BTreeSet::new());
  let(mut db_reasons,mut other_reasons)=(BTreeMap::<String,u64>::new(),BTreeMap::<String,u64>::new());
@@ -68,6 +86,16 @@ pub fn reconcile_prisma_screening_json(raw:&str)->Result<Value,String>{
   let(path,disposition,record)=record_info.get(id).ok_or_else(||format!("link references unknown record {id}"))?;
   let automation=record.get("automation_exclusion");
   match disposition.as_str(){
+   "REMOVED_BEFORE_SCREENING"=>{
+    if link.get("report_id").is_some()||link.get("study_id").is_some()||link.get("exclusion_reason").is_some(){return Err(format!("{id} pre-screening removal must not carry report metadata"));}
+    let kind=req(record,"removal_type",id)?;
+    if link.get("removal_type").and_then(Value::as_str)!=Some(kind){return Err(format!("{id} crosswalk removal_type does not match ledger"));}
+    if kind=="AUTOMATION_INELIGIBLE"{
+     let tool=req(record,"tool_name",id)?;
+     if !tools.iter().any(|t|t.as_str().map(|v|v.eq_ignore_ascii_case(tool)).unwrap_or(false)){return Err(format!("{id} pre-screening automation tool {tool} is not declared in PRISMA screening_process"));}
+    }
+    normalized.push(json!({"record_id":id,"identification_path":path,"final_disposition":disposition,"removal_type":kind}));
+   },
    "EXCLUDED_TITLE_ABSTRACT"=>{
     if link.get("report_id").is_some()||link.get("study_id").is_some()||link.get("exclusion_reason").is_some(){return Err(format!("{id} title-excluded record must not carry full-text metadata"));}
     normalized.push(json!({"record_id":id,"identification_path":path,"final_disposition":disposition}));
