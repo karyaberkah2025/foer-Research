@@ -482,6 +482,13 @@ pub fn validate_clinical_etd_json(
     if !["HIGH", "MODERATE", "LOW", "VERY_LOW"].contains(&confirmed_certainty) {
         return Err(format!("unsupported human-confirmed GRADE certainty {confirmed_certainty}"));
     }
+    let legacy_reviewer_certainty = assessment.get("final_certainty").and_then(Value::as_str)
+        .map(str::trim).filter(|value| !value.is_empty()).unwrap_or("NOT_PROVIDED");
+    let legacy_certainty_matches_confirmation = if legacy_reviewer_certainty == "NOT_PROVIDED" {
+        Value::Null
+    } else {
+        json!(legacy_reviewer_certainty == confirmed_certainty)
+    };
     let confirmation_reviewer = required_text(confirmation, "reviewer_id", "certainty_confirmation")?;
     let confirmation_date = required_text(confirmation, "reviewed_on", "certainty_confirmation")?;
     if !valid_date(confirmation_date) {
@@ -627,6 +634,9 @@ pub fn validate_clinical_etd_json(
             "starting_certainty": grade_derivation["starting_certainty"],
             "derived_certainty": derived_certainty,
             "human_confirmed_certainty": confirmed_certainty,
+            "legacy_reviewer_final_certainty": legacy_reviewer_certainty,
+            "legacy_reviewer_final_certainty_matches_human_confirmation": legacy_certainty_matches_confirmation,
+            "legacy_reviewer_final_certainty_used_in_derivation": false,
             "human_certainty_override": certainty_overridden,
             "confirmation": {
                 "reviewer_id": confirmation_reviewer,
@@ -856,6 +866,9 @@ mod tests {
         assert_eq!(report["report_status"], "ETD_HUMAN_PANEL_DECISION_VALIDATED_PENDING_EXTERNAL_ADOPTION");
         assert_eq!(report["grade_certainty"]["derived_certainty"], "HIGH");
         assert_eq!(report["grade_certainty"]["human_confirmed_certainty"], "HIGH");
+        assert_eq!(report["grade_certainty"]["legacy_reviewer_final_certainty"], "VERY_LOW");
+        assert_eq!(report["grade_certainty"]["legacy_reviewer_final_certainty_matches_human_confirmation"], false);
+        assert_eq!(report["grade_certainty"]["legacy_reviewer_final_certainty_used_in_derivation"], false);
         assert_eq!(report["panel"]["vote_counts"]["for_intervention"], 2);
         assert_eq!(report["panel"]["vote_counts"]["against_intervention"], 1);
         assert_eq!(report["panel"]["quorum_status"], "QUORUM_MET");
