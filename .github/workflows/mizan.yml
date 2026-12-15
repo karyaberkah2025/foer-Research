@@ -374,6 +374,9 @@ jobs:
           assert {item["criterion"] for item in report["criteria"]} == {"PROBLEM_PRIORITY","DESIRABLE_EFFECTS","CERTAINTY_OF_EFFECTS","UNDESIRABLE_EFFECTS","VALUES","BALANCE_OF_EFFECTS","COST_EFFECTIVENESS","RESOURCES","CERTAINTY_OF_RESOURCE_USE","EQUITY","ACCEPTABILITY","FEASIBILITY"}
           assert report["grade_certainty"]["derived_certainty"] == "HIGH"
           assert report["grade_certainty"]["human_confirmed_certainty"] == "HIGH"
+          assert report["grade_certainty"]["legacy_reviewer_final_certainty"] == "VERY_LOW"
+          assert report["grade_certainty"]["legacy_reviewer_final_certainty_matches_human_confirmation"] is False
+          assert report["grade_certainty"]["legacy_reviewer_final_certainty_used_in_derivation"] is False
           assert report["panel"]["quorum_status"] == "QUORUM_MET"
           assert report["panel"]["approval_threshold"] == "SIMPLE_MAJORITY"
           assert report["panel"]["decision_status"] == "APPROVAL_THRESHOLD_MET_WITH_RECORDED_DISSENT"
