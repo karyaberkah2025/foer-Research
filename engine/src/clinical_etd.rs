@@ -1052,6 +1052,37 @@ mod tests {
     }
 
     #[test]
+    fn requires_named_panel_assessors_for_every_etd_criterion() {
+        let mut input = decision();
+        input["criteria"][0].as_object_mut().unwrap().remove("assessed_by_member_ids");
+        assert!(validate(&input, &workspace(), true).unwrap_err()
+            .contains("requires assessed_by_member_ids array"));
+
+        let mut input = decision();
+        input["criteria"][0]["assessed_by_member_ids"] = json!(["unknown-reviewer"]);
+        assert!(validate(&input, &workspace(), true).unwrap_err()
+            .contains("is not a configured panel member"));
+    }
+
+    #[test]
+    fn rejects_absent_or_recused_from_deliberation_criterion_assessors() {
+        let mut absent = decision();
+        absent["panel"]["members"][1]["attendance"] = json!("ABSENT");
+        absent["panel"]["members"][1]["vote"] = json!("ABSENT");
+        absent["panel"]["members"][2]["vote"] = json!("FOR_INTERVENTION");
+        absent["panel"]["dissenting_views"] = json!([]);
+        assert!(validate(&absent, &workspace(), true).unwrap_err()
+            .contains("was not present for panel deliberation"));
+
+        let mut recused = decision();
+        recused["panel"]["members"][2]["conflict_management"] = json!("RECUSED_FROM_DELIBERATION");
+        recused["panel"]["members"][2]["vote"] = json!("RECUSED");
+        recused["panel"]["dissenting_views"] = json!([]);
+        assert!(validate(&recused, &workspace(), true).unwrap_err()
+            .contains("was recused from deliberation"));
+    }
+
+    #[test]
     fn rejects_etd_evidence_source_outside_the_workspace_evidence_set() {
         let mut input = decision();
         input["criteria"][0]["evidence_items"][0]["source_id"] = json!("med-pancreas-asco");
