@@ -52,6 +52,20 @@ fn validate_criterion(row: &Value, expected: &str) -> Result<Value, String> {
     }
     let basis = required_text(row, "evidence_basis", expected)?;
     let rationale = required_text(row, "rationale", expected)?;
+    let assessor_rows = row.get("assessed_by_member_ids").and_then(Value::as_array)
+        .filter(|rows| !rows.is_empty())
+        .ok_or_else(|| format!("{expected} requires assessed_by_member_ids array"))?;
+    let mut assessor_ids = BTreeSet::new();
+    let mut validated_assessors = Vec::with_capacity(assessor_rows.len());
+    for assessor in assessor_rows {
+        let assessor_id = assessor.as_str().map(str::trim)
+            .filter(|text| !text.is_empty())
+            .ok_or_else(|| format!("{expected} assessed_by_member_ids must contain non-empty strings"))?;
+        if !assessor_ids.insert(assessor_id.to_string()) {
+            return Err(format!("{expected} contains duplicate assessor {assessor_id}"));
+        }
+        validated_assessors.push(assessor_id);
+    }
     let evidence_items = row.get("evidence_items").and_then(Value::as_array)
         .ok_or_else(|| format!("{expected} requires evidence_items array"))?;
     if expected == "CERTAINTY_OF_EFFECTS" {
@@ -64,6 +78,7 @@ fn validate_criterion(row: &Value, expected: &str) -> Result<Value, String> {
             "evidence_basis": basis,
             "rationale": rationale,
             "evidence_items": [],
+            "assessed_by_member_ids": validated_assessors,
             "verified_excerpt_support_claimed": false,
             "certainty_source": "GRADE_OUTCOME_PROFILE_HUMAN_CONFIRMED_CERTAINTY"
         }));
@@ -101,6 +116,7 @@ fn validate_criterion(row: &Value, expected: &str) -> Result<Value, String> {
         "evidence_basis": basis,
         "rationale": rationale,
         "evidence_items": evidence_items,
+        "assessed_by_member_ids": validated_assessors,
         "verified_excerpt_support_claimed": supported
     }))
 }
@@ -563,6 +579,26 @@ pub fn validate_clinical_etd_json(
     let panel = decision.get("panel")
         .ok_or_else(|| "EtD requires panel membership, votes, and conflict-of-interest records".to_string())?;
     let panel_report = validate_panel(panel, recommendation)?;
+    let panel_members_by_id = panel_report["panel_members"].as_array()
+        .ok_or_else(|| "validated EtD panel is missing panel_members".to_string())?
+        .iter()
+        .filter_map(|member| member["member_id"].as_str().map(|id| (id.to_string(), member)))
+        .collect::<BTreeMap<_, _>>();
+    for (criterion, validated) in &criterion_map {
+        let assessors = validated["assessed_by_member_ids"].as_array()
+            .ok_or_else(|| format!("EtD criterion {criterion} is missing assessor attribution"))?;
+        for assessor in assessors {
+            let assessor_id = assessor.as_str().unwrap_or("");
+            let member = panel_members_by_id.get(assessor_id)
+                .ok_or_else(|| format!("EtD criterion {criterion} assessor {assessor_id} is not a configured panel member"))?;
+            if member["attendance"] != "PRESENT" {
+                return Err(format!("EtD criterion {criterion} assessor {assessor_id} was not present for panel deliberation"));
+            }
+            if member["conflict_management"] == "RECUSED_FROM_DELIBERATION" {
+                return Err(format!("EtD criterion {criterion} assessor {assessor_id} was recused from deliberation"));
+            }
+        }
+    }
     let confirmer_is_present_panel_member = panel_report["panel_members"].as_array()
         .is_some_and(|members| members.iter().any(|member| {
             member["member_id"].as_str() == Some(confirmation_reviewer)
@@ -764,6 +800,7 @@ mod tests {
                 "judgement": judgement,
                 "evidence_basis": "SUPPORTED_BY_VERIFIED_EXCERPTS",
                 "rationale": format!("Synthetic reviewer rationale for {name}."),
+                "assessed_by_member_ids": ["clinician-1", "patient-1", "economist-1"],
                 "evidence_items": [{
                     "source_id": "med-pancreas-polo-primary",
                     "evidence_excerpt_ids": ["synthetic-excerpt-001"]
