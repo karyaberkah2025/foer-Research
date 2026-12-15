@@ -127,7 +127,7 @@ pub fn validate_systematic_review_decisions_json(raw: &str) -> Result<Value,Stri
         if not_retrieved_by_record.insert(id.clone(),row.clone()).is_some() { return Err(format!("duplicate not-retrieved report for {id}")); }
     }
     let mut used=BTreeSet::new();
-    let(mut title_excluded,mut full_assessed,mut full_excluded,mut included)=(0_u64,0_u64,0_u64,0_u64);
+    let(mut title_excluded,mut other_title_excluded,mut full_assessed,mut full_excluded,mut included)=(0_u64,0_u64,0_u64,0_u64,0_u64);
     let(mut automation_excluded,mut not_retrieved,mut other_sought,mut other_assessed,mut other_not_retrieved,mut other_excluded,mut other_included)=(0_u64,0_u64,0_u64,0_u64,0_u64,0_u64,0_u64);
     let mut database_screened=0_u64;
     let mut output=Vec::new();
@@ -147,7 +147,7 @@ pub fn validate_systematic_review_decisions_json(raw: &str) -> Result<Value,Stri
         let (title_vote,title_trail,title_conflict)=stage_result(id,"TITLE_ABSTRACT",&title_reviewers,decisions,&resolution_map,&mut used)?;
         let mut full_trail=Vec::new(); let mut full_conflict=false;
         let disposition=if title_vote=="EXCLUDE" {
-            title_excluded+=1;
+            if path=="DATABASES_REGISTERS" { title_excluded+=1; } else { other_title_excluded+=1; }
             if not_retrieved_by_record.contains_key(id) { return Err(format!("{id} title-excluded record cannot be marked not retrieved")); }
             if decisions.iter().any(|d|d["record_id"].as_str()==Some(id.as_str())&&d["stage"].as_str()==Some("FULL_TEXT")) {
                 return Err(format!("{id} excluded at title/abstract but has full-text decisions"));
@@ -167,7 +167,6 @@ pub fn validate_systematic_review_decisions_json(raw: &str) -> Result<Value,Stri
             if vote=="INCLUDE" { if path=="DATABASES_REGISTERS" { included+=1; } else { other_included+=1; } "INCLUDED" }
             else { if path=="DATABASES_REGISTERS" { full_excluded+=1; } else { other_excluded+=1; } "EXCLUDED_FULL_TEXT" }
         };
-        if path=="OTHER_METHODS" && title_vote=="INCLUDE" && disposition!="EXCLUDED_TITLE_ABSTRACT" && disposition!="NOT_RETRIEVED" { other_sought+=0; }
         output.push(json!({
             "record_id":id,"source_document_id":record["source_document_id"],"identification_path":path,
             "title_abstract":{"consensus_or_adjudicated_decision":title_vote,"conflict_adjudicated":title_conflict,"reviewer_decisions":title_trail},
@@ -180,10 +179,10 @@ pub fn validate_systematic_review_decisions_json(raw: &str) -> Result<Value,Stri
     Ok(json!({
         "report_status":"PER_RECORD_SCREENING_AUDIT_VALIDATED_HUMAN_REPORTED","review_id":review_id,
         "counts":{"records_screened_title_abstract":database_screened,"records_excluded_title_abstract":title_excluded,
-            "records_excluded_automation":automation_excluded,"reports_not_retrieved":not_retrieved,
+            "records_excluded_automation":automation_excluded,"reports_sought_for_retrieval":database_screened-title_excluded-automation_excluded,"reports_not_retrieved":not_retrieved,
             "reports_assessed_full_text":full_assessed,"reports_excluded_full_text":full_excluded,"reports_included":included,
             "other_methods_records_identified":records.values().filter(|r|r.get("identification_path").and_then(Value::as_str)==Some("OTHER_METHODS")).count(),
-            "other_methods_reports_sought_for_retrieval":other_sought,"other_methods_reports_not_retrieved":other_not_retrieved,
+            "other_methods_records_excluded_at_triage":other_title_excluded,"other_methods_reports_sought_for_retrieval":other_sought,"other_methods_reports_not_retrieved":other_not_retrieved,
             "other_methods_reports_assessed_full_text":other_assessed,"other_methods_reports_excluded_full_text":other_excluded,
             "other_methods_reports_included":other_included},
         "records":output,"conflict_resolution_count":used.len(),
