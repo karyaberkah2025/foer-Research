@@ -472,6 +472,17 @@ pub fn validate_clinical_etd_json(
     if certainty_overridden && (override_rationale.is_empty() || override_items.is_empty()) {
         return Err("a human certainty override requires override_rationale and bound override_evidence_items".into());
     }
+    if certainty_overridden {
+        for (index, evidence) in override_items.iter().enumerate() {
+            required_text(evidence, "source_id", &format!("certainty override evidence item {index}"))?;
+            let ids = evidence.get("evidence_excerpt_ids").and_then(Value::as_array)
+                .filter(|rows| !rows.is_empty())
+                .ok_or_else(|| format!("certainty override evidence item {index} requires evidence_excerpt_ids"))?;
+            if ids.iter().any(|id| id.as_str().map(str::trim).filter(|text| !text.is_empty()).is_none()) {
+                return Err(format!("certainty override evidence item {index} contains an invalid excerpt ID"));
+            }
+        }
+    }
     if !certainty_overridden && (!override_rationale.is_empty() || !override_items.is_empty()) {
         return Err("override rationale/evidence must be empty when human-confirmed certainty matches the derived value".into());
     }
@@ -794,6 +805,10 @@ mod tests {
                 "direction": "FOR_INTERVENTION",
                 "strength": "CONDITIONAL",
                 "statement": "Synthetic human-panel recommendation statement.",
+                "population": "Adults with metastatic pancreatic adenocarcinoma and germline BRCA1/2 mutation who had not progressed during first-line platinum-based chemotherapy",
+                "intervention": "Synthetic intervention under review",
+                "comparator": "Placebo plus maintenance standard care",
+                "setting": "Synthetic specialist oncology service",
                 "rationale": "Synthetic test only; this is not a clinical recommendation.",
                 "recorded_on": "2026-12-15"
             },
@@ -953,6 +968,40 @@ mod tests {
         input["panel"]["dissenting_views"] = json!([]);
         assert!(validate(&input, &workspace(), true).unwrap_err()
             .contains("must be a present, non-recused EtD panel member"));
+    }
+
+    #[test]
+    fn requires_complete_dissent_trace_for_each_opposing_vote() {
+        let mut input = decision();
+        input["panel"]["members"][1]["vote"] = json!("AGAINST_INTERVENTION");
+        input["recommendation"]["direction"] = json!("AGAINST_INTERVENTION");
+        input["recommendation"]["statement"] = json!("Synthetic recommendation against the intervention.");
+        input["panel"]["dissenting_views"] = json!([]);
+        assert!(validate(&input, &workspace(), true).unwrap_err()
+            .contains("must record a dissenting view for every opposing panel member"));
+    }
+
+    #[test]
+    fn rejects_recommendation_question_cross_binding_mismatches() {
+        let mut input = decision();
+        input["recommendation"]["population"] = json!("A different population");
+        assert!(validate(&input, &workspace(), true).unwrap_err()
+            .contains("recommendation.population does not match the decision question"));
+    }
+
+    #[test]
+    fn rejects_recused_votes_without_a_declared_conflict_and_unbound_override_items() {
+        let mut input = decision();
+        input["panel"]["members"][1]["vote"] = json!("RECUSED");
+        assert!(validate(&input, &workspace(), true).unwrap_err()
+            .contains("without a declared conflict"));
+
+        let mut input = decision();
+        input["certainty_confirmation"]["confirmed_certainty"] = json!("MODERATE");
+        input["certainty_confirmation"]["override_rationale"] = json!("The panel used additional independent evidence.");
+        input["certainty_confirmation"]["override_evidence_items"] = json!([{"source_id":"med-pancreas-polo-primary"}]);
+        assert!(validate(&input, &workspace(), true).unwrap_err()
+            .contains("requires evidence_excerpt_ids"));
     }
 
     #[test]
