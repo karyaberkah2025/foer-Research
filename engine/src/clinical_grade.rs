@@ -601,14 +601,9 @@ mod tests {
         let packet_raw = include_str!("../tests/fixtures/clinical-source-packet.json");
         let registry_value: Value = serde_json::from_str(&registry_raw).unwrap();
         let packet: Value = serde_json::from_str(packet_raw).unwrap();
-        let source_registry = json!({
-            "diseases": registry_value["diseases"],
-            "targets": registry_value["targets"],
-            "sources": registry_value["sources"]
-        });
         let verified = crate::clinical_evidence::verify_primary_source_packet_json(
             &packet.to_string(),
-            &source_registry.to_string(),
+            &registry_raw,
             include_bytes!("../tests/fixtures/clinical-source-artifact.fixture"),
             include_str!("../tests/fixtures/clinical-source-extract.txt"),
         ).unwrap();
