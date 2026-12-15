@@ -628,6 +628,13 @@ pub fn validate_clinical_etd_json(
     if !valid_date(recommendation_date) {
         return Err("EtD recommendation.recorded_on must be a valid YYYY-MM-DD calendar date".into());
     }
+    let threshold_date = required_text(panel, "approval_threshold_declared_on", "EtD panel")?;
+    if threshold_date > confirmation_date {
+        return Err("EtD approval threshold must be declared no later than the GRADE certainty confirmation date".into());
+    }
+    if confirmation_date > recommendation_date {
+        return Err("EtD GRADE certainty confirmation must be dated no later than the recommendation date".into());
+    }
 
     let filtered_reports = filter_reports_to_decision_sources(
         &decision, assessment, verified_reports_raw
@@ -1077,6 +1084,25 @@ mod tests {
         consensus["panel"]["approval_threshold"] = json!("SIMPLE_MAJORITY");
         assert!(validate(&consensus, &workspace(), true).unwrap_err()
             .contains("CONSENSUS decision_method requires approval_threshold=UNANIMOUS"));
+    }
+
+    #[test]
+    fn requires_threshold_and_grade_confirmation_to_precede_recommendation() {
+        let mut input = decision();
+        input["certainty_confirmation"]["reviewed_on"] = json!("2026-12-16");
+        assert!(validate(&input, &workspace(), true).unwrap_err()
+            .contains("approval threshold must be declared no later than the GRADE certainty confirmation date"));
+
+        let mut input = decision();
+        input["certainty_confirmation"]["reviewed_on"] = json!("2026-12-14");
+        input["panel"]["approval_threshold_declared_on"] = json!("2026-12-15");
+        assert!(validate(&input, &workspace(), true).unwrap_err()
+            .contains("approval threshold must be declared no later than the GRADE certainty confirmation date"));
+
+        let mut input = decision();
+        input["recommendation"]["recorded_on"] = json!("2026-12-14");
+        assert!(validate(&input, &workspace(), true).unwrap_err()
+            .contains("GRADE certainty confirmation must be dated no later than the recommendation date"));
     }
 
     #[test]
