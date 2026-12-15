@@ -8,7 +8,9 @@ const CRITERIA: &[(&str, &[&str])] = &[
     ("UNDESIRABLE_EFFECTS", &["LARGE", "MODERATE", "SMALL", "TRIVIAL", "UNCERTAIN"]),
     ("VALUES", &["IMPORTANT_VARIABILITY", "PROBABLY_IMPORTANT_VARIABILITY", "PROBABLY_LITTLE_VARIABILITY", "LITTLE_VARIABILITY", "UNCERTAIN"]),
     ("BALANCE_OF_EFFECTS", &["FAVORS_INTERVENTION", "PROBABLY_FAVORS_INTERVENTION", "CLOSE_BALANCE", "PROBABLY_FAVORS_COMPARATOR", "FAVORS_COMPARATOR", "UNCERTAIN"]),
+    ("COST_EFFECTIVENESS", &["FAVORS_INTERVENTION", "PROBABLY_FAVORS_INTERVENTION", "UNCERTAIN", "PROBABLY_FAVORS_COMPARATOR", "FAVORS_COMPARATOR", "NOT_APPLICABLE"]),
     ("RESOURCES", &["SUBSTANTIAL_INCREASE", "MODERATE_INCREASE", "NEGLIGIBLE_DIFFERENCE", "MODERATE_SAVINGS", "SUBSTANTIAL_SAVINGS", "UNCERTAIN"]),
+    ("CERTAINTY_OF_RESOURCE_USE", &["HIGH", "MODERATE", "LOW", "VERY_LOW", "NOT_ASSESSED", "NOT_APPLICABLE"]),
     ("EQUITY", &["IMPROVE", "PROBABLY_IMPROVE", "NO_MEANINGFUL_CHANGE", "PROBABLY_WORSEN", "WORSEN", "UNCERTAIN"]),
     ("ACCEPTABILITY", &["ACCEPTABLE", "PROBABLY_ACCEPTABLE", "UNCERTAIN", "PROBABLY_UNACCEPTABLE", "UNACCEPTABLE"]),
     ("FEASIBILITY", &["FEASIBLE", "PROBABLY_FEASIBLE", "UNCERTAIN", "PROBABLY_NOT_FEASIBLE", "NOT_FEASIBLE"]),
@@ -776,7 +778,7 @@ mod tests {
     fn rejects_missing_criteria_and_unbound_evidence() {
         let mut input = decision();
         input["criteria"].as_array_mut().unwrap().pop();
-        assert!(validate(&input, &workspace(), true).unwrap_err().contains("exactly 9 mandatory criteria"));
+        assert!(validate(&input, &workspace(), true).unwrap_err().contains("exactly 11 mandatory criteria"));
 
         let mut input = decision();
         input["criteria"][0]["evidence_items"][0]["evidence_excerpt_ids"] = json!(["not-verified"]);
