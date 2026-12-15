@@ -271,7 +271,8 @@
         "rationale": "Synthetic test rationale for recording dissent."
       }
     ],
-    "approval_threshold": "SIMPLE_MAJORITY"
+    "approval_threshold": "SIMPLE_MAJORITY",
+    "approval_threshold_declared_on": "2026-12-14"
   },
   "recommendation": {
     "direction": "FOR_INTERVENTION",
