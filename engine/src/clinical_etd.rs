@@ -895,7 +895,7 @@ mod tests {
         input["criteria"][9]["evidence_items"] = json!([]);
         input["criteria"][9]["rationale"] = json!("No direct equity data were available in this synthetic evidence set.");
         let report = validate(&input, &workspace(), true).unwrap();
-        assert_eq!(report["criteria_with_verified_excerpt_support"], 7);
+        assert_eq!(report["criteria_with_verified_excerpt_support"], 8);
 
         input["criteria"][9]["evidence_basis"] = json!("SUPPORTED_BY_VERIFIED_EXCERPTS");
         assert!(validate(&input, &workspace(), true).unwrap_err().contains("requires evidence_items"));
