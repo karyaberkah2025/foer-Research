@@ -5,6 +5,7 @@ const SCHEMA: &str = "MIZAN-CLINICAL-ETD-DECISION-v1";
 const CRITERIA: &[(&str, &[&str])] = &[
     ("PROBLEM_PRIORITY", &["YES", "PROBABLY_YES", "UNCERTAIN", "PROBABLY_NO", "NO", "VARIES"]),
     ("DESIRABLE_EFFECTS", &["LARGE", "MODERATE", "SMALL", "TRIVIAL", "UNCERTAIN"]),
+    ("CERTAINTY_OF_EFFECTS", &["HIGH", "MODERATE", "LOW", "VERY_LOW"]),
     ("UNDESIRABLE_EFFECTS", &["LARGE", "MODERATE", "SMALL", "TRIVIAL", "UNCERTAIN"]),
     ("VALUES", &["IMPORTANT_VARIABILITY", "PROBABLY_IMPORTANT_VARIABILITY", "PROBABLY_LITTLE_VARIABILITY", "LITTLE_VARIABILITY", "UNCERTAIN"]),
     ("BALANCE_OF_EFFECTS", &["FAVORS_INTERVENTION", "PROBABLY_FAVORS_INTERVENTION", "CLOSE_BALANCE", "PROBABLY_FAVORS_COMPARATOR", "FAVORS_COMPARATOR", "UNCERTAIN"]),
@@ -53,6 +54,23 @@ fn validate_criterion(row: &Value, expected: &str) -> Result<Value, String> {
     let rationale = required_text(row, "rationale", expected)?;
     let evidence_items = row.get("evidence_items").and_then(Value::as_array)
         .ok_or_else(|| format!("{expected} requires evidence_items array"))?;
+    if expected == "CERTAINTY_OF_EFFECTS" {
+        if basis != "GRADE_OUTCOME_PROFILE" || !evidence_items.is_empty() {
+            return Err("CERTAINTY_OF_EFFECTS must use evidence_basis=GRADE_OUTCOME_PROFILE and an empty evidence_items array".into());
+        }
+        return Ok(json!({
+            "criterion": expected,
+            "judgement": judgement,
+            "evidence_basis": basis,
+            "rationale": rationale,
+            "evidence_items": [],
+            "verified_excerpt_support_claimed": false,
+            "certainty_source": "GRADE_OUTCOME_PROFILE_HUMAN_CONFIRMED_CERTAINTY"
+        }));
+    }
+    if basis == "GRADE_OUTCOME_PROFILE" {
+        return Err(format!("GRADE_OUTCOME_PROFILE evidence_basis is reserved for CERTAINTY_OF_EFFECTS, not {expected}"));
+    }
     let supported = match basis {
         "SUPPORTED_BY_VERIFIED_EXCERPTS" => {
             if evidence_items.is_empty() {
@@ -173,8 +191,8 @@ fn validate_panel(panel: &Value, recommendation: &Value) -> Result<Value, String
 
         match conflict {
             "NONE_DECLARED" => {
-                if management != "NOT_REQUIRED" || !details.is_empty() {
-                    return Err(format!("panel member {member_id} has conflict-management details without a declared conflict"));
+                if management != "NOT_REQUIRED" || !details.is_empty() || vote == "RECUSED" {
+                    return Err(format!("panel member {member_id} has recusal/conflict-management data without a declared conflict"));
                 }
             }
             "DECLARED" => {
@@ -186,6 +204,9 @@ fn validate_panel(panel: &Value, recommendation: &Value) -> Result<Value, String
                 }
                 if attendance == "PRESENT" && management.starts_with("RECUSED") && vote != "RECUSED" {
                     return Err(format!("present panel member {member_id} must have vote=RECUSED under {management}"));
+                }
+                if vote == "RECUSED" && !management.starts_with("RECUSED") {
+                    return Err(format!("panel member {member_id} cannot vote RECUSED under conflict_management={management}"));
                 }
             }
             other => return Err(format!("panel member {member_id} has unsupported conflict_status {other}")),
@@ -780,7 +801,7 @@ mod tests {
     fn rejects_missing_criteria_and_unbound_evidence() {
         let mut input = decision();
         input["criteria"].as_array_mut().unwrap().pop();
-        assert!(validate(&input, &workspace(), true).unwrap_err().contains("exactly 11 mandatory criteria"));
+        assert!(validate(&input, &workspace(), true).unwrap_err().contains("exactly 12 mandatory criteria"));
 
         let mut input = decision();
         input["criteria"][0]["evidence_items"][0]["evidence_excerpt_ids"] = json!(["not-verified"]);
