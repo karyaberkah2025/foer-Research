@@ -576,6 +576,13 @@ mod tests {
         value["study_reports"][1]["packet_id"] = json!("packet-3");
         value["study_reports"][1]["source_id"] = json!("source-1");
 
+        // Keep the original study internally valid after moving report-2 to study-2:
+        // study-1 no longer owns source-2, so its reviewers must cite study-1's source.
+        for reviewer in value["extractions"].as_array_mut().unwrap() {
+            reviewer["values"][2]["evidence"] =
+                json!([{"source_id":"source-1","excerpt_id":"excerpt-1"}]);
+        }
+
         for reviewer in ["A", "B"] {
             let mut extraction = value["extractions"].as_array().unwrap().iter()
                 .find(|row| row["reviewer_id"] == reviewer).unwrap().clone();
