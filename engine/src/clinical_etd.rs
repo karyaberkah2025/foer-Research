@@ -926,6 +926,9 @@ mod tests {
     fn requires_documented_human_override_when_confirmed_certainty_differs() {
         let mut input = decision();
         input["certainty_confirmation"]["confirmed_certainty"] = json!("MODERATE");
+        let certainty_row = input["criteria"].as_array_mut().unwrap().iter_mut()
+            .find(|row| row["criterion"] == "CERTAINTY_OF_EFFECTS").unwrap();
+        certainty_row["judgement"] = json!("MODERATE");
         assert!(validate(&input, &workspace(), true).unwrap_err().contains("requires override_rationale"));
 
         input["certainty_confirmation"]["override_rationale"] = json!("The panel has additional independent evidence not captured in the workspace.");
