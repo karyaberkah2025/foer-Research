@@ -819,14 +819,35 @@ mod tests {
     #[test]
     fn requires_explicit_basis_when_criterion_has_no_direct_evidence() {
         let mut input = decision();
-        input["criteria"][8]["evidence_basis"] = json!("NO_DIRECT_EVIDENCE");
-        input["criteria"][8]["evidence_items"] = json!([]);
-        input["criteria"][8]["rationale"] = json!("No direct equity data were available in this synthetic evidence set.");
+        input["criteria"][9]["evidence_basis"] = json!("NO_DIRECT_EVIDENCE");
+        input["criteria"][9]["evidence_items"] = json!([]);
+        input["criteria"][9]["rationale"] = json!("No direct equity data were available in this synthetic evidence set.");
         let report = validate(&input, &workspace(), true).unwrap();
-        assert_eq!(report["criteria_with_verified_excerpt_support"], 8);
+        assert_eq!(report["criteria_with_verified_excerpt_support"], 7);
 
-        input["criteria"][8]["evidence_basis"] = json!("SUPPORTED_BY_VERIFIED_EXCERPTS");
+        input["criteria"][9]["evidence_basis"] = json!("SUPPORTED_BY_VERIFIED_EXCERPTS");
         assert!(validate(&input, &workspace(), true).unwrap_err().contains("requires evidence_items"));
+    }
+
+    #[test]
+    fn requires_certainty_of_effects_criterion_to_match_human_confirmed_grade_value() {
+        let mut input = decision();
+        let row = input["criteria"].as_array_mut().unwrap().iter_mut()
+            .find(|row| row["criterion"] == "CERTAINTY_OF_EFFECTS").unwrap();
+        row["judgement"] = json!("MODERATE");
+        assert!(validate(&input, &workspace(), true).unwrap_err()
+            .contains("must match human-confirmed GRADE certainty HIGH"));
+
+        let mut input = decision();
+        let row = input["criteria"].as_array_mut().unwrap().iter_mut()
+            .find(|row| row["criterion"] == "CERTAINTY_OF_EFFECTS").unwrap();
+        row["evidence_basis"] = json!("SUPPORTED_BY_VERIFIED_EXCERPTS");
+        row["evidence_items"] = json!([{
+            "source_id": "med-pancreas-polo-primary",
+            "evidence_excerpt_ids": ["synthetic-excerpt-001"]
+        }]);
+        assert!(validate(&input, &workspace(), true).unwrap_err()
+            .contains("GRADE_OUTCOME_PROFILE and an empty evidence_items array"));
     }
 
     #[test]
