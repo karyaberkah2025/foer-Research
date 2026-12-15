@@ -284,9 +284,6 @@ fn validate_panel(panel: &Value, recommendation: &Value) -> Result<Value, String
 
     let dissenting_views = panel.get("dissenting_views").and_then(Value::as_array)
         .ok_or_else(|| "EtD panel requires dissenting_views array (which may be empty)".to_string())?;
-    if for_votes > 0 && against_votes > 0 && dissenting_views.is_empty() {
-        return Err("EtD panel must record dissenting_views when panel members vote in different directions".into());
-    }
     let mut dissent_ids = BTreeSet::new();
     let mut validated_dissent = Vec::with_capacity(dissenting_views.len());
     for dissent in dissenting_views {
@@ -316,6 +313,28 @@ fn validate_panel(panel: &Value, recommendation: &Value) -> Result<Value, String
         }));
     }
 
+    let required_dissenters = match direction {
+        "FOR_INTERVENTION" => members.iter()
+            .filter(|member| member["vote"] == "AGAINST_INTERVENTION")
+            .filter_map(|member| member["member_id"].as_str())
+            .collect::<BTreeSet<_>>(),
+        "AGAINST_INTERVENTION" => members.iter()
+            .filter(|member| member["vote"] == "FOR_INTERVENTION")
+            .filter_map(|member| member["member_id"].as_str())
+            .collect::<BTreeSet<_>>(),
+        "NO_RECOMMENDATION" if for_votes > 0 && against_votes > 0 => members.iter()
+            .filter(|member| ["FOR_INTERVENTION", "AGAINST_INTERVENTION"].contains(&member["vote"].as_str().unwrap_or("")))
+            .filter_map(|member| member["member_id"].as_str())
+            .collect::<BTreeSet<_>>(),
+        _ => BTreeSet::new(),
+    };
+    if let Some(missing) = required_dissenters.iter().find(|member_id| !dissent_ids.contains(**member_id)) {
+        return Err(format!("EtD panel must record a dissenting view for every opposing panel member; missing {missing}"));
+    }
+    if direction == "NO_RECOMMENDATION" && required_dissenters.is_empty() && !dissent_ids.is_empty() {
+        return Err("EtD panel must not label a directional vote as dissent when no opposing direction exists".into());
+    }
+
     Ok(json!({
         "chair_member_id": chair_id,
         "decision_method": method,
@@ -340,6 +359,10 @@ fn validate_panel(panel: &Value, recommendation: &Value) -> Result<Value, String
             "direction": direction,
             "strength": strength,
             "statement": required_text(recommendation, "statement", "EtD recommendation")?,
+            "population": required_text(recommendation, "population", "EtD recommendation")?,
+            "intervention": required_text(recommendation, "intervention", "EtD recommendation")?,
+            "comparator": required_text(recommendation, "comparator", "EtD recommendation")?,
+            "setting": required_text(recommendation, "setting", "EtD recommendation")?,
             "rationale": required_text(recommendation, "rationale", "EtD recommendation")?,
             "recorded_on": required_text(recommendation, "recorded_on", "EtD recommendation")?,
             "origin": "HUMAN_PANEL_ENTERED"
@@ -486,6 +509,16 @@ pub fn validate_clinical_etd_json(
     }
     let recommendation = decision.get("recommendation")
         .ok_or_else(|| "EtD requires an explicit human-panel recommendation record".to_string())?;
+    for (field, expected) in [
+        ("population", required_text(&decision, "population", decision_id)?),
+        ("intervention", intervention),
+        ("comparator", required_text(&decision, "comparator", decision_id)?),
+        ("setting", setting),
+    ] {
+        if required_text(recommendation, field, "EtD recommendation")? != expected {
+            return Err(format!("EtD recommendation.{field} does not match the decision question"));
+        }
+    }
     let panel = decision.get("panel")
         .ok_or_else(|| "EtD requires panel membership, votes, and conflict-of-interest records".to_string())?;
     let panel_report = validate_panel(panel, recommendation)?;
