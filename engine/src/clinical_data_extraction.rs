@@ -576,7 +576,7 @@ mod tests {
         value["study_reports"][1]["packet_id"] = json!("packet-3");
 
         for reviewer in ["A", "B"] {
-            let mut extraction = value["extractions"].iter()
+            let mut extraction = value["extractions"].as_array().unwrap().iter()
                 .find(|row| row["reviewer_id"] == reviewer).unwrap().clone();
             extraction["study_id"] = json!("study-2");
             for field in extraction["values"].as_array_mut().unwrap() {
