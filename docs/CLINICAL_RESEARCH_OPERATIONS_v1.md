@@ -129,3 +129,17 @@ This remains a structural reconciliation of researcher-supplied records and meta
 Run: `mizan systematic-review-reconciliation-validate RECONCILIATION_JSON`.
 
 CI includes regression tests for balanced reconciliation, aggregate and pathway count mismatches, report/study mapping, exclusion-reason mismatches, not-retrieved reports, automation exclusions, other-methods records, pre-screening removals, and missing or duplicate record links.
+
+## Dual-reviewer study data extraction and source provenance
+
+The `clinical-study-data-extraction-validate` command validates a researcher-defined extraction template and independent item-level extractions for every study represented by an INCLUDED report in a validated PRISMA-to-screening reconciliation report. Multiple reports may map to one study; every included report must be mapped exactly once to its study and a verified primary-source packet.
+
+Each configured reviewer must independently extract every template field for every included study. Supported field types are TEXT, INTEGER, NUMBER, BOOLEAN, and CATEGORICAL. Numeric fields declare whether units are REQUIRED, OPTIONAL, or NOT_APPLICABLE. Every extracted value must cite at least one verified source excerpt from a report linked to that study. Reviewer values and units are compared field-by-field. A disagreement requires an explicit resolution from an adjudicator who is not one of the extraction reviewers, with rationale, timestamp, and source excerpt evidence. Unnecessary adjudications, missing reviewer fields, invalid value types, unverified excerpts, and report/study mapping mismatches are rejected.
+
+The validator does not read or interpret article contents, infer extracted values, authenticate reviewer identities, or decide which value is scientifically correct. A verified excerpt is a byte-anchored text reference supplied by the source-packet verification workflow; source authenticity and extraction fidelity remain pending human review. The module does not calculate risk of bias, GRADE certainty, pooled effects, or clinical recommendations. Its output is a structured extraction record for subsequent human review and downstream appraisal.
+
+Input schema: `MIZAN-CLINICAL-STUDY-DATA-EXTRACTION-v1`, version 1. The input includes `review_id`, `template_id`, `disease_id`, `target_id`, `reviewers[]`, `fields[]`, `study_reports[]` (each with `report_id`, `study_id`, `source_id`, and `packet_id`), `extractions[]`, and `adjudications[]`. The command also requires the validated screening reconciliation report and verified source-packet reports. Every source packet must match the extraction's disease and target.
+
+Run: `mizan clinical-study-data-extraction-validate EXTRACTION_JSON SCREENING_RECONCILIATION_REPORT_JSON VERIFIED_SOURCE_REPORTS_JSON`.
+
+CI covers dual-reviewer agreement, multiple reports per study, mandatory adjudication for conflicting values, rejection of unnecessary or non-independent adjudication, included-report mapping, reviewer completeness, value/unit validation, excerpt provenance, and rejection of synthetic source packets by the production policy.
