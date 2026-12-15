@@ -56,7 +56,35 @@ References:
 - CDC ACIP GRADE Handbook, Chapter 9, domains increasing certainty: https://www.cdc.gov/acip-grade-handbook/hcp/chapter-9-domains-increasing-ones-certainty-in-the-evidence/
 - NHMRC, Assessing certainty of evidence: https://www.nhmrc.gov.au/guidelinesforguidelines/develop/assessing-certainty-evidence
 
-### 4. Outcome-level evidence synthesis
+### 4. GRADE Evidence-to-Decision (EtD) and human panel governance v1
+
+Run: `mizan clinical-etd-validate DECISION_JSON WORKSPACE_JSON VERIFIED_SOURCE_REPORTS_JSON`.
+
+The EtD validator binds one human decision record to one validated clinical research workspace and its selected GRADE outcome. It recomputes the provisional v1 GRADE certainty from the source-bound outcome profile, requires an explicit human confirmation, and requires a documented rationale plus bound evidence when the panel confirms a different certainty level.
+
+The decision record requires explicit judgements for nine criteria:
+- Problem priority.
+- Desirable effects and undesirable effects.
+- Values and preferences.
+- Balance of desirable and undesirable effects.
+- Resource requirements.
+- Health equity.
+- Acceptability.
+- Feasibility.
+
+Each criterion records a judgement, rationale, and evidence basis. Evidence may be linked to verified excerpts from the selected workspace's registered primary-study packets, or explicitly recorded as unavailable, panel-judgement-only, or not applicable. A directional recommendation is blocked unless at least one desirable/undesirable effects criterion has verified excerpt support.
+
+The panel record captures membership, roles, attendance, conflict-of-interest disclosure and management, votes, a declared quorum, dissenting views, recommendation direction, strength, wording, rationale, and date. MIZAN checks vote/quorum consistency; a tie or unmet quorum must result in NO_RECOMMENDATION. Conflicts requiring recusal cannot cast a directional vote. Dissent must be recorded when members vote in different directions.
+
+The recommendation itself is human-entered. MIZAN does not infer benefit-harm balance, patient values, cost-effectiveness, equity, acceptability, feasibility, recommendation direction, or strength. It does not authenticate panel identities or authorize treatment, guideline adoption, or experiments. The output is a validated research decision record pending external adoption.
+
+Version 1 is intentionally bounded to one outcome/workspace per EtD record and evidence excerpts in the selected workspace's verified primary-clinical-study source set. It does not yet provide a multi-outcome EtD bundle, diagnostic-test EtD, qualitative evidence synthesis, independently authenticated panel credentials, or cryptographic approval signatures. The panel quorum minimum of two and the vote-consistency checks are MIZAN governance rules, not claims that every GRADE panel must use identical voting procedures.
+
+Method references:
+- NHMRC, Evidence to decision and making recommendations: https://www.nhmrc.gov.au/guidelinesforguidelines/develop/evidence-decision
+- GRADE Handbook, Chapter 6.5, Evidence-to-Decision framework: https://gdt.gradepro.org/app/handbook/handbook.html
+
+### 5. Outcome-level evidence synthesis
 
 The workspace computes a DerSimonian-Laird random-effects inverse-variance meta-analysis for:
 - risk ratios, odds ratios, and hazard ratios (input estimates on the ratio scale; standard errors on the log scale)
@@ -67,7 +95,7 @@ It checks that every pooled result maps one-to-one to a GRADE evidence-set resul
 
 With two or more study results, it reports the pooled estimate, 95% normal-approximation confidence interval, Cochran's Q, I-squared, and tau-squared. A single study is explicitly returned as `SINGLE_STUDY_NO_POOLING`; it is never mislabeled as a meta-analysis. It does not change GRADE certainty. It reports a normal-approximation prediction interval only when at least five studies are available, explicitly labels the normal multiplier limitation, and computes a leave-one-study-out refit diagnostic when at least three studies are available. These are descriptive diagnostics, not substitutes for protocol-defined sensitivity analyses. It still does not implement Hartung-Knapp adjustment, subgroup analysis, small-study effects, or publication-bias testing. Clinical comparability still requires reviewer judgement.
 
-### 5. Meta-analysis uncertainty and influence diagnostics
+### 6. Meta-analysis uncertainty and influence diagnostics
 
 The outcome synthesis reports the existing DerSimonian-Laird pooled estimate and heterogeneity statistics, plus two bounded diagnostics:
 - A normal-approximation 95% prediction interval is reported only for five or more studies. It is clearly labeled as a normal approximation, not a small-sample t-based interval; fewer than five studies produces an explicit not-reported status, and one study is marked not estimable.
@@ -75,7 +103,7 @@ The outcome synthesis reports the existing DerSimonian-Laird pooled estimate and
 
 These diagnostics do not establish clinical comparability, explain why a study is influential, change GRADE certainty, or replace pre-specified sensitivity analyses. The engine still does not implement Hartung-Knapp adjustment, subgroup analysis, small-study effects, or publication-bias testing.
 
-## 6. Disease-registry expansion
+## 7. Disease-registry expansion
 
 The canonical source-backed registry has been expanded from 9 to 15 diseases, 15 to 21 targets, and 13 to 19 registered sources. Six new disease areas were added: breast cancer, colorectal cancer, type 2 diabetes, coronary artery disease, tuberculosis, and rheumatoid arthritis. Each new disease and target is linked to registered HTTPS sources, with subtype and safety boundaries retained. The six new disease records remain `PENDING_HUMAN_SOURCE_REVIEW`; source linkage is not represented as completed expert clinical review.
 
@@ -83,7 +111,7 @@ An optional future registry extension is checked for unique disease/target/sourc
 
 The result is a preview only. It does not write to or silently alter the canonical registry. Human review of each source and clinical claim is required before a separate, reviewed registry change is merged.
 
-### 7. Research-to-experiment pipeline
+### 8. Research-to-experiment pipeline
 
 The workspace validates the ordered translational stages from target validation through post-market pharmacovigilance. It prevents a later stage from being marked AUTHORIZED before every earlier stage is authorized, and requires evidence IDs, a decision actor, and rationale for each authorization.
 
@@ -109,7 +137,7 @@ The CI test module `clinical_research_workspace::tests` covers:
 - current registry disease/target/source referential integrity
 - end-to-end GRADE evidence binding, meta-analysis, human-gated translation, and synthetic-fixture rejection by the production policy
 
-The CI workflow separately tests the GRADE derivation arithmetic, all three upgrade constraints, downgrade caps, incomplete-domain rejection, legacy-field non-use, and source-excerpt binding. A GREEN CI result demonstrates these bounded software behaviors. It does not establish clinical efficacy, complete guideline compliance, or completion of the full medical research domain.
+The CI workflow separately tests the GRADE derivation arithmetic, all three upgrade constraints, downgrade caps, incomplete-domain rejection, legacy-field non-use, source-excerpt binding, EtD criteria completeness, human certainty confirmation, panel quorum, vote consistency, conflict-of-interest handling, and dissent recording. A GREEN CI result demonstrates these bounded software behaviors. It does not establish clinical efficacy, complete guideline compliance, or completion of the full medical research domain.
 
 ## Systematic review selection and PRISMA 2020 flow accounting
 
