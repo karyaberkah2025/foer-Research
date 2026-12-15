@@ -820,13 +820,25 @@ mod tests {
             json!({
                 "criterion": name,
                 "judgement": judgement,
-                "evidence_basis": "SUPPORTED_BY_VERIFIED_EXCERPTS",
+                "evidence_basis": if *name == "CERTAINTY_OF_EFFECTS" {
+                    "GRADE_OUTCOME_PROFILE"
+                } else if *name == "COST_EFFECTIVENESS" {
+                    "NO_DIRECT_EVIDENCE"
+                } else if *name == "CERTAINTY_OF_RESOURCE_USE" {
+                    "EXPERT_PANEL_JUDGEMENT_ONLY"
+                } else {
+                    "SUPPORTED_BY_VERIFIED_EXCERPTS"
+                },
                 "rationale": format!("Synthetic reviewer rationale for {name}."),
                 "assessed_by_member_ids": ["clinician-1", "patient-1", "economist-1"],
-                "evidence_items": [{
-                    "source_id": "med-pancreas-polo-primary",
-                    "evidence_excerpt_ids": ["synthetic-excerpt-001"]
-                }]
+                "evidence_items": if ["CERTAINTY_OF_EFFECTS", "COST_EFFECTIVENESS", "CERTAINTY_OF_RESOURCE_USE"].contains(name) {
+                    vec![]
+                } else {
+                    vec![json!({
+                        "source_id": "med-pancreas-polo-primary",
+                        "evidence_excerpt_ids": ["synthetic-excerpt-001"]
+                    })]
+                }
             })
         }).collect::<Vec<_>>();
         json!({
