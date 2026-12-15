@@ -419,6 +419,10 @@ fn run_cli() -> i32 {
                 eprintln!("unsupported clinical-etd-validate option {}; expected --allow-synthetic-fixtures", args[4]);
                 return 2;
             }
+            if allow_synthetic && !cfg!(debug_assertions) {
+                eprintln!("--allow-synthetic-fixtures is disabled in optimized release builds");
+                return 2;
+            }
             let decision_raw = match std::fs::read_to_string(&args[1]) {
                 Ok(value) => value,
                 Err(error) => { eprintln!("cannot read EtD decision {}: {error}", args[1]); return 2; }
