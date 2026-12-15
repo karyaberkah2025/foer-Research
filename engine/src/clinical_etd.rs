@@ -645,7 +645,9 @@ mod tests {
                 "UNDESIRABLE_EFFECTS" => "SMALL",
                 "VALUES" => "LITTLE_VARIABILITY",
                 "BALANCE_OF_EFFECTS" => "PROBABLY_FAVORS_INTERVENTION",
+                "COST_EFFECTIVENESS" => "UNCERTAIN",
                 "RESOURCES" => "MODERATE_INCREASE",
+                "CERTAINTY_OF_RESOURCE_USE" => "LOW",
                 "EQUITY" => "PROBABLY_IMPROVE",
                 "ACCEPTABILITY" => "PROBABLY_ACCEPTABLE",
                 "FEASIBILITY" => "PROBABLY_FEASIBLE",
@@ -788,9 +790,9 @@ mod tests {
     #[test]
     fn requires_explicit_basis_when_criterion_has_no_direct_evidence() {
         let mut input = decision();
-        input["criteria"][6]["evidence_basis"] = json!("NO_DIRECT_EVIDENCE");
-        input["criteria"][6]["evidence_items"] = json!([]);
-        input["criteria"][6]["rationale"] = json!("No direct equity data were available in this synthetic evidence set.");
+        input["criteria"][8]["evidence_basis"] = json!("NO_DIRECT_EVIDENCE");
+        input["criteria"][8]["evidence_items"] = json!([]);
+        input["criteria"][8]["rationale"] = json!("No direct equity data were available in this synthetic evidence set.");
         let report = validate(&input, &workspace(), true).unwrap();
         assert_eq!(report["criteria_with_verified_excerpt_support"], 8);
 
