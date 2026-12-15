@@ -72,7 +72,7 @@ The decision record requires explicit judgements for nine criteria:
 - Acceptability.
 - Feasibility.
 
-Each criterion records a judgement, rationale, and evidence basis. Evidence may be linked to verified excerpts from the selected workspace's registered primary-study packets, or explicitly recorded as unavailable, panel-judgement-only, or not applicable. A directional recommendation is blocked unless at least one desirable/undesirable effects criterion has verified excerpt support.
+Each of the eleven v1 criteria records a judgement, rationale, and evidence basis: problem priority; desirable and undesirable effects; values; balance of effects; cost-effectiveness; resource requirements; certainty of resource-use estimates; equity; acceptability; and feasibility. Evidence may be linked to verified excerpts from the selected workspace's registered primary-study packets, or explicitly recorded as unavailable, panel-judgement-only, or not applicable. A directional recommendation is blocked unless at least one desirable/undesirable effects criterion has verified excerpt support.
 
 The panel record captures membership, roles, attendance, conflict-of-interest disclosure and management, votes, a declared quorum, dissenting views, recommendation direction, strength, wording, rationale, and date. MIZAN checks vote/quorum consistency; a tie or unmet quorum must result in NO_RECOMMENDATION. Conflicts requiring recusal cannot cast a directional vote. Dissent must be recorded when members vote in different directions.
 
