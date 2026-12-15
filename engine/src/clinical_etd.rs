@@ -1020,6 +1020,9 @@ mod tests {
         input["panel"]["members"][2]["attendance"] = json!("ABSENT");
         input["panel"]["members"][2]["vote"] = json!("ABSENT");
         input["panel"]["dissenting_views"] = json!([]);
+        for criterion in input["criteria"].as_array_mut().unwrap() {
+            criterion["assessed_by_member_ids"] = json!(["clinician-1"]);
+        }
         input["recommendation"]["direction"] = json!("NO_RECOMMENDATION");
         input["recommendation"]["strength"] = json!("NOT_APPLICABLE");
         let report = validate(&input, &workspace(), true).unwrap();
