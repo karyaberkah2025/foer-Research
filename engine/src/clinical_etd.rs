@@ -466,6 +466,13 @@ pub fn validate_clinical_etd_json(
             .find(|row| row["criterion"].as_str() == Some(name))
             .ok_or_else(|| format!("EtD is missing mandatory criterion {name}"))?;
         let validated = validate_criterion(row, name)?;
+        if *name == "CERTAINTY_OF_EFFECTS"
+            && validated["judgement"].as_str() != Some(confirmed_certainty) {
+            return Err(format!(
+                "EtD CERTAINTY_OF_EFFECTS judgement {} must match human-confirmed GRADE certainty {confirmed_certainty}",
+                validated["judgement"].as_str().unwrap_or("UNSPECIFIED")
+            ));
+        }
         if validated["verified_excerpt_support_claimed"] == true {
             supported_count += 1;
             if ["DESIRABLE_EFFECTS", "UNDESIRABLE_EFFECTS"].contains(name) {
@@ -663,6 +670,7 @@ mod tests {
             let judgement = match *name {
                 "PROBLEM_PRIORITY" => "YES",
                 "DESIRABLE_EFFECTS" => "MODERATE",
+                "CERTAINTY_OF_EFFECTS" => "HIGH",
                 "UNDESIRABLE_EFFECTS" => "SMALL",
                 "VALUES" => "LITTLE_VARIABILITY",
                 "BALANCE_OF_EFFECTS" => "PROBABLY_FAVORS_INTERVENTION",
