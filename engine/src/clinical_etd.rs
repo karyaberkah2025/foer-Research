@@ -1030,6 +1030,26 @@ mod tests {
         assert_eq!(report["panel"]["approval_threshold"], "THREE_QUARTERS");
         assert_eq!(report["panel"]["decision_status"], "PREDEFINED_APPROVAL_THRESHOLD_NOT_MET");
 
+        let mut two_thirds = decision();
+        two_thirds["panel"]["approval_threshold"] = json!("TWO_THIRDS");
+        let boundary = validate(&two_thirds, &workspace(), true).unwrap();
+        assert_eq!(boundary["panel"]["decision_status"], "APPROVAL_THRESHOLD_MET_WITH_RECORDED_DISSENT");
+        assert_eq!(boundary["panel"]["vote_counts"]["for_intervention"], 2);
+        assert_eq!(boundary["panel"]["vote_counts"]["against_intervention"], 1);
+
+        let mut tied = decision();
+        tied["panel"]["members"][1]["vote"] = json!("AGAINST_INTERVENTION");
+        tied["panel"]["members"][2]["vote"] = json!("ABSTAIN");
+        tied["panel"]["dissenting_views"] = json!([
+            {"member_id":"clinician-1","summary":"Synthetic vote in favour in a tied ballot.","rationale":"Recorded as a directional position."},
+            {"member_id":"patient-1","summary":"Synthetic vote against in a tied ballot.","rationale":"Recorded as a directional position."}
+        ]);
+        tied["recommendation"]["direction"] = json!("NO_RECOMMENDATION");
+        tied["recommendation"]["strength"] = json!("NOT_APPLICABLE");
+        tied["recommendation"]["statement"] = json!("The panel ballot was tied; no recommendation was adopted.");
+        let tied_report = validate(&tied, &workspace(), true).unwrap();
+        assert_eq!(tied_report["panel"]["decision_status"], "PREDEFINED_APPROVAL_THRESHOLD_NOT_MET");
+
         let mut consensus = decision();
         consensus["panel"]["decision_method"] = json!("CONSENSUS");
         consensus["panel"]["approval_threshold"] = json!("UNANIMOUS");
