@@ -217,7 +217,11 @@
     "strength": "CONDITIONAL",
     "statement": "Synthetic human-panel recommendation statement.",
     "rationale": "Synthetic test only; this is not a clinical recommendation.",
-    "recorded_on": "2026-12-15"
+    "recorded_on": "2026-12-15",
+    "population": "Adults with metastatic pancreatic adenocarcinoma and germline BRCA1/2 mutation who had not progressed during first-line platinum-based chemotherapy",
+    "intervention": "Synthetic intervention under review",
+    "comparator": "Placebo plus maintenance standard care",
+    "setting": "Synthetic specialist oncology service"
   },
   "fixture_marker": "SYNTHETIC_CI_FIXTURE_NOT_CLINICAL_ASSESSMENT"
 }
