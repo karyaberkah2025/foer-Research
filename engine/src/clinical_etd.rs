@@ -863,12 +863,10 @@ mod tests {
             .contains("must be a present, non-recused EtD panel member"));
 
         let mut input = decision();
-        input["panel"]["members"][0]["vote"] = json!("RECUSED");
-        input["panel"]["members"][0]["conflict_status"] = json!("DECLARED");
-        input["panel"]["members"][0]["conflict_details"] = json!("Synthetic declared conflict.");
-        input["panel"]["members"][0]["conflict_management"] = json!("RECUSED_FROM_VOTE");
+        input["certainty_confirmation"]["reviewer_id"] = json!("economist-1");
+        input["panel"]["members"][2]["conflict_management"] = json!("RECUSED_FROM_VOTE");
+        input["panel"]["members"][2]["vote"] = json!("RECUSED");
         input["panel"]["members"][1]["vote"] = json!("FOR_INTERVENTION");
-        input["panel"]["members"][2]["vote"] = json!("FOR_INTERVENTION");
         input["panel"]["dissenting_views"] = json!([]);
         assert!(validate(&input, &workspace(), true).unwrap_err()
             .contains("must be a present, non-recused EtD panel member"));
