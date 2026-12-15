@@ -138,6 +138,7 @@ pub fn validate_systematic_review_decisions_json(raw: &str) -> Result<Value,Stri
     for row in &not_retrieved_rows {
         let id=req(row,"record_id","not-retrieved report")?.to_string();
         if !records.contains_key(&id) { return Err(format!("not-retrieved report references unknown record {id}")); }
+        if automation_by_record.contains_key(&id) { return Err(format!("{id} cannot be both automation-excluded and not retrieved")); }
         req(row,"report_id","not-retrieved report")?;
         req(row,"rationale","not-retrieved report")?;
         if not_retrieved_by_record.insert(id.clone(),row.clone()).is_some() { return Err(format!("duplicate not-retrieved report for {id}")); }
@@ -302,6 +303,19 @@ mod tests {
         assert_eq!(r["counts"]["other_methods_reports_sought_for_retrieval"],1);
         assert_eq!(r["counts"]["other_methods_reports_assessed_full_text"],1);
         assert_eq!(r["counts"]["other_methods_reports_included"],1);
+    }
+    #[test] fn records_pre_screening_removals_with_source_provenance() {
+        let mut v=fixture();
+        v["source_documents"].as_array_mut().unwrap().push(json!({"document_id":"d4","source_id":"db-a","locator":"https://example.org/duplicate","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}));
+        v["pre_screening_removals"]=json!([{"record_id":"r0","source_document_id":"d4","removal_type":"DUPLICATE","rationale":"Duplicate identified before reviewer screening."}]);
+        let r=validate_systematic_review_decisions_json(&v.to_string()).unwrap();
+        assert_eq!(r["counts"]["pre_screening_duplicates"],1);
+        assert_eq!(r["pre_screening_removals"][0]["record_id"],"r0");
+    }
+    #[test] fn rejects_record_marked_both_screened_and_pre_screening_removed() {
+        let mut v=fixture();
+        v["pre_screening_removals"]=json!([{"record_id":"r1","source_document_id":"d1","removal_type":"DUPLICATE","rationale":"Conflicting status."}]);
+        assert!(validate_systematic_review_decisions_json(&v.to_string()).unwrap_err().contains("both screened and removed"));
     }
     #[test] fn rejects_invalid_digest_and_uncertain_vote_without_adjudication() {
         let mut v=fixture(); v["source_documents"][0]["sha256"]=json!("not-a-digest");
