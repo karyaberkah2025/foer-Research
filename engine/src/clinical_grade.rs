@@ -482,6 +482,151 @@ mod tests {
         validate_grade_outcome_json(&value.to_string(), &registry())
     }
 
+    fn derivation_fixture() -> Value {
+        serde_json::from_str(include_str!("../tests/fixtures/grade-certainty-synthetic-assessment.json")).unwrap()
+    }
+
+    fn run_derivation(input: &Value) -> Result<Value, String> {
+        let registry = registry();
+        let validated = validate_grade_outcome_json(&input.to_string(), &registry)?;
+        derive_grade_certainty_from_validated_profile_json(&input.to_string(), &validated)
+    }
+
+    #[test]
+    fn derives_high_for_fully_assessed_rct_without_downgrade_concerns() {
+        let input = derivation_fixture();
+        let report = run_derivation(&input).unwrap();
+        assert_eq!(report["starting_certainty"], "HIGH");
+        assert_eq!(report["derived_certainty"], "HIGH");
+        assert_eq!(report["downgrade_levels_applied"], 0);
+        assert_eq!(report["upgrade_levels_applied"], 0);
+        assert_eq!(report["legacy_reviewer_final_certainty_ignored"], "VERY_LOW");
+        assert_eq!(report["human_confirmation_required_before_acceptance"], true);
+        assert_eq!(report["clinical_recommendation_generated"], false);
+    }
+
+    #[test]
+    fn derives_one_and_two_level_downgrades_from_explicit_seriousness() {
+        let mut input = derivation_fixture();
+        input["downgrade_domains"][0]["judgement"] = json!("SERIOUS");
+        let one = run_derivation(&input).unwrap();
+        assert_eq!(one["derived_certainty"], "MODERATE");
+        assert_eq!(one["downgrade_levels_applied"], 1);
+
+        input["downgrade_domains"][0]["judgement"] = json!("VERY_SERIOUS");
+        let two = run_derivation(&input).unwrap();
+        assert_eq!(two["derived_certainty"], "LOW");
+        assert_eq!(two["downgrade_levels_applied"], 2);
+    }
+
+    #[test]
+    fn caps_cumulative_downgrading_at_very_low() {
+        let mut input = derivation_fixture();
+        for row in input["downgrade_domains"].as_array_mut().unwrap() {
+            row["judgement"] = json!("VERY_SERIOUS");
+        }
+        let report = run_derivation(&input).unwrap();
+        assert_eq!(report["downgrade_levels_raw"], 10);
+        assert_eq!(report["downgrade_levels_applied"], 3);
+        assert_eq!(report["derived_certainty"], "VERY_LOW");
+    }
+
+    #[test]
+    fn derives_observational_baseline_and_caps_upgrading_at_two_levels() {
+        let mut input = derivation_fixture();
+        input["evidence_set"][0]["study_design"] = json!("PROSPECTIVE_COHORT");
+        input["evidence_set"][0]["risk_of_bias_tool"] = json!("ROBINS_I");
+        input["evidence_set"][0]["risk_of_bias_judgement"] = json!("LOW");
+        input["upgrade_domains"][0]["judgement"] = json!("STRONG");
+        input["upgrade_domains"][0]["upgrade_levels"] = json!(2);
+        input["upgrade_domains"][1]["judgement"] = json!("POSSIBLE");
+        input["upgrade_domains"][1]["upgrade_levels"] = json!(1);
+        let report = run_derivation(&input).unwrap();
+        assert_eq!(report["starting_certainty"], "LOW");
+        assert_eq!(report["upgrade_levels_raw"], 3);
+        assert_eq!(report["upgrade_levels_applied"], 2);
+        assert_eq!(report["derived_certainty"], "HIGH");
+    }
+
+    #[test]
+    fn rejects_any_unassessed_downgrade_or_upgrade_domain() {
+        let mut input = derivation_fixture();
+        input["downgrade_domains"][2]["judgement"] = json!("NOT_ASSESSED");
+        assert!(run_derivation(&input).unwrap_err().contains("NOT_ASSESSED"));
+
+        let mut input = derivation_fixture();
+        input["upgrade_domains"][1]["judgement"] = json!("NOT_ASSESSED");
+        assert!(run_derivation(&input).unwrap_err().contains("NOT_ASSESSED"));
+    }
+
+    #[test]
+    fn rejects_upgrade_without_explicit_level_and_invalid_level_mapping() {
+        let mut input = derivation_fixture();
+        input["upgrade_domains"][0]["judgement"] = json!("POSSIBLE");
+        assert!(run_derivation(&input).unwrap_err().contains("requires upgrade_levels=1"));
+
+        let mut input = derivation_fixture();
+        input["upgrade_domains"][1]["judgement"] = json!("STRONG");
+        input["upgrade_domains"][1]["upgrade_levels"] = json!(2);
+        assert!(run_derivation(&input).unwrap_err().contains("requires upgrade_levels between 1 and 1"));
+    }
+
+    #[test]
+    fn rejects_observational_upgrades_for_rcts_and_rejects_offsetting_downgrades() {
+        let mut input = derivation_fixture();
+        input["upgrade_domains"][0]["judgement"] = json!("STRONG");
+        input["upgrade_domains"][0]["upgrade_levels"] = json!(2);
+        assert!(run_derivation(&input).unwrap_err().contains("does not apply observational upgrade criteria"));
+
+        let mut input = derivation_fixture();
+        input["evidence_set"][0]["study_design"] = json!("PROSPECTIVE_COHORT");
+        input["evidence_set"][0]["risk_of_bias_tool"] = json!("ROBINS_I");
+        input["downgrade_domains"][0]["judgement"] = json!("SERIOUS");
+        input["upgrade_domains"][0]["judgement"] = json!("POSSIBLE");
+        input["upgrade_domains"][0]["upgrade_levels"] = json!(1);
+        assert!(run_derivation(&input).unwrap_err().contains("does not combine upgrades"));
+    }
+
+    #[test]
+    fn rejects_unassessed_study_level_risk_of_bias() {
+        let mut input = derivation_fixture();
+        input["evidence_set"][0]["risk_of_bias_judgement"] = json!("NOT_ASSESSED");
+        assert!(run_derivation(&input).unwrap_err().contains("requires an assessed risk-of-bias judgement"));
+    }
+
+    #[test]
+    fn production_derivation_binds_source_excerpts_before_returning_certainty() {
+        let input = derivation_fixture();
+        let registry_raw = registry();
+        let packet_raw = include_str!("../tests/fixtures/clinical-source-packet.json");
+        let registry_value: Value = serde_json::from_str(&registry_raw).unwrap();
+        let packet: Value = serde_json::from_str(packet_raw).unwrap();
+        let source_registry = json!({
+            "diseases": registry_value["diseases"],
+            "targets": registry_value["targets"],
+            "sources": registry_value["sources"]
+        });
+        let verified = crate::clinical_evidence::verify_primary_source_packet_json(
+            &packet.to_string(),
+            &source_registry.to_string(),
+            include_bytes!("../tests/fixtures/clinical-source-artifact.fixture"),
+            include_str!("../tests/fixtures/clinical-source-extract.txt"),
+        ).unwrap();
+        let reports_raw = json!([verified]).to_string();
+        let report = derive_grade_certainty_json(
+            &input.to_string(), &registry_raw, &reports_raw, true
+        ).unwrap();
+        assert_eq!(report["derived_certainty"], "HIGH");
+        assert_eq!(report["source_excerpt_ids_resolved_against_verified_text"], true);
+        assert_eq!(report["source_excerpt_binding_status"], "ALL_REFERENCED_EXCERPTS_VERIFIED");
+
+        let mut invalid = input;
+        invalid["downgrade_domains"][0]["evidence_excerpt_ids"] = json!(["not-in-packet"]);
+        assert!(derive_grade_certainty_json(
+            &invalid.to_string(), &registry_raw, &reports_raw, true
+        ).unwrap_err().contains("not verified"));
+    }
+
     #[test]
     fn accepts_one_outcome_profile_with_explicit_human_judgements() {
         let report = validate(&fixture()).unwrap();
