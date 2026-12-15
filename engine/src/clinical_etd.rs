@@ -176,6 +176,17 @@ fn validate_panel(panel: &Value, recommendation: &Value) -> Result<Value, String
         return Err(format!("unsupported EtD decision_method {method}"));
     }
     let approval_threshold = required_text(panel, "approval_threshold", "EtD panel")?;
+    let threshold_declared_on = required_text(panel, "approval_threshold_declared_on", "EtD panel")?;
+    if !valid_date(threshold_declared_on) {
+        return Err("EtD panel approval_threshold_declared_on must be a valid YYYY-MM-DD calendar date".into());
+    }
+    let recommendation_recorded_on = required_text(recommendation, "recorded_on", "EtD recommendation")?;
+    if !valid_date(recommendation_recorded_on) {
+        return Err("EtD recommendation.recorded_on must be a valid YYYY-MM-DD calendar date".into());
+    }
+    if threshold_declared_on > recommendation_recorded_on {
+        return Err("EtD approval threshold must be declared no later than the recommendation date".into());
+    }
     match method {
         "CONSENSUS" if approval_threshold != "UNANIMOUS" => {
             return Err("CONSENSUS decision_method requires approval_threshold=UNANIMOUS".into());
@@ -376,6 +387,7 @@ fn validate_panel(panel: &Value, recommendation: &Value) -> Result<Value, String
         "chair_member_id": chair_id,
         "decision_method": method,
         "approval_threshold": approval_threshold,
+        "approval_threshold_declared_on": threshold_declared_on,
         "quorum_required": quorum,
         "panel_member_count": members.len(),
         "vote_counts": {
@@ -839,6 +851,7 @@ mod tests {
                 "chair_member_id": "clinician-1",
                 "decision_method": "VOTE",
                 "approval_threshold": "SIMPLE_MAJORITY",
+                "approval_threshold_declared_on": "2026-12-14",
                 "quorum_required": 2,
                 "members": [
                     {
@@ -1061,6 +1074,19 @@ mod tests {
         consensus["panel"]["approval_threshold"] = json!("SIMPLE_MAJORITY");
         assert!(validate(&consensus, &workspace(), true).unwrap_err()
             .contains("CONSENSUS decision_method requires approval_threshold=UNANIMOUS"));
+    }
+
+    #[test]
+    fn requires_panel_approval_threshold_to_be_declared_by_recommendation_date() {
+        let mut input = decision();
+        input["panel"]["approval_threshold_declared_on"] = json!("2026-12-16");
+        assert!(validate(&input, &workspace(), true).unwrap_err()
+            .contains("must be declared no later than the recommendation date"));
+
+        let mut input = decision();
+        input["panel"]["approval_threshold_declared_on"] = json!("2026-02-30");
+        assert!(validate(&input, &workspace(), true).unwrap_err()
+            .contains("must be a valid YYYY-MM-DD calendar date"));
     }
 
     #[test]
