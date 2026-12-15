@@ -210,7 +210,8 @@
         "summary": "Synthetic dissent on resource opportunity cost.",
         "rationale": "Synthetic test rationale for recording dissent."
       }
-    ]
+    ],
+    "approval_threshold": "SIMPLE_MAJORITY"
   },
   "recommendation": {
     "direction": "FOR_INTERVENTION",
