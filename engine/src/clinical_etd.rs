@@ -859,7 +859,7 @@ mod tests {
         assert_eq!(report["panel"]["vote_counts"]["for_intervention"], 2);
         assert_eq!(report["panel"]["vote_counts"]["against_intervention"], 1);
         assert_eq!(report["panel"]["quorum_status"], "QUORUM_MET");
-        assert_eq!(report["panel"]["decision_status"], "MAJORITY_WITH_RECORDED_DISSENT");
+        assert_eq!(report["panel"]["decision_status"], "APPROVAL_THRESHOLD_MET_WITH_RECORDED_DISSENT");
         assert_eq!(report["recommendation_automatically_inferred_by_mizan"], false);
         assert_eq!(report["clinical_recommendation_generated_by_mizan"], false);
         assert_eq!(report["treatment_or_experiment_execution_authorized"], false);
@@ -956,6 +956,35 @@ mod tests {
         let report = validate(&input, &workspace(), true).unwrap();
         assert_eq!(report["panel"]["quorum_status"], "QUORUM_NOT_MET");
         assert_eq!(report["panel"]["decision_status"], "NO_QUORUM_NO_RECOMMENDATION");
+    }
+
+    #[test]
+    fn enforces_predeclared_supermajority_and_unanimous_consensus_thresholds() {
+        let mut input = decision();
+        input["panel"]["approval_threshold"] = json!("THREE_QUARTERS");
+        input["recommendation"]["direction"] = json!("NO_RECOMMENDATION");
+        input["recommendation"]["strength"] = json!("NOT_APPLICABLE");
+        input["recommendation"]["statement"] = json!("The panel did not reach its predeclared approval threshold.");
+        input["panel"]["dissenting_views"] = json!([
+            {"member_id":"clinician-1","summary":"Synthetic vote in favour not meeting threshold.","rationale":"Recorded because no recommendation was adopted."},
+            {"member_id":"patient-1","summary":"Synthetic vote in favour not meeting threshold.","rationale":"Recorded because no recommendation was adopted."},
+            {"member_id":"economist-1","summary":"Synthetic vote against the intervention.","rationale":"Recorded because no recommendation was adopted."}
+        ]);
+        let report = validate(&input, &workspace(), true).unwrap();
+        assert_eq!(report["panel"]["approval_threshold"], "THREE_QUARTERS");
+        assert_eq!(report["panel"]["decision_status"], "PREDEFINED_APPROVAL_THRESHOLD_NOT_MET");
+
+        let mut consensus = decision();
+        consensus["panel"]["decision_method"] = json!("CONSENSUS");
+        consensus["panel"]["approval_threshold"] = json!("UNANIMOUS");
+        consensus["panel"]["members"][2]["vote"] = json!("FOR_INTERVENTION");
+        consensus["panel"]["dissenting_views"] = json!([]);
+        let unanimous = validate(&consensus, &workspace(), true).unwrap();
+        assert_eq!(unanimous["panel"]["decision_status"], "APPROVAL_THRESHOLD_MET_WITHOUT_OPPOSING_VOTES");
+
+        consensus["panel"]["approval_threshold"] = json!("SIMPLE_MAJORITY");
+        assert!(validate(&consensus, &workspace(), true).unwrap_err()
+            .contains("CONSENSUS decision_method requires approval_threshold=UNANIMOUS"));
     }
 
     #[test]
