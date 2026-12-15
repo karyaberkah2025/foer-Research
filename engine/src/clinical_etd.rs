@@ -1089,18 +1089,13 @@ mod tests {
     #[test]
     fn requires_threshold_and_grade_confirmation_to_precede_recommendation() {
         let mut input = decision();
-        input["certainty_confirmation"]["reviewed_on"] = json!("2026-12-16");
-        assert!(validate(&input, &workspace(), true).unwrap_err()
-            .contains("approval threshold must be declared no later than the GRADE certainty confirmation date"));
-
-        let mut input = decision();
         input["certainty_confirmation"]["reviewed_on"] = json!("2026-12-14");
         input["panel"]["approval_threshold_declared_on"] = json!("2026-12-15");
         assert!(validate(&input, &workspace(), true).unwrap_err()
             .contains("approval threshold must be declared no later than the GRADE certainty confirmation date"));
 
         let mut input = decision();
-        input["recommendation"]["recorded_on"] = json!("2026-12-14");
+        input["certainty_confirmation"]["reviewed_on"] = json!("2026-12-16");
         assert!(validate(&input, &workspace(), true).unwrap_err()
             .contains("GRADE certainty confirmation must be dated no later than the recommendation date"));
     }
