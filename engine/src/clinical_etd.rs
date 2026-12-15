@@ -796,7 +796,7 @@ mod tests {
         let report = validate(&input, &workspace(), true).unwrap();
         assert_eq!(report["criteria_with_verified_excerpt_support"], 8);
 
-        input["criteria"][6]["evidence_basis"] = json!("SUPPORTED_BY_VERIFIED_EXCERPTS");
+        input["criteria"][8]["evidence_basis"] = json!("SUPPORTED_BY_VERIFIED_EXCERPTS");
         assert!(validate(&input, &workspace(), true).unwrap_err().contains("requires evidence_items"));
     }
 
@@ -845,6 +845,33 @@ mod tests {
         let mut input = decision();
         input["panel"]["members"][2]["conflict_management"] = json!("RECUSED_FROM_VOTE");
         assert!(validate(&input, &workspace(), true).unwrap_err().contains("must have vote=RECUSED"));
+    }
+
+    #[test]
+    fn rejects_etd_evidence_source_outside_the_workspace_evidence_set() {
+        let mut input = decision();
+        input["criteria"][0]["evidence_items"][0]["source_id"] = json!("med-pancreas-asco");
+        assert!(validate(&input, &workspace(), true).unwrap_err()
+            .contains("is not part of the bound GRADE workspace evidence set"));
+    }
+
+    #[test]
+    fn requires_grade_certainty_confirmer_to_be_present_and_non_recused_panel_member() {
+        let mut input = decision();
+        input["certainty_confirmation"]["reviewer_id"] = json!("external-reviewer");
+        assert!(validate(&input, &workspace(), true).unwrap_err()
+            .contains("must be a present, non-recused EtD panel member"));
+
+        let mut input = decision();
+        input["panel"]["members"][0]["vote"] = json!("RECUSED");
+        input["panel"]["members"][0]["conflict_status"] = json!("DECLARED");
+        input["panel"]["members"][0]["conflict_details"] = json!("Synthetic declared conflict.");
+        input["panel"]["members"][0]["conflict_management"] = json!("RECUSED_FROM_VOTE");
+        input["panel"]["members"][1]["vote"] = json!("FOR_INTERVENTION");
+        input["panel"]["members"][2]["vote"] = json!("FOR_INTERVENTION");
+        input["panel"]["dissenting_views"] = json!([]);
+        assert!(validate(&input, &workspace(), true).unwrap_err()
+            .contains("must be a present, non-recused EtD panel member"));
     }
 
     #[test]
