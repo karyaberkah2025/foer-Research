@@ -370,8 +370,8 @@ jobs:
           assert report["report_status"] == "ETD_HUMAN_PANEL_DECISION_VALIDATED_PENDING_EXTERNAL_ADOPTION"
           assert report["schema"] == "MIZAN-CLINICAL-ETD-DECISION-v1"
           assert report["outcome_importance"] == "CRITICAL"
-          assert len(report["criteria"]) == 11
-          assert {item["criterion"] for item in report["criteria"]} == {"PROBLEM_PRIORITY","DESIRABLE_EFFECTS","UNDESIRABLE_EFFECTS","VALUES","BALANCE_OF_EFFECTS","COST_EFFECTIVENESS","RESOURCES","CERTAINTY_OF_RESOURCE_USE","EQUITY","ACCEPTABILITY","FEASIBILITY"}
+          assert len(report["criteria"]) == 12
+          assert {item["criterion"] for item in report["criteria"]} == {"PROBLEM_PRIORITY","DESIRABLE_EFFECTS","CERTAINTY_OF_EFFECTS","UNDESIRABLE_EFFECTS","VALUES","BALANCE_OF_EFFECTS","COST_EFFECTIVENESS","RESOURCES","CERTAINTY_OF_RESOURCE_USE","EQUITY","ACCEPTABILITY","FEASIBILITY"}
           assert report["grade_certainty"]["derived_certainty"] == "HIGH"
           assert report["grade_certainty"]["human_confirmed_certainty"] == "HIGH"
           assert report["panel"]["quorum_status"] == "QUORUM_MET"
