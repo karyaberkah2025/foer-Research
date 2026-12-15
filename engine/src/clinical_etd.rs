@@ -85,6 +85,54 @@ fn validate_criterion(row: &Value, expected: &str) -> Result<Value, String> {
     }))
 }
 
+fn collect_source_ids(value: &Value, ids: &mut BTreeSet<String>) {
+    match value {
+        Value::Object(object) => {
+            if let Some(source_id) = object.get("source_id").and_then(Value::as_str)
+                .map(str::trim).filter(|text| !text.is_empty()) {
+                ids.insert(source_id.to_string());
+            }
+            for child in object.values() { collect_source_ids(child, ids); }
+        }
+        Value::Array(rows) => for row in rows { collect_source_ids(row, ids); },
+        _ => {}
+    }
+}
+
+fn filter_reports_to_decision_sources(
+    decision: &Value,
+    workspace_assessment: &Value,
+    verified_reports_raw: &str,
+) -> Result<String, String> {
+    let workspace_sources = workspace_assessment.get("evidence_set").and_then(Value::as_array)
+        .ok_or_else(|| "GRADE workspace assessment requires evidence_set".to_string())?
+        .iter()
+        .map(|row| required_text(row, "source_id", "GRADE evidence_set").map(str::to_string))
+        .collect::<Result<BTreeSet<_>, _>>()?;
+    let mut decision_sources = BTreeSet::new();
+    collect_source_ids(decision, &mut decision_sources);
+    if let Some(unlinked) = decision_sources.iter().find(|source| !workspace_sources.contains(*source)) {
+        return Err(format!("EtD evidence source {unlinked} is not part of the bound GRADE workspace evidence set"));
+    }
+
+    let parsed: Value = serde_json::from_str(verified_reports_raw)
+        .map_err(|error| format!("invalid verified source reports JSON: {error}"))?;
+    let reports = if let Some(rows) = parsed.as_array() {
+        rows.clone()
+    } else if parsed.is_object() {
+        vec![parsed]
+    } else {
+        return Err("verified source reports must be an object or array".into());
+    };
+    let selected = reports.into_iter().filter(|report| {
+        report.get("source_reference")
+            .and_then(|source| source.get("source_id"))
+            .and_then(Value::as_str)
+            .is_some_and(|source_id| decision_sources.contains(source_id))
+    }).collect::<Vec<_>>();
+    Ok(Value::Array(selected).to_string())
+}
+
 fn validate_panel(panel: &Value, recommendation: &Value) -> Result<Value, String> {
     let chair_id = required_text(panel, "chair_member_id", "EtD panel")?;
     let method = required_text(panel, "decision_method", "EtD panel")?;
@@ -222,6 +270,19 @@ fn validate_panel(panel: &Value, recommendation: &Value) -> Result<Value, String
         let member_id = required_text(dissent, "member_id", "EtD dissenting view")?;
         if !ids.contains(member_id) || !dissent_ids.insert(member_id.to_string()) {
             return Err(format!("EtD dissenting view references an unknown or duplicate member_id {member_id}"));
+        }
+        let member_vote = by_id[member_id]["vote"].as_str().unwrap_or("");
+        match direction {
+            "FOR_INTERVENTION" if member_vote != "AGAINST_INTERVENTION" => {
+                return Err(format!("dissenting view from {member_id} does not represent a vote against the recorded FOR recommendation"));
+            }
+            "AGAINST_INTERVENTION" if member_vote != "FOR_INTERVENTION" => {
+                return Err(format!("dissenting view from {member_id} does not represent a vote against the recorded AGAINST recommendation"));
+            }
+            "NO_RECOMMENDATION" if !["FOR_INTERVENTION", "AGAINST_INTERVENTION"].contains(&member_vote) => {
+                return Err(format!("dissenting view from {member_id} must represent a directional vote"));
+            }
+            _ => {}
         }
         let summary = required_text(dissent, "summary", member_id)?;
         let rationale = required_text(dissent, "rationale", member_id)?;
@@ -407,8 +468,11 @@ pub fn validate_clinical_etd_json(
         return Err("EtD recommendation.recorded_on must be a valid YYYY-MM-DD calendar date".into());
     }
 
+    let filtered_reports = filter_reports_to_decision_sources(
+        &decision, assessment, verified_reports_raw
+    )?;
     let evidence_binding = crate::clinical_evidence_binding::resolve_verified_source_excerpt_ids_json(
-        decision_raw, verified_reports_raw, allow_synthetic
+        decision_raw, &filtered_reports, allow_synthetic
     )?;
     let reference_resolved = evidence_binding.get("source_excerpt_ids_resolved_against_verified_text")
         .and_then(Value::as_bool).unwrap_or(false);
