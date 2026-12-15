@@ -278,11 +278,17 @@ mod tests {
 
     #[test] fn supports_report_not_retrieved_without_full_text_decisions() {
         let mut v=fixture();
+        for decision in v["decisions"].as_array_mut().unwrap() {
+            if decision["record_id"]=="r3" && decision["stage"]=="TITLE_ABSTRACT" {
+                decision["decision"]=json!("INCLUDE");
+            }
+        }
         v["decisions"].as_array_mut().unwrap().retain(|d| !(d["record_id"]=="r3" && d["stage"]=="FULL_TEXT"));
         v["not_retrieved_reports"]=json!([{"record_id":"r3","report_id":"report-r3","rationale":"Full text unavailable after documented attempts."}]);
         let r=validate_systematic_review_decisions_json(&v.to_string()).unwrap();
+        assert_eq!(r["counts"]["reports_sought_for_retrieval"],3);
         assert_eq!(r["counts"]["reports_not_retrieved"],1);
-        assert_eq!(r["counts"]["reports_assessed_full_text"],1);
+        assert_eq!(r["counts"]["reports_assessed_full_text"],2);
         assert_eq!(r["records"][2]["final_disposition"],"NOT_RETRIEVED");
     }
     #[test] fn supports_explicit_automation_exclusion_without_human_votes() {
@@ -297,6 +303,19 @@ mod tests {
     #[test] fn separates_other_methods_pathway_counts() {
         let mut v=fixture();
         v["records"][2]["identification_path"]=json!("OTHER_METHODS");
+        for decision in v["decisions"].as_array_mut().unwrap() {
+            if decision["record_id"]=="r3" && decision["stage"]=="TITLE_ABSTRACT" {
+                decision["decision"]=json!("INCLUDE");
+            }
+        }
+        for (reviewer, decision_id) in [("A","decision-11"),("B","decision-12")] {
+            v["decisions"].as_array_mut().unwrap().push(json!({
+                "decision_id":decision_id,"record_id":"r3","source_document_id":"d3",
+                "stage":"FULL_TEXT","reviewer_id":reviewer,"decision":"INCLUDE",
+                "rationale":"Other-methods report meets the review criteria.",
+                "decided_at":"2026-12-15T00:25:00Z"
+            }));
+        }
         let r=validate_systematic_review_decisions_json(&v.to_string()).unwrap();
         assert_eq!(r["counts"]["records_screened_title_abstract"],2);
         assert_eq!(r["counts"]["other_methods_records_identified"],1);
