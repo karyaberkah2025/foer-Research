@@ -359,6 +359,40 @@ jobs:
           assert report["fixture_marker"] == "SYNTHETIC_CI_FIXTURE_NOT_CLINICAL_ASSESSMENT"
           print("GRADE outcome profile validated; v1 certainty derivation, evidence binding, fail-closed domain completeness, and human-confirmation gate verified")
           PY
+      - name: Validate human-governed GRADE Evidence-to-Decision panel record
+        shell: bash
+        run: |
+          cargo test --locked clinical_etd::tests -- --test-threads=1
+          cargo run --locked -- clinical-etd-validate tests/fixtures/clinical-etd-synthetic-decision.json tests/fixtures/clinical-etd-synthetic-workspace.json .mizan/clinical-source-verification.json --allow-synthetic-fixtures > .mizan/clinical-etd-synthetic.json
+          python3 - <<'PY'
+          import json, pathlib
+          report=json.loads(pathlib.Path(".mizan/clinical-etd-synthetic.json").read_text())
+          assert report["report_status"] == "ETD_HUMAN_PANEL_DECISION_VALIDATED_PENDING_EXTERNAL_ADOPTION"
+          assert report["schema"] == "MIZAN-CLINICAL-ETD-DECISION-v1"
+          assert report["outcome_importance"] == "CRITICAL"
+          assert len(report["criteria"]) == 12
+          assert {item["criterion"] for item in report["criteria"]} == {"PROBLEM_PRIORITY","DESIRABLE_EFFECTS","CERTAINTY_OF_EFFECTS","UNDESIRABLE_EFFECTS","VALUES","BALANCE_OF_EFFECTS","COST_EFFECTIVENESS","RESOURCES","CERTAINTY_OF_RESOURCE_USE","EQUITY","ACCEPTABILITY","FEASIBILITY"}
+          assert report["grade_certainty"]["derived_certainty"] == "HIGH"
+          assert report["grade_certainty"]["human_confirmed_certainty"] == "HIGH"
+          assert report["grade_certainty"]["legacy_reviewer_final_certainty"] == "VERY_LOW"
+          assert report["grade_certainty"]["legacy_reviewer_final_certainty_matches_human_confirmation"] is False
+          assert report["grade_certainty"]["legacy_reviewer_final_certainty_used_in_derivation"] is False
+          assert report["panel"]["quorum_status"] == "QUORUM_MET"
+          assert report["panel"]["approval_threshold"] == "SIMPLE_MAJORITY"
+          assert report["panel"]["approval_threshold_declared_on"] == "2026-12-14"
+          assert all(item["assessed_by_member_ids"] == ["clinician-1","patient-1","economist-1"] for item in report["criteria"])
+          assert report["panel"]["decision_status"] == "APPROVAL_THRESHOLD_MET_WITH_RECORDED_DISSENT"
+          assert report["panel"]["vote_counts"]["for_intervention"] == 2
+          assert report["panel"]["vote_counts"]["against_intervention"] == 1
+          assert report["researcher_recommendation_summary"] == "The human panel recorded a conditional recommendation: Synthetic human-panel recommendation statement."
+          assert report["evidence_binding"]["source_excerpt_ids_resolved_against_verified_text"] is True
+          assert report["recommendation_origin"] == "HUMAN_PANEL_ENTERED"
+          assert report["recommendation_automatically_inferred_by_mizan"] is False
+          assert report["clinical_recommendation_generated_by_mizan"] is False
+          assert report["treatment_or_experiment_execution_authorized"] is False
+          assert report["human_authority_required_for_adoption"] is True
+          print("GRADE EtD criteria, certainty confirmation, source binding, panel quorum, conflict disclosure, dissent, and human authority validated")
+          PY
       - name: Test integrated clinical research workspace, meta-analysis, registry intake, and translational gates
         run: cargo test --locked clinical_research_workspace::tests -- --test-threads=1
       - name: Validate PRISMA 2020 systematic review flow accounting
@@ -746,7 +780,12 @@ jobs:
             exit 1
           fi
           grep -q "human review identity or decision invalid" .mizan/production-trust-anchor-guard.err
-          echo "optimized production binary ignored TEST-ONLY environment override and remained fail-closed"
+          if target/release/mizan-engine clinical-etd-validate tests/fixtures/clinical-etd-synthetic-decision.json tests/fixtures/clinical-etd-synthetic-workspace.json .mizan/clinical-source-verification.json --allow-synthetic-fixtures > .mizan/etd-synthetic-release-guard.json 2> .mizan/etd-synthetic-release-guard.err; then
+            echo "optimized production binary unexpectedly accepted the EtD synthetic-fixture bypass" >&2
+            exit 1
+          fi
+          grep -q -- "--allow-synthetic-fixtures is disabled in optimized release builds" .mizan/etd-synthetic-release-guard.err
+          echo "optimized production binary ignored TEST-ONLY trust-anchor and EtD synthetic-source overrides"
 
       - name: Verify MIZAN-owned .olean tamper recovery
         shell: bash
