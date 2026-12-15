@@ -35,6 +35,11 @@
             "synthetic-excerpt-001"
           ]
         }
+      ],
+      "assessed_by_member_ids": [
+        "clinician-1",
+        "patient-1",
+        "economist-1"
       ]
     },
     {
@@ -49,6 +54,11 @@
             "synthetic-excerpt-001"
           ]
         }
+      ],
+      "assessed_by_member_ids": [
+        "clinician-1",
+        "patient-1",
+        "economist-1"
       ]
     },
     {
@@ -56,7 +66,12 @@
       "judgement": "HIGH",
       "evidence_basis": "GRADE_OUTCOME_PROFILE",
       "rationale": "The panel confirms the GRADE certainty derived from the outcome-level evidence profile.",
-      "evidence_items": []
+      "evidence_items": [],
+      "assessed_by_member_ids": [
+        "clinician-1",
+        "patient-1",
+        "economist-1"
+      ]
     },
     {
       "criterion": "UNDESIRABLE_EFFECTS",
@@ -70,6 +85,11 @@
             "synthetic-excerpt-001"
           ]
         }
+      ],
+      "assessed_by_member_ids": [
+        "clinician-1",
+        "patient-1",
+        "economist-1"
       ]
     },
     {
@@ -84,6 +104,11 @@
             "synthetic-excerpt-001"
           ]
         }
+      ],
+      "assessed_by_member_ids": [
+        "clinician-1",
+        "patient-1",
+        "economist-1"
       ]
     },
     {
@@ -98,6 +123,11 @@
             "synthetic-excerpt-001"
           ]
         }
+      ],
+      "assessed_by_member_ids": [
+        "clinician-1",
+        "patient-1",
+        "economist-1"
       ]
     },
     {
@@ -105,7 +135,12 @@
       "judgement": "UNCERTAIN",
       "evidence_basis": "NO_DIRECT_EVIDENCE",
       "rationale": "No cost-effectiveness analysis is available in this synthetic source fixture.",
-      "evidence_items": []
+      "evidence_items": [],
+      "assessed_by_member_ids": [
+        "clinician-1",
+        "patient-1",
+        "economist-1"
+      ]
     },
     {
       "criterion": "RESOURCES",
@@ -119,6 +154,11 @@
             "synthetic-excerpt-001"
           ]
         }
+      ],
+      "assessed_by_member_ids": [
+        "clinician-1",
+        "patient-1",
+        "economist-1"
       ]
     },
     {
@@ -126,7 +166,12 @@
       "judgement": "LOW",
       "evidence_basis": "EXPERT_PANEL_JUDGEMENT_ONLY",
       "rationale": "Synthetic panel-only resource certainty rating; not an empirical economic assessment.",
-      "evidence_items": []
+      "evidence_items": [],
+      "assessed_by_member_ids": [
+        "clinician-1",
+        "patient-1",
+        "economist-1"
+      ]
     },
     {
       "criterion": "EQUITY",
@@ -140,6 +185,11 @@
             "synthetic-excerpt-001"
           ]
         }
+      ],
+      "assessed_by_member_ids": [
+        "clinician-1",
+        "patient-1",
+        "economist-1"
       ]
     },
     {
@@ -154,6 +204,11 @@
             "synthetic-excerpt-001"
           ]
         }
+      ],
+      "assessed_by_member_ids": [
+        "clinician-1",
+        "patient-1",
+        "economist-1"
       ]
     },
     {
@@ -168,6 +223,11 @@
             "synthetic-excerpt-001"
           ]
         }
+      ],
+      "assessed_by_member_ids": [
+        "clinician-1",
+        "patient-1",
+        "economist-1"
       ]
     }
   ],
