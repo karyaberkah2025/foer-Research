@@ -76,3 +76,40 @@ Do not mark a capability mature merely because this evaluator exists. Before a c
 ## Known implementation boundary
 
 Version 1 evaluates a supplied in-memory claim and returns a report. It is not yet wired to the SQLite ledger, does not discover tests automatically, does not execute runtime probes, and does not create trusted signatures. The CI unit tests validate evaluator behavior; they do not prove every existing MIZAN module meets this contract.
+
+
+## Signed human disposition for assurance records
+
+Capability assurance records remain immutable technical evidence with
+`human_disposition = PENDING`. Human decisions are stored separately in
+`capability_assurance_decisions`, an append-only SHA-256 chain. Each signed
+decision binds all of the following:
+
+- the exact capability assurance `record_sha256`;
+- the canonical SHA-256 digest of that record's stored assurance report;
+- `ACCEPTED` or `REJECTED`;
+- the configured authority key ID, rationale, and decision timestamp;
+- an Ed25519 signature over the canonical decision payload.
+
+The decision chain has its own predecessor and content digests. SQLite update
+and delete triggers reject mutation. A record may receive only one decision;
+a later reversal requires a separately specified supersession protocol and is
+not silently supported by this version.
+
+`ACCEPTED` is rejected unless the bound technical report is `PASS`.
+`REJECTED` may be recorded for PASS, FAIL, INCOMPLETE, or UNSUPPORTED records.
+Neither decision changes the technical report or the original claim. The
+existing production trust anchor remains fail-closed while
+`TRUSTED_PUBLIC_KEY_PEM` is empty; CI test keys are not production authority.
+
+Commands:
+
+- `assurance-decision-payload RECORD_SHA256 accept|reject RATIONALE...`
+- `assurance-human-accept RECORD_SHA256 TIMESTAMP_MS SIGNATURE_HEX RATIONALE...`
+- `assurance-human-reject RECORD_SHA256 TIMESTAMP_MS SIGNATURE_HEX RATIONALE...`
+- `assurance-human-list [1..100]`
+- `assurance-human-verify`
+
+This provides signed, record-bound human disposition and local tamper evidence.
+It does not provide an external timestamp authority, hardware-backed key
+custody, or a remote transparency anchor.
