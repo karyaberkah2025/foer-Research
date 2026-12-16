@@ -60,7 +60,9 @@ The executable unit tests for these cases are in `capability_assurance.rs`. CI i
 
 ## Runtime evidence boundary
 
-This module validates the structure and completeness of runtime evidence. It does **not** itself create cgroup, namespace, seccomp, AppArmor, Bubblewrap, filesystem, network, timeout, or resource-limit probes. Those probes must be executed by the runtime harness and their outputs retained as evidence records. Until then, the relevant runtime obligation is INCOMPLETE; a successful compilation or sandbox smoke test cannot be generalized to all runtime controls.
+This module validates the structure and completeness of runtime evidence. The current Linux checker harness now actively launches Bubblewrap with a read-only root filesystem, private network/PID/IPC namespaces, private writable /tmp and /dev/shm, and a bounded subprocess deadline. Its adversarial integration test compares the host and child namespace identifiers, checks the private shared-memory mount is writable, and attempts a write into the read-only checkout.
+
+This is concrete evidence for those specific controls only. It does **not** establish cgroup v2 CPU/memory/PID limits, seccomp syscall policy, AppArmor policy, syscall-level dependency observation, host-kernel integrity, or protection against host-root/kernel compromise. Those controls remain INCOMPLETE until independently probed and their outputs retained as evidence records. A successful sandbox test cannot be generalized to all runtime controls.
 
 ## Release / completion gate
 
