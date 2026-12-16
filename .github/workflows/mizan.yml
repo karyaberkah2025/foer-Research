@@ -614,6 +614,12 @@ jobs:
           cargo run --locked -- causal-review tests/fixtures/causal-structure-contract.json > .mizan/causal-review.json
           python3 - <<'PY'
           import json, pathlib
+          report=json.loads(pathlib.Path(".mizan/clinical-source-verification.json").read_text())
+          pathlib.Path(".mizan/clinical-source-reports.json").write_text(json.dumps([report],separators=(",",":")))
+          PY
+          cargo run --locked -- clinical-source-attestation-challenge .mizan/clinical-source-reports.json ci-source-reviewer > .mizan/source-attestation-challenge.json
+          python3 - <<'PY'
+          import json, pathlib
           root=pathlib.Path(".mizan")
           report=json.loads((root/"research-methodology.json").read_text())
           causal=json.loads((root/"causal-review.json").read_text())
@@ -624,7 +630,11 @@ jobs:
           assert report["human_disposition"] == "PENDING"
           assert causal["status"] == "STRUCTURE_VALIDATED_CAUSAL_EFFECT_NOT_ESTABLISHED"
           assert causal["graph"]["acyclic"] is True and causal["human_review"] == "PENDING"
-          print("four-stage research methodology and causal-structure CLI paths passed")
+          challenge=json.loads((root/"source-attestation-challenge.json").read_text())
+          assert challenge["signing_algorithm"] == "ED25519"
+          assert len(challenge["signing_payload_hex"]) > 100
+          assert challenge["private_key_custody"] == "EXTERNAL_TO_MIZAN_PROCESS_AND_REPOSITORY"
+          print("four-stage methodology, causal review, and external source-signing challenge passed")
           PY
           if MIZAN_TRUSTED_PUBLIC_KEY_PEM= cargo run --locked -- clinical-source-attestation-verify tests/fixtures/clinical-source-attestation-untrusted.json > .mizan/source-attestation-untrusted.json 2> .mizan/source-attestation-untrusted.err; then
             echo "source attestation unexpectedly passed without a production trust anchor" >&2
