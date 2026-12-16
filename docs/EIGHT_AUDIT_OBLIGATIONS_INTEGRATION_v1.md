@@ -5,7 +5,7 @@
 This branch integrates executable controls for the eight audit obligations. The controls are evidence-bounded: a green software test is not proof of publisher authenticity, a clinical conclusion, production human identity, or runtime maturity.
 
 1. **Artifact/ledger publication:** publishes the no-clobber artifact first, then inserts the assurance record and artifact path/digest binding in one SQLite transaction. If COMMIT returns an ambiguous error, the caller reconciles by artifact digest and preserves the file whenever the ledger outcome cannot be proven. A process crash between filesystem publication and the SQLite transaction can still leave an unledgered file; the two resources are not one atomic transaction.
-2. **Clinical source authenticity/provenance:** adds Ed25519-signed source-report envelopes. The signature binds signer ID, report digest, and exact report payload. It authenticates the configured acquisition/review signer only; it does not by itself authenticate the publisher, download chain, or extraction fidelity. Synthetic reports are rejected even when signed.
+2. **Clinical source authenticity/provenance:** adds Ed25519-signed source-report envelopes. The signature binds signer ID, report digest, and exact report payload. The envelope verifier requires complete primary-source integrity reports with non-empty verified excerpts. It authenticates the configured acquisition/review signer only; it does not by itself authenticate the publisher, download chain, or extraction fidelity. Synthetic reports are rejected even when signed.
 3. **Clinical positive-path E2E:** production pipeline still rejects synthetic evidence. No authentic, rights-cleared, human-reviewed clinical primary-source packet with matching PRISMA, extraction, workspace, and appraisal inputs is currently present in this repository. The branch does not relabel a fixture as authentic. Real positive-path acceptance remains blocked until such a packet is supplied and reviewed.
 4. **Production Human Review:** production public-key trust can be injected through environment variable MIZAN_TRUSTED_PUBLIC_KEY_PEM; private key remains outside the process/repository. Empty or invalid trust anchors fail closed. CI test keys are not production identities.
 5. **TARTEEB:** research-methodology validates required research context, normalizes variable identifiers, detects normalization collisions, and preserves original identifiers alongside normalized values.
@@ -15,6 +15,7 @@ This branch integrates executable controls for the eight audit obligations. The 
 
 ## Commands
 
+- mizan clinical-source-attestation-challenge VERIFIED_REPORTS_JSON SIGNER_ID (emits exact Ed25519 signing payload; private-key signing stays external)
 - mizan clinical-source-attestation-verify SIGNED_REPORTS_ENVELOPE_JSON
   - Requires MIZAN_TRUSTED_PUBLIC_KEY_PEM in production.
   - Envelope schema: MIZAN-CLINICAL-SOURCE-ATTESTATION-v1.
