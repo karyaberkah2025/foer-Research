@@ -988,7 +988,6 @@ fn ensure_column(connection: &Connection, table: &str, column: &str, definition:
 
 #[cfg(test)]
 mod tests {
-#[test]
     #[test]
     fn capability_assurance_chain_persists_verifies_and_rejects_mutation() {
         use crate::capability_assurance::{
@@ -1035,6 +1034,7 @@ mod tests {
         let _ = std::fs::remove_file(path.with_extension("sqlite3-shm"));
     }
 
+    #[test]
     fn corpus_methodology_router_accepts_islamic_medical_scholars() {
         assert_eq!(methodology_module_for_scholar("Abu Bakr Muhammad ibn Zakariya al-Razi"), Some("TAHAQQIQ"));
         assert_eq!(methodology_module_for_scholar("Abu al-Qasim Khalaf ibn al-Abbas al-Zahrawi"), Some("TAHAQQIQ"));
