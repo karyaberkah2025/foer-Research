@@ -18,6 +18,16 @@ pub struct CausalReviewInput {
     pub population:String, pub setting:String, pub time_horizon:String
 }
 fn nonempty(s:&str)->bool { !s.trim().is_empty() }
+fn has_path(adjacency:&BTreeMap<String,Vec<String>>, start:&str, target:&str)->bool {
+    let mut pending=vec![start.to_string()];
+    let mut visited=BTreeSet::new();
+    while let Some(current)=pending.pop(){
+        if current==target{return true;}
+        if !visited.insert(current.clone()){continue;}
+        pending.extend(adjacency.get(&current).into_iter().flatten().cloned());
+    }
+    false
+}
 
 pub fn review_causal_structure_json(raw:&str)->Result<Value,String>{
     let x:CausalReviewInput=serde_json::from_str(raw).map_err(|e|format!("invalid causal review input: {e}"))?;
@@ -32,6 +42,10 @@ pub fn review_causal_structure_json(raw:&str)->Result<Value,String>{
     }
     if !nodes.contains_key(&x.exposure_id)||!nodes.contains_key(&x.outcome_id){return Err("causal graph must declare exposure and outcome nodes".into());}
     if x.exposure_id==x.outcome_id{return Err("causal exposure and outcome must be distinct".into());}
+    if nodes.get(&x.exposure_id).map(String::as_str)!=Some("EXPOSURE")
+        || nodes.get(&x.outcome_id).map(String::as_str)!=Some("OUTCOME") {
+        return Err("exposure and outcome node roles must be declared as EXPOSURE and OUTCOME".into());
+    }
     let mut adj:BTreeMap<String,Vec<String>>=BTreeMap::new();
     let mut indegree:BTreeMap<String,usize>=nodes.keys().map(|k|(k.clone(),0)).collect();
     let mut edges=BTreeSet::new();
@@ -44,14 +58,25 @@ pub fn review_causal_structure_json(raw:&str)->Result<Value,String>{
     let mut visited=0;
     while let Some(node)=ready.pop(){visited+=1;for next in adj.get(&node).into_iter().flatten(){let d=indegree.get_mut(next).unwrap();*d-=1;if *d==0{ready.push(next.clone());}}}
     if visited!=nodes.len(){return Err("causal graph contains a directed cycle".into());}
+    if !has_path(&adj,&x.exposure_id,&x.outcome_id) {
+        return Err("causal graph has no directed path from exposure to outcome".into());
+    }
     let mut confounders=BTreeSet::new();
     for c in &x.confounders{
         if !nodes.contains_key(&c.variable_id){return Err(format!("confounder {} is undeclared",c.variable_id));}
         if c.variable_id==x.exposure_id||c.variable_id==x.outcome_id{return Err("exposure/outcome cannot be declared as confounder".into());}
+        if nodes.get(&c.variable_id).map(String::as_str)!=Some("CONFOUNDER")
+            || !has_path(&adj,&c.variable_id,&x.exposure_id)
+            || !has_path(&adj,&c.variable_id,&x.outcome_id) {
+            return Err(format!("confounder {} must be typed CONFOUNDER and have directed paths to exposure and outcome",c.variable_id));
+        }
         if !nonempty(&c.adjustment_strategy)||c.evidence_refs.is_empty()||c.evidence_refs.iter().any(|r|!nonempty(r)){return Err(format!("confounder {} requires adjustment strategy and evidence references",c.variable_id));}
         if !confounders.insert(c.variable_id.clone()){return Err(format!("duplicate confounder plan for {}",c.variable_id));}
     }
     if x.alternative_mechanisms.is_empty()||x.alternative_mechanisms.iter().any(|v|!nonempty(v)){return Err("UMRAN review requires explicit alternative mechanisms".into());}
+    if !nodes.iter().any(|(id,role)|role=="ALTERNATIVE_CAUSE" && has_path(&adj,id,&x.outcome_id)) {
+        return Err("UMRAN alternative mechanisms require an ALTERNATIVE_CAUSE node with a path to outcome".into());
+    }
     Ok(serde_json::json!({
         "schema_id":"MIZAN-CAUSAL-STRUCTURE-REVIEW-REPORT-v1","model_id":x.model_id,
         "status":"STRUCTURE_VALIDATED_CAUSAL_EFFECT_NOT_ESTABLISHED",
