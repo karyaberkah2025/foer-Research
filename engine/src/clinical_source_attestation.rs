@@ -28,7 +28,7 @@ fn digest(bytes: &[u8]) -> String { format!("{:x}", Sha256::digest(bytes)) }
 
 pub fn create_unsigned_envelope(signer_id: &str, reports: Value) -> Result<AttestedSourceReports, String> {
     if signer_id.trim().is_empty() { return Err("source attestation requires a non-empty signer_id".into()); }
-    if !reports.is_array() { return Err("source attestation reports must be a JSON array".into()); }
+    if !reports.as_array().is_some_and(|items| !items.is_empty()) { return Err("source attestation reports must be a non-empty JSON array".into()); }
     let bytes = serde_json::to_vec(&reports).map_err(|e| e.to_string())?;
     Ok(AttestedSourceReports {
         schema_id: SCHEMA.into(), schema_version: 1, signer_id: signer_id.trim().into(),
@@ -46,17 +46,32 @@ pub fn verify_attested_reports_json(envelope_raw: &str, trusted_public_key_pem: 
     if envelope.schema_id != SCHEMA || envelope.schema_version != 1 {
         return Err("unsupported clinical source attestation schema".into());
     }
-    if envelope.signer_id.trim().is_empty() || !envelope.reports.is_array() {
+    if envelope.signer_id.trim().is_empty() || !envelope.reports.as_array().is_some_and(|items| !items.is_empty()) {
         return Err("source attestation signer or reports payload is invalid".into());
     }
     let bytes = serde_json::to_vec(&envelope.reports).map_err(|e| e.to_string())?;
     let actual_digest = digest(&bytes);
     if actual_digest != envelope.reports_sha256 { return Err("source attestation reports digest mismatch".into()); }
     crate::authority::verify_signature_with_key(&signing_payload(&envelope)?, &envelope.signature_hex, trusted_public_key_pem)?;
-    let reports = envelope.reports.as_array().expect("array checked above");
-    if reports.iter().any(|r| r.get("synthetic_source").and_then(Value::as_bool) == Some(true)
-        || r.get("fixture_marker").and_then(Value::as_str).is_some_and(|v| v.contains("SYNTHETIC"))) {
-        return Err("synthetic source reports cannot satisfy production source attestation".into());
+    let reports = envelope.reports.as_array().expect("non-empty array checked above");
+    for report in reports {
+        if report.get("report_status").and_then(Value::as_str) != Some("PRIMARY_SOURCE_PACKET_INTEGRITY_CHECKED_PENDING_HUMAN_REVIEW")
+            || report.get("packet_id").and_then(Value::as_str).is_none_or(str::is_empty) {
+            return Err("attested report is not a recognized primary-source packet integrity report".into());
+        }
+        for field in ["source_artifact_sha256", "extracted_text_sha256", "packet_json_sha256"] {
+            let value = report.get(field).and_then(Value::as_str).unwrap_or("");
+            if value.len() != 64 || !value.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return Err(format!("attested source report has invalid {field}"));
+            }
+        }
+        if !report.get("verified_excerpts").and_then(Value::as_array).is_some_and(|items| !items.is_empty()) {
+            return Err("attested source report must contain at least one verified excerpt".into());
+        }
+        if report.get("synthetic_source").and_then(Value::as_bool) == Some(true)
+            || report.get("fixture_marker").and_then(Value::as_str).is_some_and(|v| v.contains("SYNTHETIC")) {
+            return Err("synthetic source reports cannot satisfy production source attestation".into());
+        }
     }
     Ok(serde_json::json!({
         "status":"SOURCE_REPORT_ATTESTATION_SIGNATURE_VALID","schema_id":SCHEMA,
