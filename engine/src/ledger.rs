@@ -1242,6 +1242,142 @@ mod tests {
     }
 
     #[test]
+    fn capability_assurance_human_review_is_signed_bound_append_only_and_separate() {
+        use crate::capability_assurance::{
+            CapabilityClaim, EvidenceRecord, EvidenceStatus, FormalizationStatus,
+            HumanDisposition, Obligation, ASSURANCE_SCHEMA_VERSION,
+        };
+        use crate::authority;
+        use std::process::Command;
+
+        let nonce = authority::now_unix_ms();
+        let key_dir = std::env::temp_dir().join(format!("mizan-capability-review-key-{}-{nonce}", std::process::id()));
+        std::fs::create_dir(&key_dir).unwrap();
+        let private_key = key_dir.join("private.pem");
+        let public_key = key_dir.join("public.pem");
+        let generated = Command::new(authority::openssl_binary())
+            .args(["genpkey", "-algorithm", "ED25519", "-out"]).arg(&private_key)
+            .output().unwrap();
+        assert!(generated.status.success(), "{}", String::from_utf8_lossy(&generated.stderr));
+        let exported = Command::new(authority::openssl_binary())
+            .arg("pkey").arg("-in").arg(&private_key).args(["-pubout", "-out"]).arg(&public_key)
+            .output().unwrap();
+        assert!(exported.status.success(), "{}", String::from_utf8_lossy(&exported.stderr));
+        #[cfg(unix)] {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&private_key, std::fs::Permissions::from_mode(0o600)).unwrap();
+        }
+        let public_key_pem = std::fs::read_to_string(&public_key).unwrap();
+
+        let pass_claim = CapabilityClaim {
+            schema_version: ASSURANCE_SCHEMA_VERSION,
+            capability_id: "math.sequence.review-test".into(),
+            domain: "mathematics".into(),
+            declared_scope: "bounded test sequence family".into(),
+            supported: true,
+            formalization_status: FormalizationStatus::Bounded,
+            required_obligations: Obligation::ALL.to_vec(),
+            evidence: Obligation::ALL.into_iter().enumerate().map(|(index, obligation)| EvidenceRecord {
+                evidence_id: format!("review-evidence-{index}"),
+                obligation,
+                status: EvidenceStatus::Verified,
+                test_id: Some(format!("REVIEW-TEST-{index}")),
+                artifact_sha256: Some("b".repeat(64)),
+                environment_id: (obligation == Obligation::RuntimeEnforcement).then(|| "ci-linux-x86_64".into()),
+                reproduced: true,
+                notes: "signed review test fixture".into(),
+            }).collect(),
+            human_disposition: HumanDisposition::Pending,
+        };
+        let incomplete_claim = CapabilityClaim {
+            capability_id: "medicine.clinical-review-test".into(),
+            domain: "medicine".into(),
+            declared_scope: "test fixture with missing evidence".into(),
+            evidence: Vec::new(),
+            ..pass_claim.clone()
+        };
+
+        let path = db();
+        {
+            let mut ledger = Ledger::open(&path).unwrap();
+            let (pass_digest, pass_report) = ledger.record_capability_assurance(&pass_claim).unwrap();
+            assert_eq!(pass_report.status, AssuranceStatus::Pass);
+            let pass_report_bytes = serde_json::to_vec(&pass_report).unwrap();
+            let pass_report_digest = format!("{:x}", Sha256::digest(pass_report_bytes));
+            let timestamp = authority::now_unix_ms();
+            let payload = authority::capability_assurance_decision_payload_bytes(
+                &pass_digest, &pass_report_digest, "ACCEPTED", "reviewed reproducible evidence", timestamp
+            ).unwrap();
+            let signature = authority::sign_payload_with_private_key(&payload, &private_key).unwrap();
+            let accepted = CapabilityAssuranceDecision {
+                record_sha256: pass_digest.clone(), report_sha256: pass_report_digest.clone(),
+                decision: "ACCEPTED".into(), actor: authority::AUTHORITY_KEY_ID.into(),
+                rationale: "reviewed reproducible evidence".into(), created_at_unix_ms: timestamp,
+                signature_hex: signature.clone(),
+            };
+            let decision_digest = ledger.record_capability_assurance_decision_signed(&accepted, &public_key_pem).unwrap();
+            assert_eq!(ledger.verify_capability_assurance_decision_chain(&public_key_pem).unwrap(), 1);
+            assert_eq!(ledger.capability_assurance_entry_by_digest(&pass_digest).unwrap().claim.human_disposition, HumanDisposition::Pending);
+            assert!(ledger.record_capability_assurance_decision_signed(&accepted, &public_key_pem).is_err());
+
+            let mut tampered = accepted.clone();
+            tampered.rationale = "changed after signing".into();
+            assert!(ledger.record_capability_assurance_decision_signed(&tampered, &public_key_pem).is_err());
+            tampered = accepted.clone();
+            tampered.report_sha256 = "c".repeat(64);
+            assert!(ledger.record_capability_assurance_decision_signed(&tampered, &public_key_pem).is_err());
+            tampered = accepted.clone();
+            tampered.signature_hex = "00".repeat(64);
+            assert!(ledger.record_capability_assurance_decision_signed(&tampered, &public_key_pem).is_err());
+
+            let (incomplete_digest, incomplete_report) = ledger.record_capability_assurance(&incomplete_claim).unwrap();
+            assert_eq!(incomplete_report.status, AssuranceStatus::Incomplete);
+            let incomplete_report_digest = format!("{:x}", Sha256::digest(serde_json::to_vec(&incomplete_report).unwrap()));
+            let rejected_at = authority::now_unix_ms();
+            let accept_payload = authority::capability_assurance_decision_payload_bytes(
+                &incomplete_digest, &incomplete_report_digest, "ACCEPTED", "must not pass", rejected_at
+            ).unwrap();
+            let accept_signature = authority::sign_payload_with_private_key(&accept_payload, &private_key).unwrap();
+            let invalid_accept = CapabilityAssuranceDecision {
+                record_sha256: incomplete_digest.clone(), report_sha256: incomplete_report_digest.clone(),
+                decision: "ACCEPTED".into(), actor: authority::AUTHORITY_KEY_ID.into(),
+                rationale: "must not pass".into(), created_at_unix_ms: rejected_at,
+                signature_hex: accept_signature,
+            };
+            assert!(ledger.record_capability_assurance_decision_signed(&invalid_accept, &public_key_pem).is_err());
+
+            let reject_payload = authority::capability_assurance_decision_payload_bytes(
+                &incomplete_digest, &incomplete_report_digest, "REJECTED", "evidence remains incomplete", rejected_at
+            ).unwrap();
+            let reject_signature = authority::sign_payload_with_private_key(&reject_payload, &private_key).unwrap();
+            let rejected = CapabilityAssuranceDecision {
+                decision: "REJECTED".into(), rationale: "evidence remains incomplete".into(),
+                signature_hex: reject_signature, ..invalid_accept
+            };
+            ledger.record_capability_assurance_decision_signed(&rejected, &public_key_pem).unwrap();
+            assert_eq!(ledger.verify_capability_assurance_decision_chain(&public_key_pem).unwrap(), 2);
+            assert_eq!(ledger.capability_assurance_decisions(10).unwrap().len(), 2);
+            assert!(ledger.connection.execute(
+                "UPDATE capability_assurance_decisions SET decision_json='{}' WHERE decision_id=1", []
+            ).is_err());
+            assert!(ledger.connection.execute(
+                "DELETE FROM capability_assurance_decisions WHERE decision_id=1", []
+            ).is_err());
+            assert_eq!(ledger.capability_assurance_entry_by_digest(&pass_digest).unwrap().report, pass_report);
+            assert_eq!(ledger.capability_assurance_decisions(10).unwrap().iter()
+                .find(|entry| entry.decision.decision == "ACCEPTED").unwrap().decision_sha256, decision_digest);
+        }
+        {
+            let ledger = Ledger::open(&path).unwrap();
+            assert_eq!(ledger.verify_capability_assurance_decision_chain(&public_key_pem).unwrap(), 2);
+        }
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(path.with_extension("sqlite3-wal"));
+        let _ = std::fs::remove_file(path.with_extension("sqlite3-shm"));
+        let _ = std::fs::remove_dir_all(key_dir);
+    }
+
+    #[test]
     fn corpus_methodology_router_accepts_islamic_medical_scholars() {
         assert_eq!(methodology_module_for_scholar("Abu Bakr Muhammad ibn Zakariya al-Razi"), Some("TAHAQQIQ"));
         assert_eq!(methodology_module_for_scholar("Abu al-Qasim Khalaf ibn al-Abbas al-Zahrawi"), Some("TAHAQQIQ"));
