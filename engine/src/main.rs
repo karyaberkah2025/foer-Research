@@ -25,6 +25,7 @@ mod systematic_review_reconciliation;
 mod clinical_research_pipeline;
 mod clinical_source_attestation;
 mod causal_review;
+mod research_methodology;
 mod artifact_persistence;
 mod number_theory;
 mod verifier;
@@ -430,6 +431,20 @@ fn run_cli() -> i32 {
             ) {
                 Ok(report) => { println!("{}", serde_json::to_string_pretty(&report).unwrap()); 0 }
                 Err(error) => { eprintln!("clinical appraisal/evidence binding rejected: {error}"); 1 }
+            }
+        }
+        "research-methodology" => {
+            if args.len() != 2 {
+                eprintln!("research-methodology syntax: research-methodology <research-input.json>");
+                return 2;
+            }
+            let raw = match std::fs::read_to_string(&args[1]) {
+                Ok(value) => value,
+                Err(error) => { eprintln!("cannot read research methodology input {}: {error}", args[1]); return 2; }
+            };
+            match research_methodology::evaluate_research_methodology_json(&raw) {
+                Ok(report) => { println!("{}", serde_json::to_string_pretty(&report).unwrap()); 0 }
+                Err(error) => { eprintln!("research methodology evaluation rejected: {error}"); 1 }
             }
         }
         "clinical-source-attestation-verify" => {
@@ -1365,6 +1380,7 @@ fn print_usage() {
     println!("        mizan clinical-evidence-assess RECORDS_JSON");
     println!("        mizan clinical-source-verify PACKET_JSON ORIGINAL_BYTES EXTRACTED_TEXT");
     println!("        mizan clinical-source-attestation-verify SIGNED_REPORTS_ENVELOPE_JSON");
+    println!("        mizan research-methodology RESEARCH_INPUT_JSON");
     println!("        mizan causal-review CAUSAL_MODEL_JSON");
     println!("        mizan clinical-appraisal-bind-verify <AUTO|ROB_2|ROBINS_I|GRADE> ASSESSMENT REGISTRY VERIFIED_SOURCE_REPORTS [--allow-synthetic-fixtures]");
     println!("        mizan clinical-rob2-validate ASSESSMENT_JSON");
