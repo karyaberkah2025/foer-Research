@@ -93,7 +93,7 @@ pub fn persist_pipeline_output(
     ) {
         Ok(record) => Ok(record),
         Err(ledger_error) => match ledger.capability_assurance_artifact_by_digest(&artifact_sha256) {
-            Ok(Some((record_sha256, recorded_path))) if recorded_path == output_path.to_string_lossy() => {
+            Ok(Some((record_sha256, recorded_path))) if recorded_path == output_path.to_string_lossy().to_string() => {
                 // The COMMIT result may be ambiguous. The durable in-ledger binding
                 // proves the record committed; preserve the referenced artifact.
                 Err(format!(
@@ -201,6 +201,9 @@ mod tests {
         assert_eq!(record_sha256.len(), 64);
         assert_eq!(report.human_disposition, crate::capability_assurance::HumanDisposition::Pending);
         assert_eq!(ledger.verify_capability_assurance_chain().unwrap(), 1);
+        let artifact_sha256 = format!("{:x}", Sha256::digest(b"complete-artifact"));
+        let binding = ledger.capability_assurance_artifact_by_digest(&artifact_sha256).unwrap();
+        assert!(binding.is_some());
         fs::remove_dir_all(dir).unwrap();
     }
 }
