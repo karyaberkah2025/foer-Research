@@ -67,12 +67,19 @@ pub fn write_new_atomically(path: &Path, bytes: &[u8]) -> Result<(), String> {
         return Err(format!("cannot atomically publish artifact without replacing an existing file: {error}"));
     }
     if let Err(error) = fs::remove_file(&temporary_path) {
-        let _ = fs::remove_file(path);
-        return Err(format!("artifact was linked but staging-file cleanup failed: {error}"));
+        return match fs::remove_file(path) {
+            Ok(()) => Err(format!("artifact was linked but staging-file cleanup failed; published link was removed: {error}")),
+            Err(cleanup_error) => Err(format!("artifact staging-file cleanup failed: {error}; published artifact cleanup also failed: {cleanup_error}; inspect both paths")),
+        };
     }
     if let Err(error) = File::open(parent).and_then(|directory| directory.sync_all()) {
-        let _ = fs::remove_file(path);
-        return Err(format!("cannot sync artifact output directory: {error}"));
+        return match fs::remove_file(path) {
+            Ok(()) => {
+                let _ = File::open(parent).and_then(|directory| directory.sync_all());
+                Err(format!("cannot sync artifact output directory; published artifact was removed: {error}"))
+            }
+            Err(cleanup_error) => Err(format!("cannot sync artifact output directory: {error}; rollback also failed: {cleanup_error}; artifact may remain at {}", path.display())),
+        };
     }
     Ok(())
 }
