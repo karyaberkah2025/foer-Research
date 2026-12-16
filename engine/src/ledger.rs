@@ -590,9 +590,9 @@ impl Ledger {
                 &decision.rationale, decision.created_at_unix_ms
             )?;
             authority::verify_signature_with_key(&payload, &decision.signature_hex, public_key_pem)?;
-            let mut hasher = Sha256::new();
-        hasher.update(b"MIZAN-CAPABILITY-HUMAN-REVIEW-CHAIN-v1");
-        hasher.update([0]);
+                let mut hasher = Sha256::new();
+            hasher.update(b"MIZAN-CAPABILITY-HUMAN-REVIEW-CHAIN-v1");
+            hasher.update([0]);
             hasher.update(previous.as_bytes());
             hasher.update([0]);
             hasher.update(decision_json.as_bytes());
