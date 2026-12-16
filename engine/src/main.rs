@@ -964,7 +964,8 @@ fn print_usage() {
         mizan verify\n\
         mizan history [1..100]\n\
         mizan discover-sequence CSV\n\
-        mizan discover-prove-sequence CSV\n\
+        mizan discover-prove-sequence CSV [--human]\\n\\
+        mizan explain-sequence CSV\n\
         mizan candidates [1..100]\n\
         mizan proofs [1..100]\n\
         mizan research-create DOSSIER_INPUT_JSON\n\
