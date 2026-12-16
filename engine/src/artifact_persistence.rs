@@ -161,8 +161,9 @@ mod tests {
         path
     }
 
-    fn claim() -> CapabilityClaim {
-        clinical_research_pipeline::assurance_claim(&"a".repeat(64))
+    fn claim(bytes: &[u8]) -> CapabilityClaim {
+        let digest = format!("{:x}", Sha256::digest(bytes));
+        clinical_research_pipeline::assurance_claim(&digest)
     }
 
     #[test]
@@ -183,7 +184,7 @@ mod tests {
         let database = dir.join("ledger.sqlite3");
         let output = dir.join("missing").join("artifact.json");
         let mut ledger = Ledger::open(&database).unwrap();
-        assert!(persist_pipeline_output(&mut ledger, &output, b"artifact", &claim()).is_err());
+        assert!(persist_pipeline_output(&mut ledger, &output, b"artifact", &claim(b"artifact")).is_err());
         assert_eq!(ledger.verify_capability_assurance_chain().unwrap(), 0);
         fs::remove_dir_all(dir).unwrap();
     }
@@ -196,7 +197,7 @@ mod tests {
         let mut ledger = Ledger::open(&database).unwrap();
         let rejected_claim = CapabilityClaim {
             human_disposition: crate::capability_assurance::HumanDisposition::Accepted,
-            ..claim()
+            ..claim(b"artifact")
         };
         assert!(persist_pipeline_output(&mut ledger, &output, b"artifact", &rejected_claim).is_err());
         assert!(!output.exists());
@@ -211,7 +212,7 @@ mod tests {
         let output = dir.join("artifact.json");
         let mut ledger = Ledger::open(&database).unwrap();
         let (record_sha256, report) =
-            persist_pipeline_output(&mut ledger, &output, b"complete-artifact", &claim()).unwrap();
+            persist_pipeline_output(&mut ledger, &output, b"complete-artifact", &claim(b"complete-artifact")).unwrap();
         assert_eq!(fs::read(&output).unwrap(), b"complete-artifact");
         assert_eq!(record_sha256.len(), 64);
         assert_eq!(report.human_disposition, crate::capability_assurance::HumanDisposition::Pending);
