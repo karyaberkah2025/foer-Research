@@ -23,6 +23,11 @@ pub fn trusted_public_key_pem() -> String {
             if !key.trim().is_empty() { return key; }
         }
     }
+    // Production deployment may inject the owner's public trust anchor without
+    // recompiling the binary. Private-key material is never accepted here.
+    if let Ok(key) = std::env::var("MIZAN_TRUSTED_PUBLIC_KEY_PEM") {
+        if !key.trim().is_empty() { return key; }
+    }
     TRUSTED_PUBLIC_KEY_PEM.to_string()
 }
 fn openssl_binary() -> OsString {
