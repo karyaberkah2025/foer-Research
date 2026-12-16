@@ -1372,6 +1372,11 @@ mod tests {
         {
             let ledger = Ledger::open(&path).unwrap();
             assert_eq!(ledger.verify_capability_assurance_decision_chain(&public_key_pem).unwrap(), 2);
+            ledger.connection.execute_batch(
+                "DROP TRIGGER immutable_capability_assurance_decisions_update;
+                 UPDATE capability_assurance_decisions SET previous_sha256='ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff' WHERE decision_id=2;"
+            ).unwrap();
+            assert!(ledger.verify_capability_assurance_decision_chain(&public_key_pem).is_err());
         }
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_file(path.with_extension("sqlite3-wal"));
