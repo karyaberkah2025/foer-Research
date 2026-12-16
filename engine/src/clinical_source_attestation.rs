@@ -79,6 +79,7 @@ mod tests {
         fs::create_dir_all(&dir).unwrap(); let private=dir.join("private.pem"); let public=dir.join("public.pem");
         let bin=std::env::var_os("MIZAN_OPENSSL_BIN").unwrap_or_else(||"openssl".into());
         assert!(Command::new(&bin).args(["genpkey","-algorithm","ED25519","-out"]).arg(&private).output().unwrap().status.success());
+        #[cfg(unix)] { use std::os::unix::fs::PermissionsExt; fs::set_permissions(&private, fs::Permissions::from_mode(0o600)).unwrap(); }
         assert!(Command::new(&bin).arg("pkey").arg("-in").arg(&private).args(["-pubout","-out"]).arg(&public).output().unwrap().status.success());
         (private,fs::read_to_string(public).unwrap(),dir)
     }
