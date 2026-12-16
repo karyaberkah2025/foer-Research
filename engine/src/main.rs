@@ -1041,6 +1041,9 @@ fn print_usage() {
         mizan accept RUN_ID TIMESTAMP_MS SIGNATURE_HEX RATIONALE...\n\
         mizan reject RUN_ID TIMESTAMP_MS SIGNATURE_HEX RATIONALE...\n\
         mizan help");
+    println!("        mizan research-sequence CSV ARTIFACT_JSON");
+    println!("        mizan verify-sequence-artifact ARTIFACT_JSON");
+    println!("        mizan reproduce-sequence-artifact ARTIFACT_JSON");
     println!("        mizan checkpoint-prefix-verify CHECKPOINT_JSON_FILE");
     println!("        mizan corpus-catalog [SCHOLAR_OR_WORK_QUERY]");
     println!("        mizan mathematics-catalog [SCHOLAR_OR_DOMAIN_QUERY]");
