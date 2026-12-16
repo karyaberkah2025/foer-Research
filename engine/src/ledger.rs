@@ -1,10 +1,27 @@
-use crate::{authority, discovery::SequenceConjecture, formalization::SequenceProofReport, model::{HumanDecision, VerificationReport}, research::{ResearchDossier, ResearchHumanDecision}};
+use crate::{capability_assurance::{evaluate_claim, AssuranceReport, CapabilityClaim, HumanDisposition}, authority, discovery::SequenceConjecture, formalization::SequenceProofReport, model::{HumanDecision, VerificationReport}, research::{ResearchDossier, ResearchHumanDecision}};
 use rusqlite::{params, types::ValueRef, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::path::Path;
 
 pub struct Ledger { connection: Connection }
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CapabilityAssuranceEntry {
+    pub created_at_unix_ms: u64,
+    pub previous_sha256: String,
+    pub record_sha256: String,
+    pub claim: CapabilityClaim,
+    pub report: AssuranceReport,
+}
+
+#[derive(Serialize)]
+struct CapabilityAssurancePayload<'a> {
+    domain: &'static str,
+    created_at_unix_ms: u64,
+    claim: &'a CapabilityClaim,
+    report: &'a AssuranceReport,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct LedgerCheckpoint {
@@ -187,7 +204,19 @@ impl Ledger {
              CREATE TRIGGER IF NOT EXISTS immutable_research_dossier_decisions_update
              BEFORE UPDATE ON research_dossier_decisions BEGIN SELECT RAISE(ABORT, 'research dossier decisions are append-only'); END;
              CREATE TRIGGER IF NOT EXISTS immutable_research_dossier_decisions_delete
-             BEFORE DELETE ON research_dossier_decisions BEGIN SELECT RAISE(ABORT, 'research dossier decisions are append-only'); END;"
+             BEFORE DELETE ON research_dossier_decisions BEGIN SELECT RAISE(ABORT, 'research dossier decisions are append-only'); END;
+             CREATE TABLE IF NOT EXISTS capability_assurance_records (
+                record_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                created_at_unix_ms INTEGER NOT NULL,
+                previous_sha256 TEXT NOT NULL,
+                record_sha256 TEXT NOT NULL UNIQUE,
+                claim_json TEXT NOT NULL,
+                report_json TEXT NOT NULL
+             );
+             CREATE TRIGGER IF NOT EXISTS immutable_capability_assurance_update
+             BEFORE UPDATE ON capability_assurance_records BEGIN SELECT RAISE(ABORT, 'capability assurance records are append-only'); END;
+             CREATE TRIGGER IF NOT EXISTS immutable_capability_assurance_delete
+             BEFORE DELETE ON capability_assurance_records BEGIN SELECT RAISE(ABORT, 'capability assurance records are append-only'); END;"
         ).map_err(|e| format!("cannot initialize MIZAN ledger: {e}"))?;
         ensure_column(&connection, "human_decisions", "source_sha256", "TEXT NOT NULL DEFAULT ''")?;
         ensure_column(&connection, "human_decisions", "statement_sha256", "TEXT NOT NULL DEFAULT ''")?;
@@ -270,6 +299,102 @@ impl Ledger {
             }
         }
         Ok(true)
+    }
+
+    /// Append a technical evaluation to a separate tamper-evident chain.
+    /// This ingestion path cannot record or grant human approval.
+    pub fn record_capability_assurance(&mut self, claim: &CapabilityClaim) -> Result<(String, AssuranceReport), String> {
+        if claim.human_disposition != HumanDisposition::Pending {
+            return Err("assurance ingestion only accepts PENDING human disposition".into());
+        }
+        let report = evaluate_claim(claim);
+        let created_at_unix_ms = authority::now_unix_ms();
+        let previous: Option<String> = self.connection.query_row(
+            "SELECT record_sha256 FROM capability_assurance_records ORDER BY record_id DESC LIMIT 1",
+            [], |row| row.get(0)
+        ).optional().map_err(|e| format!("cannot read capability assurance chain head: {e}"))?;
+        let previous_sha256 = previous.unwrap_or_else(|| "0".repeat(64));
+        let payload = CapabilityAssurancePayload {
+            domain: "MIZAN-CAPABILITY-ASSURANCE-CHAIN-v1", created_at_unix_ms, claim, report: &report,
+        };
+        let payload_json = serde_json::to_string(&payload)
+            .map_err(|e| format!("cannot serialize capability assurance payload: {e}"))?;
+        let mut hasher = Sha256::new();
+        hasher.update(b"MIZAN-CAPABILITY-ASSURANCE-CHAIN-v1\0");
+        hasher.update(previous_sha256.as_bytes());
+        hasher.update([0]);
+        hasher.update(payload_json.as_bytes());
+        let record_sha256 = format!("{:x}", hasher.finalize());
+        let claim_json = serde_json::to_string(claim).map_err(|e| format!("cannot serialize capability claim: {e}"))?;
+        let report_json = serde_json::to_string(&report).map_err(|e| format!("cannot serialize assurance report: {e}"))?;
+        self.connection.execute(
+            "INSERT INTO capability_assurance_records
+             (created_at_unix_ms, previous_sha256, record_sha256, claim_json, report_json)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![created_at_unix_ms as i64, previous_sha256, record_sha256, claim_json, report_json]
+        ).map_err(|e| format!("cannot append capability assurance record: {e}"))?;
+        Ok((record_sha256, report))
+    }
+
+    pub fn capability_assurance_history(&self, limit: usize) -> Result<Vec<CapabilityAssuranceEntry>, String> {
+        if !(1..=100).contains(&limit) { return Err("capability assurance history limit must be 1..100".into()); }
+        let mut statement = self.connection.prepare(
+            "SELECT created_at_unix_ms, previous_sha256, record_sha256, claim_json, report_json
+             FROM capability_assurance_records ORDER BY record_id DESC LIMIT ?1"
+        ).map_err(|e| format!("cannot prepare capability assurance history: {e}"))?;
+        let rows = statement.query_map([limit as i64], |row| Ok((
+            row.get::<_, i64>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?,
+            row.get::<_, String>(3)?, row.get::<_, String>(4)?
+        ))).map_err(|e| format!("cannot query capability assurance history: {e}"))?;
+        rows.map(|row| {
+            let (created, previous, digest, claim_json, report_json) = row.map_err(|e| e.to_string())?;
+            Ok(CapabilityAssuranceEntry {
+                created_at_unix_ms: created as u64, previous_sha256: previous, record_sha256: digest,
+                claim: serde_json::from_str(&claim_json).map_err(|e| format!("stored claim is invalid: {e}"))?,
+                report: serde_json::from_str(&report_json).map_err(|e| format!("stored report is invalid: {e}"))?,
+            })
+        }).collect()
+    }
+
+    pub fn verify_capability_assurance_chain(&self) -> Result<u64, String> {
+        let mut statement = self.connection.prepare(
+            "SELECT created_at_unix_ms, previous_sha256, record_sha256, claim_json, report_json
+             FROM capability_assurance_records ORDER BY record_id"
+        ).map_err(|e| format!("cannot prepare capability assurance integrity scan: {e}"))?;
+        let mut rows = statement.query([]).map_err(|e| format!("cannot scan capability assurance chain: {e}"))?;
+        let mut expected_previous = "0".repeat(64);
+        let mut count = 0_u64;
+        while let Some(row) = rows.next().map_err(|e| format!("cannot read capability assurance chain: {e}"))? {
+            let created: i64 = row.get(0).map_err(|e| e.to_string())?;
+            let previous: String = row.get(1).map_err(|e| e.to_string())?;
+            let digest: String = row.get(2).map_err(|e| e.to_string())?;
+            let claim_json: String = row.get(3).map_err(|e| e.to_string())?;
+            let report_json: String = row.get(4).map_err(|e| e.to_string())?;
+            if previous != expected_previous { return Err(format!("assurance chain predecessor mismatch at record {count}")); }
+            let claim: CapabilityClaim = serde_json::from_str(&claim_json)
+                .map_err(|e| format!("capability claim {count} cannot be decoded: {e}"))?;
+            let report: AssuranceReport = serde_json::from_str(&report_json)
+                .map_err(|e| format!("assurance report {count} cannot be decoded: {e}"))?;
+            if claim.human_disposition != HumanDisposition::Pending || report != evaluate_claim(&claim) {
+                return Err(format!("assurance report or human-authority boundary invalid at record {count}"));
+            }
+            let payload = CapabilityAssurancePayload {
+                domain: "MIZAN-CAPABILITY-ASSURANCE-CHAIN-v1",
+                created_at_unix_ms: created as u64, claim: &claim, report: &report,
+            };
+            let payload_json = serde_json::to_string(&payload)
+                .map_err(|e| format!("cannot serialize assurance verification payload: {e}"))?;
+            let mut hasher = Sha256::new();
+            hasher.update(b"MIZAN-CAPABILITY-ASSURANCE-CHAIN-v1\0");
+            hasher.update(previous.as_bytes());
+            hasher.update([0]);
+            hasher.update(payload_json.as_bytes());
+            let calculated = format!("{:x}", hasher.finalize());
+            if calculated != digest { return Err(format!("assurance record digest mismatch at record {count}")); }
+            expected_previous = digest;
+            count += 1;
+        }
+        Ok(count)
     }
 
     pub fn import_knowledge(&mut self, manifest: &CorpusManifest, chunks: &[CorpusChunk]) -> Result<usize, String> {
@@ -783,7 +908,7 @@ fn sha256_hex(value: &[u8]) -> String {
 
 fn checkpoint_queries() -> [(&'static str, &'static str); 7] {
     [
-        ("schema_objects", "SELECT type, name, tbl_name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND name NOT LIKE 'research_dossiers%' AND name NOT LIKE 'immutable_research_dossiers_%' AND name NOT LIKE 'research_dossier_decisions%' AND name NOT LIKE 'immutable_research_dossier_decisions_%' AND type IN ('table', 'index', 'trigger') ORDER BY type, name"),
+        ("schema_objects", "SELECT type, name, tbl_name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND name NOT LIKE 'research_dossiers%' AND name NOT LIKE 'immutable_research_dossiers_%' AND name NOT LIKE 'research_dossier_decisions%' AND name NOT LIKE 'immutable_research_dossier_decisions_%' AND name NOT LIKE 'capability_assurance_records%' AND name NOT LIKE 'immutable_capability_assurance_%' AND type IN ('table', 'index', 'trigger') ORDER BY type, name"),
         ("verification_runs", "SELECT run_id, created_at_unix_ms, project, module_name, theorem_name, status, source_sha256, report_json FROM verification_runs ORDER BY rowid"),
         ("sequence_conjectures", "SELECT conjecture_id, created_at_unix_ms, status, method, conjecture_json FROM sequence_conjectures ORDER BY rowid"),
         ("sequence_proof_reports", "SELECT proof_id, conjecture_id, created_at_unix_ms, status, report_json FROM sequence_proof_reports ORDER BY rowid"),
@@ -864,6 +989,52 @@ fn ensure_column(connection: &Connection, table: &str, column: &str, definition:
 #[cfg(test)]
 mod tests {
 #[test]
+    #[test]
+    fn capability_assurance_chain_persists_verifies_and_rejects_mutation() {
+        use crate::capability_assurance::{
+            CapabilityClaim, EvidenceRecord, EvidenceStatus, FormalizationStatus,
+            HumanDisposition, Obligation, ASSURANCE_SCHEMA_VERSION,
+        };
+        let path = db();
+        let claim = CapabilityClaim {
+            schema_version: ASSURANCE_SCHEMA_VERSION,
+            capability_id: "math.integer-sequence".into(),
+            domain: "mathematics".into(),
+            declared_scope: "bounded integer sequence families".into(),
+            supported: true,
+            formalization_status: FormalizationStatus::Bounded,
+            required_obligations: Obligation::ALL.to_vec(),
+            evidence: Obligation::ALL.into_iter().enumerate().map(|(i, obligation)| EvidenceRecord {
+                evidence_id: format!("evidence-{i}"), obligation, status: EvidenceStatus::Verified,
+                test_id: Some(format!("test-{i}")), artifact_sha256: Some("a".repeat(64)),
+                environment_id: if obligation == Obligation::RuntimeEnforcement { Some("ci-linux-x86_64".into()) } else { None },
+                reproduced: true, notes: "ledger integrity fixture".into(),
+            }).collect(),
+            human_disposition: HumanDisposition::Pending,
+        };
+        {
+            let mut ledger = Ledger::open(&path).unwrap();
+            let (digest, report) = ledger.record_capability_assurance(&claim).unwrap();
+            assert_eq!(report.status, crate::capability_assurance::AssuranceStatus::Pass);
+            assert_eq!(report.human_disposition, HumanDisposition::Pending);
+            assert_eq!(ledger.verify_capability_assurance_chain().unwrap(), 1);
+            assert_eq!(ledger.capability_assurance_history(10).unwrap()[0].record_sha256, digest);
+            let accepted = CapabilityClaim { human_disposition: HumanDisposition::Accepted, ..claim.clone() };
+            assert!(ledger.record_capability_assurance(&accepted).is_err());
+        }
+        {
+            let ledger = Ledger::open(&path).unwrap();
+            assert_eq!(ledger.verify_capability_assurance_chain().unwrap(), 1);
+            assert_eq!(ledger.capability_assurance_history(10).unwrap()[0].claim.capability_id, "math.integer-sequence");
+            assert!(ledger.connection.execute(
+                "UPDATE capability_assurance_records SET report_json='{}' WHERE record_id=1", []
+            ).is_err());
+        }
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(path.with_extension("sqlite3-wal"));
+        let _ = std::fs::remove_file(path.with_extension("sqlite3-shm"));
+    }
+
     fn corpus_methodology_router_accepts_islamic_medical_scholars() {
         assert_eq!(methodology_module_for_scholar("Abu Bakr Muhammad ibn Zakariya al-Razi"), Some("TAHAQQIQ"));
         assert_eq!(methodology_module_for_scholar("Abu al-Qasim Khalaf ibn al-Abbas al-Zahrawi"), Some("TAHAQQIQ"));
