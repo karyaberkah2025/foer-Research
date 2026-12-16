@@ -607,6 +607,32 @@ jobs:
       - name: Run unit and live Lean adversarial tests
         run: cargo test --locked -- --test-threads=1
 
+      - name: Exercise integrated TARTEEB ISTIDLAL TAHAQQIQ and UMRAN commands
+        shell: bash
+        run: |
+          cargo run --locked -- research-methodology tests/fixtures/research-methodology-contract.json > .mizan/research-methodology.json
+          cargo run --locked -- causal-review tests/fixtures/causal-structure-contract.json > .mizan/causal-review.json
+          python3 - <<'PY'
+          import json, pathlib
+          root=pathlib.Path(".mizan")
+          report=json.loads((root/"research-methodology.json").read_text())
+          causal=json.loads((root/"causal-review.json").read_text())
+          assert report["tarteeb"]["status"] == "INPUTS_NORMALIZED_AND_COLLISION_CHECKED"
+          assert report["istidlal"]["hypothesis_count"] == 2
+          assert report["tahaqqiq"]["status"] == "PREDECLARED_TESTS_EVALUATED"
+          assert report["umran"]["status"] == "CONTEXT_RECORDED_CAUSAL_REVIEW_UNKNOWN"
+          assert report["human_disposition"] == "PENDING"
+          assert causal["status"] == "STRUCTURE_VALIDATED_CAUSAL_EFFECT_NOT_ESTABLISHED"
+          assert causal["graph"]["acyclic"] is True and causal["human_review"] == "PENDING"
+          print("four-stage research methodology and causal-structure CLI paths passed")
+          PY
+          if MIZAN_TRUSTED_PUBLIC_KEY_PEM= cargo run --locked -- clinical-source-attestation-verify tests/fixtures/clinical-source-attestation-untrusted.json > .mizan/source-attestation-untrusted.json 2> .mizan/source-attestation-untrusted.err; then
+            echo "source attestation unexpectedly passed without a production trust anchor" >&2
+            exit 1
+          fi
+          grep -q "human authorization is disabled" .mizan/source-attestation-untrusted.err
+          echo "production source attestation fails closed without configured public trust anchor"
+
       - name: Exercise general research dossier end to end
         shell: bash
         run: |
