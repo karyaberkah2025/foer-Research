@@ -513,7 +513,8 @@ impl Ledger {
         let decision_json = serde_json::to_string(decision)
             .map_err(|e| format!("cannot serialize capability assurance decision: {e}"))?;
         let mut hasher = Sha256::new();
-        hasher.update(b"MIZAN-CAPABILITY-HUMAN-REVIEW-CHAIN-v1\\0");
+        hasher.update(b"MIZAN-CAPABILITY-HUMAN-REVIEW-CHAIN-v1");
+        hasher.update([0]);
         hasher.update(previous_sha256.as_bytes());
         hasher.update([0]);
         hasher.update(decision_json.as_bytes());
@@ -590,7 +591,8 @@ impl Ledger {
             )?;
             authority::verify_signature_with_key(&payload, &decision.signature_hex, public_key_pem)?;
             let mut hasher = Sha256::new();
-            hasher.update(b"MIZAN-CAPABILITY-HUMAN-REVIEW-CHAIN-v1\\0");
+        hasher.update(b"MIZAN-CAPABILITY-HUMAN-REVIEW-CHAIN-v1");
+        hasher.update([0]);
             hasher.update(previous.as_bytes());
             hasher.update([0]);
             hasher.update(decision_json.as_bytes());
