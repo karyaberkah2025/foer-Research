@@ -235,6 +235,16 @@ impl Ledger {
              BEFORE UPDATE ON capability_assurance_records BEGIN SELECT RAISE(ABORT, 'capability assurance records are append-only'); END;
              CREATE TRIGGER IF NOT EXISTS immutable_capability_assurance_delete
              BEFORE DELETE ON capability_assurance_records BEGIN SELECT RAISE(ABORT, 'capability assurance records are append-only'); END;
+             CREATE TABLE IF NOT EXISTS capability_assurance_artifacts (
+                record_sha256 TEXT PRIMARY KEY REFERENCES capability_assurance_records(record_sha256),
+                artifact_path TEXT NOT NULL,
+                artifact_sha256 TEXT NOT NULL UNIQUE,
+                created_at_unix_ms INTEGER NOT NULL
+             );
+             CREATE TRIGGER IF NOT EXISTS immutable_capability_assurance_artifacts_update
+             BEFORE UPDATE ON capability_assurance_artifacts BEGIN SELECT RAISE(ABORT, 'capability assurance artifact bindings are append-only'); END;
+             CREATE TRIGGER IF NOT EXISTS immutable_capability_assurance_artifacts_delete
+             BEFORE DELETE ON capability_assurance_artifacts BEGIN SELECT RAISE(ABORT, 'capability assurance artifact bindings are append-only'); END;
              CREATE TABLE IF NOT EXISTS capability_assurance_decisions (
                 decision_id INTEGER PRIMARY KEY AUTOINCREMENT,
                 record_sha256 TEXT NOT NULL UNIQUE REFERENCES capability_assurance_records(record_sha256),
@@ -330,16 +340,31 @@ impl Ledger {
         Ok(true)
     }
 
-    /// Append a technical evaluation to a separate tamper-evident chain.
-    /// This ingestion path cannot record or grant human approval.
+    /// Append a technical evaluation. This ingestion path cannot grant human approval.
     pub fn record_capability_assurance(&mut self, claim: &CapabilityClaim) -> Result<(String, AssuranceReport), String> {
+        self.record_capability_assurance_internal(claim, None)
+    }
+
+    /// Atomically append the assurance record and its published-artifact binding
+    /// in one SQLite transaction. The filesystem artifact is published first.
+    pub fn record_capability_assurance_with_artifact(
+        &mut self, claim: &CapabilityClaim, artifact_path: &str, artifact_sha256: &str
+    ) -> Result<(String, AssuranceReport), String> {
+        if artifact_path.trim().is_empty() || artifact_sha256.len() != 64
+            || !artifact_sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err("artifact binding requires a path and 64-character SHA-256 digest".into());
+        }
+        self.record_capability_assurance_internal(claim, Some((artifact_path, artifact_sha256)))
+    }
+
+    fn record_capability_assurance_internal(
+        &mut self, claim: &CapabilityClaim, artifact: Option<(&str, &str)>
+    ) -> Result<(String, AssuranceReport), String> {
         if claim.human_disposition != HumanDisposition::Pending {
             return Err("assurance ingestion only accepts PENDING human disposition".into());
         }
         let report = evaluate_claim(claim);
         let created_at_unix_ms = authority::now_unix_ms();
-        // Serialize chain-head selection and append so concurrent writers cannot
-        // fork the append-only hash chain from the same predecessor.
         let tx = self.connection.transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|e| format!("cannot begin capability assurance append transaction: {e}"))?;
         let previous: Option<String> = tx.query_row(
@@ -353,7 +378,7 @@ impl Ledger {
         let payload_json = serde_json::to_string(&payload)
             .map_err(|e| format!("cannot serialize capability assurance payload: {e}"))?;
         let mut hasher = Sha256::new();
-        hasher.update(b"MIZAN-CAPABILITY-ASSURANCE-CHAIN-v1\0");
+        hasher.update(b"MIZAN-CAPABILITY-ASSURANCE-CHAIN-v1\\0");
         hasher.update(previous_sha256.as_bytes());
         hasher.update([0]);
         hasher.update(payload_json.as_bytes());
@@ -366,8 +391,23 @@ impl Ledger {
              VALUES (?1, ?2, ?3, ?4, ?5)",
             params![created_at_unix_ms as i64, previous_sha256, record_sha256, claim_json, report_json]
         ).map_err(|e| format!("cannot append capability assurance record: {e}"))?;
-        tx.commit().map_err(|e| format!("cannot commit capability assurance record: {e}"))?;
+        if let Some((path, digest)) = artifact {
+            tx.execute(
+                "INSERT INTO capability_assurance_artifacts (record_sha256, artifact_path, artifact_sha256, created_at_unix_ms)
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![record_sha256, path, digest, created_at_unix_ms as i64]
+            ).map_err(|e| format!("cannot bind published artifact to assurance record: {e}"))?;
+        }
+        tx.commit().map_err(|e| format!("cannot commit capability assurance record and artifact binding: {e}"))?;
         Ok((record_sha256, report))
+    }
+
+    /// Resolve an artifact digest after an ambiguous SQLite commit result.
+    pub fn capability_assurance_artifact_by_digest(&self, artifact_sha256: &str) -> Result<Option<(String, String)>, String> {
+        self.connection.query_row(
+            "SELECT record_sha256, artifact_path FROM capability_assurance_artifacts WHERE artifact_sha256 = ?1",
+            params![artifact_sha256], |row| Ok((row.get(0)?, row.get(1)?))
+        ).optional().map_err(|e| format!("cannot reconcile artifact/assurance publication: {e}"))
     }
 
     pub fn capability_assurance_history(&self, limit: usize) -> Result<Vec<CapabilityAssuranceEntry>, String> {
