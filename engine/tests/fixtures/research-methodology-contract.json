@@ -1,0 +1,23 @@
+{
+  "schema_id": "MIZAN-RESEARCH-METHODOLOGY-v1",
+  "schema_version": 1,
+  "research_id": "ci-methodology-contract-001",
+  "domain": "clinical_research",
+  "question": "Does intervention X reduce outcome Y?",
+  "population": "adults enrolled in the declared study",
+  "setting": "multicenter clinical study",
+  "time_horizon": "12 months",
+  "variables": [
+    {"variable_id": "Treatment Arm", "definition": "randomized intervention assignment", "unit": "binary", "role": "EXPOSURE"},
+    {"variable_id": "Outcome Y", "definition": "prespecified clinical outcome", "unit": "events per 1000 person-years", "role": "OUTCOME"}
+  ],
+  "hypotheses": [
+    {"hypothesis_id": "h1", "statement": "Intervention X reduces outcome Y", "mechanism": "declared mechanism A", "premises": ["random allocation", "outcome ascertainment is comparable"], "evidence_for": ["source:trial-1:excerpt-1"], "evidence_against": []},
+    {"hypothesis_id": "h2", "statement": "Intervention X has no material effect", "mechanism": "null-effect alternative", "premises": ["adequate follow-up", "no differential co-intervention"], "evidence_for": [], "evidence_against": ["source:trial-1:excerpt-2"]}
+  ],
+  "falsification_tests": [
+    {"test_id": "t1", "hypothesis_id": "h1", "predeclared_condition": "prespecified interval excludes the null in the predicted direction", "observed_result": "CI includes null in this contract test", "outcome": "REFUTED", "evidence_refs": ["source:trial-1:excerpt-9"]},
+    {"test_id": "t2", "hypothesis_id": "h2", "predeclared_condition": "effect estimate exceeds prespecified materiality threshold", "observed_result": "not enough data to evaluate", "outcome": "INCONCLUSIVE", "evidence_refs": []}
+  ],
+  "causal_model": null
+}
