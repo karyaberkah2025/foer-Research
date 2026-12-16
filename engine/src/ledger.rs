@@ -1,4 +1,4 @@
-use crate::{capability_assurance::{evaluate_claim, AssuranceReport, CapabilityClaim, HumanDisposition}, authority, discovery::SequenceConjecture, formalization::SequenceProofReport, model::{HumanDecision, VerificationReport}, research::{ResearchDossier, ResearchHumanDecision}};
+use crate::{capability_assurance::{evaluate_claim, AssuranceReport, AssuranceStatus, CapabilityClaim, HumanDisposition}, authority, discovery::SequenceConjecture, formalization::SequenceProofReport, model::{HumanDecision, VerificationReport}, research::{ResearchDossier, ResearchHumanDecision}};
 use rusqlite::{params, types::ValueRef, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -13,6 +13,24 @@ pub struct CapabilityAssuranceEntry {
     pub record_sha256: String,
     pub claim: CapabilityClaim,
     pub report: AssuranceReport,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CapabilityAssuranceDecision {
+    pub record_sha256: String,
+    pub report_sha256: String,
+    pub decision: String,
+    pub actor: String,
+    pub rationale: String,
+    pub created_at_unix_ms: u64,
+    pub signature_hex: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CapabilityAssuranceDecisionEntry {
+    pub previous_sha256: String,
+    pub decision_sha256: String,
+    pub decision: CapabilityAssuranceDecision,
 }
 
 #[derive(Serialize)]
@@ -216,7 +234,18 @@ impl Ledger {
              CREATE TRIGGER IF NOT EXISTS immutable_capability_assurance_update
              BEFORE UPDATE ON capability_assurance_records BEGIN SELECT RAISE(ABORT, 'capability assurance records are append-only'); END;
              CREATE TRIGGER IF NOT EXISTS immutable_capability_assurance_delete
-             BEFORE DELETE ON capability_assurance_records BEGIN SELECT RAISE(ABORT, 'capability assurance records are append-only'); END;"
+             BEFORE DELETE ON capability_assurance_records BEGIN SELECT RAISE(ABORT, 'capability assurance records are append-only'); END;
+             CREATE TABLE IF NOT EXISTS capability_assurance_decisions (
+                decision_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                record_sha256 TEXT NOT NULL UNIQUE REFERENCES capability_assurance_records(record_sha256),
+                previous_sha256 TEXT NOT NULL,
+                decision_sha256 TEXT NOT NULL UNIQUE,
+                decision_json TEXT NOT NULL
+             );
+             CREATE TRIGGER IF NOT EXISTS immutable_capability_assurance_decisions_update
+             BEFORE UPDATE ON capability_assurance_decisions BEGIN SELECT RAISE(ABORT, 'capability assurance decisions are append-only'); END;
+             CREATE TRIGGER IF NOT EXISTS immutable_capability_assurance_decisions_delete
+             BEFORE DELETE ON capability_assurance_decisions BEGIN SELECT RAISE(ABORT, 'capability assurance decisions are append-only'); END;"
         ).map_err(|e| format!("cannot initialize MIZAN ledger: {e}"))?;
         ensure_column(&connection, "human_decisions", "source_sha256", "TEXT NOT NULL DEFAULT ''")?;
         ensure_column(&connection, "human_decisions", "statement_sha256", "TEXT NOT NULL DEFAULT ''")?;
@@ -391,6 +420,184 @@ impl Ledger {
             hasher.update(payload_json.as_bytes());
             let calculated = format!("{:x}", hasher.finalize());
             if calculated != digest { return Err(format!("assurance record digest mismatch at record {count}")); }
+            expected_previous = digest;
+            count += 1;
+        }
+        Ok(count)
+    }
+
+    pub fn capability_assurance_entry_by_digest(&self, record_sha256: &str) -> Result<CapabilityAssuranceEntry, String> {
+        if !is_sha256_hex(record_sha256) {
+            return Err("record SHA-256 must be 64 hexadecimal characters".into());
+        }
+        self.connection.query_row(
+            "SELECT created_at_unix_ms, previous_sha256, record_sha256, claim_json, report_json
+             FROM capability_assurance_records WHERE record_sha256=?1",
+            [record_sha256],
+            |row| Ok((
+                row.get::<_, i64>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?, row.get::<_, String>(4)?
+            ))
+        ).optional().map_err(|e| format!("cannot read capability assurance record: {e}"))?
+            .ok_or_else(|| format!("capability assurance record not found: {record_sha256}"))
+            .and_then(|(created, previous, digest, claim_json, report_json)| Ok(CapabilityAssuranceEntry {
+                created_at_unix_ms: created as u64,
+                previous_sha256: previous,
+                record_sha256: digest,
+                claim: serde_json::from_str(&claim_json).map_err(|e| format!("stored capability claim is invalid: {e}"))?,
+                report: serde_json::from_str(&report_json).map_err(|e| format!("stored capability report is invalid: {e}"))?,
+            }))
+    }
+
+    pub fn record_capability_assurance_decision_signed(
+        &mut self,
+        decision: &CapabilityAssuranceDecision,
+        public_key_pem: &str,
+    ) -> Result<String, String> {
+        if decision.actor != authority::AUTHORITY_KEY_ID {
+            return Err("decision actor must match the configured authority key ID".into());
+        }
+        if decision.rationale.trim().is_empty() {
+            return Err("human decision rationale is mandatory".into());
+        }
+        if !matches!(decision.decision.as_str(), "ACCEPTED" | "REJECTED") {
+            return Err("human decision must be ACCEPTED or REJECTED".into());
+        }
+        let entry = self.capability_assurance_entry_by_digest(&decision.record_sha256)?;
+        if entry.claim.human_disposition != HumanDisposition::Pending {
+            return Err("assurance record is not awaiting its first human decision".into());
+        }
+        let report_bytes = serde_json::to_vec(&entry.report)
+            .map_err(|e| format!("cannot serialize assurance report digest: {e}"))?;
+        let expected_report_sha256 = format!("{:x}", Sha256::digest(report_bytes));
+        if decision.report_sha256 != expected_report_sha256 {
+            return Err("decision report digest does not match the stored assurance report".into());
+        }
+        if decision.decision == "ACCEPTED" && entry.report.status != AssuranceStatus::Pass {
+            return Err("ACCEPTED is permitted only when technical assurance status is PASS".into());
+        }
+        let payload = authority::capability_assurance_decision_payload_bytes(
+            &decision.record_sha256, &decision.report_sha256, &decision.decision,
+            &decision.rationale, decision.created_at_unix_ms
+        )?;
+        authority::verify_signature_with_key(&payload, &decision.signature_hex, public_key_pem)?;
+
+        let tx = self.connection.transaction()
+            .map_err(|e| format!("cannot begin capability assurance decision transaction: {e}"))?;
+        let current: Option<(String, String)> = tx.query_row(
+            "SELECT claim_json, report_json FROM capability_assurance_records WHERE record_sha256=?1",
+            [&decision.record_sha256],
+            |row| Ok((row.get(0)?, row.get(1)?))
+        ).optional().map_err(|e| format!("cannot reload capability assurance record: {e}"))?;
+        let (claim_json, report_json) = current
+            .ok_or_else(|| "capability assurance record disappeared before decision commit".to_string())?;
+        let claim: CapabilityClaim = serde_json::from_str(&claim_json)
+            .map_err(|e| format!("stored capability claim is invalid: {e}"))?;
+        let report: AssuranceReport = serde_json::from_str(&report_json)
+            .map_err(|e| format!("stored capability report is invalid: {e}"))?;
+        if claim.human_disposition != HumanDisposition::Pending || report != evaluate_claim(&claim) {
+            return Err("capability assurance record changed or violates the pending-human-review boundary".into());
+        }
+        let current_report_sha256 = format!("{:x}", Sha256::digest(report_json.as_bytes()));
+        if current_report_sha256 != decision.report_sha256 {
+            return Err("stored assurance report changed before decision commit".into());
+        }
+        if decision.decision == "ACCEPTED" && report.status != AssuranceStatus::Pass {
+            return Err("ACCEPTED is permitted only when technical assurance status is PASS".into());
+        }
+        let previous: Option<String> = tx.query_row(
+            "SELECT decision_sha256 FROM capability_assurance_decisions ORDER BY decision_id DESC LIMIT 1",
+            [], |row| row.get(0)
+        ).optional().map_err(|e| format!("cannot read capability assurance decision chain head: {e}"))?;
+        let previous_sha256 = previous.unwrap_or_else(|| "0".repeat(64));
+        let decision_json = serde_json::to_string(decision)
+            .map_err(|e| format!("cannot serialize capability assurance decision: {e}"))?;
+        let mut hasher = Sha256::new();
+        hasher.update(b"MIZAN-CAPABILITY-HUMAN-REVIEW-CHAIN-v1\\0");
+        hasher.update(previous_sha256.as_bytes());
+        hasher.update([0]);
+        hasher.update(decision_json.as_bytes());
+        let decision_sha256 = format!("{:x}", hasher.finalize());
+        tx.execute(
+            "INSERT INTO capability_assurance_decisions (record_sha256, previous_sha256, decision_sha256, decision_json)
+             VALUES (?1, ?2, ?3, ?4)",
+            params![decision.record_sha256, previous_sha256, decision_sha256, decision_json]
+        ).map_err(|e| format!("signed capability assurance decision was not recorded: {e}"))?;
+        tx.commit().map_err(|e| format!("cannot commit capability assurance decision: {e}"))?;
+        Ok(decision_sha256)
+    }
+
+    pub fn capability_assurance_decisions(&self, limit: usize) -> Result<Vec<CapabilityAssuranceDecisionEntry>, String> {
+        if !(1..=100).contains(&limit) {
+            return Err("capability assurance decision history limit must be 1..100".into());
+        }
+        let mut statement = self.connection.prepare(
+            "SELECT previous_sha256, decision_sha256, decision_json
+             FROM capability_assurance_decisions ORDER BY decision_id DESC LIMIT ?1"
+        ).map_err(|e| format!("cannot prepare capability assurance decision history: {e}"))?;
+        let rows = statement.query_map([limit as i64], |row| Ok((
+            row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?
+        ))).map_err(|e| format!("cannot query capability assurance decision history: {e}"))?;
+        rows.map(|row| {
+            let (previous_sha256, decision_sha256, decision_json) = row.map_err(|e| e.to_string())?;
+            Ok(CapabilityAssuranceDecisionEntry {
+                previous_sha256,
+                decision_sha256,
+                decision: serde_json::from_str(&decision_json)
+                    .map_err(|e| format!("stored capability assurance decision is invalid: {e}"))?,
+            })
+        }).collect()
+    }
+
+    pub fn verify_capability_assurance_decision_chain(&self, public_key_pem: &str) -> Result<u64, String> {
+        self.verify_capability_assurance_chain()?;
+        let mut statement = self.connection.prepare(
+            "SELECT previous_sha256, decision_sha256, decision_json
+             FROM capability_assurance_decisions ORDER BY decision_id"
+        ).map_err(|e| format!("cannot prepare capability assurance decision integrity scan: {e}"))?;
+        let mut rows = statement.query([]).map_err(|e| format!("cannot scan capability assurance decisions: {e}"))?;
+        let mut expected_previous = "0".repeat(64);
+        let mut count = 0_u64;
+        while let Some(row) = rows.next().map_err(|e| format!("cannot read capability assurance decision chain: {e}"))? {
+            let previous: String = row.get(0).map_err(|e| e.to_string())?;
+            let digest: String = row.get(1).map_err(|e| e.to_string())?;
+            let decision_json: String = row.get(2).map_err(|e| e.to_string())?;
+            if previous != expected_previous {
+                return Err(format!("capability assurance decision predecessor mismatch at record {count}"));
+            }
+            let decision: CapabilityAssuranceDecision = serde_json::from_str(&decision_json)
+                .map_err(|e| format!("capability assurance decision {count} cannot be decoded: {e}"))?;
+            if decision.actor != authority::AUTHORITY_KEY_ID || decision.rationale.trim().is_empty()
+                || !matches!(decision.decision.as_str(), "ACCEPTED" | "REJECTED") {
+                return Err(format!("capability assurance decision identity or disposition invalid at record {count}"));
+            }
+            let entry = self.capability_assurance_entry_by_digest(&decision.record_sha256)?;
+            if entry.claim.human_disposition != HumanDisposition::Pending {
+                return Err(format!("capability assurance decision target is not pending at record {count}"));
+            }
+            let report_json = serde_json::to_string(&entry.report)
+                .map_err(|e| format!("cannot serialize capability report for verification: {e}"))?;
+            let report_sha256 = format!("{:x}", Sha256::digest(report_json.as_bytes()));
+            if report_sha256 != decision.report_sha256 {
+                return Err(format!("capability assurance decision report binding mismatch at record {count}"));
+            }
+            if decision.decision == "ACCEPTED" && entry.report.status != AssuranceStatus::Pass {
+                return Err(format!("non-PASS capability assurance record was accepted at record {count}"));
+            }
+            let payload = authority::capability_assurance_decision_payload_bytes(
+                &decision.record_sha256, &decision.report_sha256, &decision.decision,
+                &decision.rationale, decision.created_at_unix_ms
+            )?;
+            authority::verify_signature_with_key(&payload, &decision.signature_hex, public_key_pem)?;
+            let mut hasher = Sha256::new();
+            hasher.update(b"MIZAN-CAPABILITY-HUMAN-REVIEW-CHAIN-v1\\0");
+            hasher.update(previous.as_bytes());
+            hasher.update([0]);
+            hasher.update(decision_json.as_bytes());
+            let calculated = format!("{:x}", hasher.finalize());
+            if calculated != digest {
+                return Err(format!("capability assurance decision content digest mismatch at record {count}"));
+            }
             expected_previous = digest;
             count += 1;
         }
