@@ -100,7 +100,7 @@ mod tests {
     }
     #[test] fn verifies_signature_and_rejects_tampering() {
         let (private,public,dir)=keypair();
-        let mut e=create_unsigned_envelope("clinical-reviewer-1",serde_json::json!([{"source_id":"study-1","synthetic_source":false}])).unwrap();
+        let mut e=create_unsigned_envelope("clinical-reviewer-1",serde_json::json!([{"packet_id":"packet-1","report_status":"PRIMARY_SOURCE_PACKET_INTEGRITY_CHECKED_PENDING_HUMAN_REVIEW","source_artifact_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","extracted_text_sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","packet_json_sha256":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","verified_excerpts":[{"excerpt_id":"e1"}],"synthetic_source":false}])).unwrap();
         e.signature_hex=sign_payload_with_private_key(&signing_payload(&e).unwrap(),&private).unwrap();
         assert_eq!(verify_attested_reports_json(&serde_json::to_string(&e).unwrap(),&public).unwrap()["status"],"SOURCE_REPORT_ATTESTATION_SIGNATURE_VALID");
         e.reports[0]["source_id"]=Value::String("tampered".into());
@@ -109,7 +109,7 @@ mod tests {
     }
     #[test] fn signed_synthetic_reports_are_still_rejected() {
         let (private,public,dir)=keypair();
-        let mut e=create_unsigned_envelope("ci",serde_json::json!([{"synthetic_source":true}])).unwrap();
+        let mut e=create_unsigned_envelope("ci",serde_json::json!([{"packet_id":"packet-ci","report_status":"PRIMARY_SOURCE_PACKET_INTEGRITY_CHECKED_PENDING_HUMAN_REVIEW","source_artifact_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","extracted_text_sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","packet_json_sha256":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","verified_excerpts":[{"excerpt_id":"e1"}],"synthetic_source":true}])).unwrap();
         e.signature_hex=sign_payload_with_private_key(&signing_payload(&e).unwrap(),&private).unwrap();
         assert!(verify_attested_reports_json(&serde_json::to_string(&e).unwrap(),&public).unwrap_err().contains("synthetic"));
         fs::remove_dir_all(dir).unwrap();
