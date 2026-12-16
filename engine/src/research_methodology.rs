@@ -17,7 +17,8 @@ pub struct Hypothesis {
 #[derive(Debug,Clone,Serialize,Deserialize)]
 pub struct FalsificationTest {
     pub test_id:String, pub hypothesis_id:String, pub predeclared_condition:String,
-    pub observed_result:String, pub outcome:String, pub evidence_refs:Vec<String>
+    pub observed_result:String, pub observed_value:Option<f64>, pub comparator:String,
+    pub threshold:f64, pub falsifies_if:String, pub evidence_refs:Vec<String>
 }
 #[derive(Debug,Clone,Serialize,Deserialize)]
 pub struct ResearchInput {
@@ -55,23 +56,48 @@ pub fn evaluate_research_methodology_json(raw:&str)->Result<Value,String>{
         if !hypothesis_ids.insert(h.hypothesis_id.clone()){return Err(format!("duplicate hypothesis_id {}",h.hypothesis_id));}
         if h.premises.is_empty()||h.premises.iter().any(|p|p.trim().is_empty()){return Err(format!("hypothesis {} requires explicit non-empty premises",h.hypothesis_id));}
     }
-    let mut tests_by_hypothesis:BTreeMap<String,Vec<&FalsificationTest>>=BTreeMap::new();
+    let mut tests_by_hypothesis:BTreeMap<String,Vec<Value>>=BTreeMap::new();
     let mut test_ids=BTreeSet::new();
     for t in &x.falsification_tests{
         required(&t.test_id,"test_id")?;required(&t.predeclared_condition,"predeclared falsification condition")?;
         required(&t.observed_result,"observed test result")?;
         if !test_ids.insert(t.test_id.clone()){return Err(format!("duplicate falsification test {}",t.test_id));}
         if !hypothesis_ids.contains(&t.hypothesis_id){return Err(format!("test {} references unknown hypothesis {}",t.test_id,t.hypothesis_id));}
-        if !matches!(t.outcome.as_str(),"REFUTED"|"SURVIVED"|"INCONCLUSIVE"){return Err(format!("test {} outcome must be REFUTED, SURVIVED, or INCONCLUSIVE",t.test_id));}
-        if t.outcome!="INCONCLUSIVE"&&t.evidence_refs.is_empty(){return Err(format!("conclusive test {} requires evidence references",t.test_id));}
-        tests_by_hypothesis.entry(t.hypothesis_id.clone()).or_default().push(t);
+        if !t.threshold.is_finite() || t.observed_value.is_some_and(|v| !v.is_finite()) {
+            return Err(format!("test {} contains a non-finite numeric value",t.test_id));
+        }
+        if !matches!(t.comparator.as_str(),"GT"|"GTE"|"LT"|"LTE"|"EQ"|"NE") {
+            return Err(format!("test {} comparator must be GT, GTE, LT, LTE, EQ, or NE",t.test_id));
+        }
+        if !matches!(t.falsifies_if.as_str(),"TRUE"|"FALSE") {
+            return Err(format!("test {} falsifies_if must be TRUE or FALSE",t.test_id));
+        }
+        let condition = t.observed_value.map(|value| match t.comparator.as_str() {
+            "GT" => value > t.threshold, "GTE" => value >= t.threshold,
+            "LT" => value < t.threshold, "LTE" => value <= t.threshold,
+            "EQ" => value == t.threshold, "NE" => value != t.threshold, _ => false
+        });
+        let outcome = match condition {
+            None => "INCONCLUSIVE",
+            Some(actual) if actual == (t.falsifies_if == "TRUE") => "REFUTED",
+            Some(_) => "SURVIVED"
+        };
+        if outcome != "INCONCLUSIVE" && t.evidence_refs.is_empty() {
+            return Err(format!("conclusive test {} requires evidence references",t.test_id));
+        }
+        tests_by_hypothesis.entry(t.hypothesis_id.clone()).or_default().push(serde_json::json!({
+            "test_id":t.test_id,"hypothesis_id":t.hypothesis_id,"predeclared_condition":t.predeclared_condition,
+            "observed_result":t.observed_result,"observed_value":t.observed_value,"comparator":t.comparator,
+            "threshold":t.threshold,"falsifies_if":t.falsifies_if,"derived_outcome":outcome,
+            "evidence_refs":t.evidence_refs
+        }));
     }
     let mut comparisons=Vec::new();
     for h in &x.hypotheses{
         let tests=tests_by_hypothesis.get(&h.hypothesis_id).cloned().unwrap_or_default();
-        let refuted=tests.iter().filter(|t|t.outcome=="REFUTED").count();
-        let survived=tests.iter().filter(|t|t.outcome=="SURVIVED").count();
-        let inconclusive=tests.iter().filter(|t|t.outcome=="INCONCLUSIVE").count();
+        let refuted=tests.iter().filter(|t|t["derived_outcome"]=="REFUTED").count();
+        let survived=tests.iter().filter(|t|t["derived_outcome"]=="SURVIVED").count();
+        let inconclusive=tests.iter().filter(|t|t["derived_outcome"]=="INCONCLUSIVE").count();
         let disposition=if refuted>0{"REFUTED_BY_PREDECLARED_TEST"}else if survived>0&&inconclusive==0{"SURVIVED_DECLARED_TESTS_NOT_PROOF"}else{"INSUFFICIENT_OR_INCONCLUSIVE_TESTING"};
         comparisons.push(serde_json::json!({
             "hypothesis_id":h.hypothesis_id,"statement":h.statement,"mechanism":h.mechanism,
@@ -96,8 +122,8 @@ pub fn evaluate_research_methodology_json(raw:&str)->Result<Value,String>{
             "variables":normalized_variables,"population":x.population,"setting":x.setting,"time_horizon":x.time_horizon},
         "istidlal":{"status":"EXPLICIT_HYPOTHESES_COMPARED_WITHOUT_PROBABILITY_CLAIMS","hypothesis_count":comparisons.len(),
             "comparisons":comparisons,"ranking_policy":"No probability or evidence quality score is inferred; declared reference counts are descriptive only."},
-        "tahaqqiq":{"status":"PREDECLARED_TESTS_EVALUATED","tests":x.falsification_tests,
-            "rule":"REFUTED is retained only when a predeclared test is marked REFUTED with evidence references; SURVIVED is not proof."},
+        "tahaqqiq":{"status":"PREDECLARED_NUMERIC_TESTS_EVALUATED","tests":tests_by_hypothesis.values().flatten().collect::<Vec<_>>(),
+            "rule":"The outcome is computed from observed_value, comparator, threshold, and predeclared falsifies_if; it is not accepted as a caller-supplied status. SURVIVED is not proof."},
         "umran":{"status":if causal.is_some(){"CAUSAL_STRUCTURE_REVIEWED"}else{"CONTEXT_RECORDED_CAUSAL_REVIEW_UNKNOWN"},
             "causal_review":causal,"causal_claim_authorized":false},
         "evidence_provenance":"Evidence references are researcher-supplied identifiers in this report; this command does not authenticate source packets or publisher identity.",
@@ -107,8 +133,8 @@ pub fn evaluate_research_methodology_json(raw:&str)->Result<Value,String>{
 }
 #[cfg(test)] mod tests{
 use super::*;
-fn valid()->Value{serde_json::json!({"schema_id":"MIZAN-RESEARCH-METHODOLOGY-v1","schema_version":1,"research_id":"trial-001","domain":"clinical_research","question":"Does intervention X reduce outcome Y?","population":"adults","setting":"multicenter trial","time_horizon":"12 months","variables":[{"variable_id":"Treatment Arm","definition":"randomized intervention assignment","unit":"binary","role":"EXPOSURE"},{"variable_id":"Outcome Y","definition":"prespecified clinical outcome","unit":"events per 1000 person-years","role":"OUTCOME"}],"hypotheses":[{"hypothesis_id":"h1","statement":"Intervention reduces outcome","mechanism":"mechanism A","premises":["random allocation","adherence is measured"],"evidence_for":["source:trial-1:excerpt-1"],"evidence_against":[]}],"falsification_tests":[{"test_id":"t1","hypothesis_id":"h1","predeclared_condition":"risk ratio lower bound exceeds 1.0","observed_result":"confidence interval crossed null","outcome":"REFUTED","evidence_refs":["source:trial-1:excerpt-9"]}],"causal_model":null})}
-#[test]fn executes_four_stages_and_keeps_human_pending(){let r=evaluate_research_methodology_json(&valid().to_string()).unwrap();assert_eq!(r["tarteeb"]["status"],"INPUTS_NORMALIZED_AND_COLLISION_CHECKED");assert_eq!(r["istidlal"]["comparisons"][0]["disposition"],"REFUTED_BY_PREDECLARED_TEST");assert_eq!(r["tahaqqiq"]["status"],"PREDECLARED_TESTS_EVALUATED");assert_eq!(r["umran"]["status"],"CONTEXT_RECORDED_CAUSAL_REVIEW_UNKNOWN");assert_eq!(r["human_disposition"],"PENDING");}
+fn valid()->Value{serde_json::json!({"schema_id":"MIZAN-RESEARCH-METHODOLOGY-v1","schema_version":1,"research_id":"trial-001","domain":"clinical_research","question":"Does intervention X reduce outcome Y?","population":"adults","setting":"multicenter trial","time_horizon":"12 months","variables":[{"variable_id":"Treatment Arm","definition":"randomized intervention assignment","unit":"binary","role":"EXPOSURE"},{"variable_id":"Outcome Y","definition":"prespecified clinical outcome","unit":"events per 1000 person-years","role":"OUTCOME"}],"hypotheses":[{"hypothesis_id":"h1","statement":"Intervention reduces outcome","mechanism":"mechanism A","premises":["random allocation","adherence is measured"],"evidence_for":["source:trial-1:excerpt-1"],"evidence_against":[]}],"falsification_tests":[{"test_id":"t1","hypothesis_id":"h1","predeclared_condition":"risk ratio lower bound exceeds 1.0","observed_result":"risk ratio above null threshold","observed_value":1.02,"comparator":"GTE","threshold":1.0,"falsifies_if":"TRUE","evidence_refs":["source:trial-1:excerpt-9"]}],"causal_model":null})}
+#[test]fn executes_four_stages_and_keeps_human_pending(){let r=evaluate_research_methodology_json(&valid().to_string()).unwrap();assert_eq!(r["tarteeb"]["status"],"INPUTS_NORMALIZED_AND_COLLISION_CHECKED");assert_eq!(r["istidlal"]["comparisons"][0]["disposition"],"REFUTED_BY_PREDECLARED_TEST");assert_eq!(r["tahaqqiq"]["status"],"PREDECLARED_NUMERIC_TESTS_EVALUATED");assert_eq!(r["umran"]["status"],"CONTEXT_RECORDED_CAUSAL_REVIEW_UNKNOWN");assert_eq!(r["human_disposition"],"PENDING");}
 #[test]fn rejects_normalization_collisions(){let mut v=valid();v["variables"].as_array_mut().unwrap().push(serde_json::json!({"variable_id":"treatment-arm","definition":"duplicate alias","unit":"binary","role":"EXPOSURE"}));assert!(evaluate_research_methodology_json(&v.to_string()).unwrap_err().contains("collision"));}
 #[test]fn refuses_conclusive_test_without_evidence(){let mut v=valid();v["falsification_tests"][0]["evidence_refs"]=serde_json::json!([]);assert!(evaluate_research_methodology_json(&v.to_string()).unwrap_err().contains("evidence references"));}
 }
