@@ -82,6 +82,35 @@ pub fn research_decision_payload_bytes(
     serde_json::to_vec(&payload).map_err(|e| format!("cannot encode research decision payload: {e}"))
 }
 
+pub fn capability_assurance_decision_payload_bytes(
+    record_sha256: &str,
+    report_sha256: &str,
+    decision: &str,
+    rationale: &str,
+    created_at_unix_ms: u64,
+) -> Result<Vec<u8>, String> {
+    #[derive(Serialize)]
+    struct Payload<'a> {
+        domain: &'static str,
+        record_sha256: &'a str,
+        report_sha256: &'a str,
+        decision: &'a str,
+        actor: &'static str,
+        rationale: &'a str,
+        created_at_unix_ms: u64,
+    }
+    let payload = Payload {
+        domain: "MIZAN-CAPABILITY-HUMAN-DECISION-v1",
+        record_sha256,
+        report_sha256,
+        decision,
+        actor: AUTHORITY_KEY_ID,
+        rationale,
+        created_at_unix_ms,
+    };
+    serde_json::to_vec(&payload).map_err(|e| format!("cannot encode capability assurance decision payload: {e}"))
+}
+
 pub fn report_sha256(report: &VerificationReport) -> Result<String, String> {
     let bytes = serde_json::to_vec(report).map_err(|e| format!("cannot encode verification report digest: {e}"))?;
     Ok(format!("{:x}", Sha256::digest(bytes)))
