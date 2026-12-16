@@ -3,6 +3,8 @@ use crate::{config::MizanConfig, discovery::{self, SequenceConjecture}, formaliz
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+const ARTIFACT_DOMAIN: &str = "MIZAN-SEQUENCE-RESEARCH-ARTIFACT-v1";
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SequenceResearchArtifact {
     pub schema_version: u32,
@@ -39,7 +41,7 @@ impl SequenceResearchArtifact {
 
     fn calculate_sha256(&self) -> Result<String, String> {
         let payload = ArtifactPayload {
-            domain: "MIZAN-SEQUENCE-RESEARCH-ARTIFACT-v1",
+            domain: ARTIFACT_DOMAIN,
             schema_version: self.schema_version,
             conjecture: &self.conjecture,
             proof: &self.proof,
@@ -154,7 +156,7 @@ mod tests {
 
     #[test]
     fn artifact_domain_is_explicitly_versioned() {
-        assert_eq!("MIZAN-SEQUENCE-RESEARCH-ARTIFACT-v1", "MIZAN-SEQUENCE-RESEARCH-ARTIFACT-v1");
+        assert_eq!(ARTIFACT_DOMAIN, "MIZAN-SEQUENCE-RESEARCH-ARTIFACT-v1");
     }
 
     #[test]
