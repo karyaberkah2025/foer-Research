@@ -636,6 +636,61 @@ fn run_cli() -> i32 {
                 Err(e) => { eprintln!("corpus search failed: {e}"); 2 }
             }
         }
+        "assurance-record" => {
+            if args.len() != 2 {
+                eprintln!("assurance-record syntax: assurance-record <capability-claim.json>");
+                return 2;
+            }
+            let raw = match std::fs::read(&args[1]) {
+                Ok(value) => value,
+                Err(error) => { eprintln!("cannot read capability claim: {error}"); return 2; }
+            };
+            let claim: capability_assurance::CapabilityClaim = match serde_json::from_slice(&raw) {
+                Ok(value) => value,
+                Err(error) => { eprintln!("invalid capability claim JSON: {error}"); return 2; }
+            };
+            match ledger.record_capability_assurance(&claim) {
+                Ok((record_sha256, report)) => {
+                    println!("{}", serde_json::to_string_pretty(&serde_json::json!({
+                        "record_sha256": record_sha256,
+                        "report": report,
+                        "human_disposition": "PENDING",
+                        "note": "Technical assurance is not human acceptance."
+                    })).expect("serialize assurance record"));
+                    if report.status == capability_assurance::AssuranceStatus::Pass { 0 } else { 1 }
+                }
+                Err(error) => { eprintln!("capability assurance persistence failed: {error}"); 2 }
+            }
+        }
+        "assurance-list" => {
+            let limit = match args.get(1).map(|value| value.parse::<usize>()) {
+                None => 20, Some(Ok(value)) if (1..=100).contains(&value) => value,
+                _ => { eprintln!("assurance-list limit must be 1..100"); return 2; }
+            };
+            match ledger.capability_assurance_history(limit) {
+                Ok(records) => {
+                    println!("{}", serde_json::to_string_pretty(&serde_json::json!({
+                        "count": records.len(), "records": records
+                    })).expect("serialize assurance history"));
+                    0
+                }
+                Err(error) => { eprintln!("assurance history failed: {error}"); 1 }
+            }
+        }
+        "assurance-verify" => {
+            if args.len() != 1 { eprintln!("assurance-verify accepts no arguments"); return 2; }
+            match ledger.verify_capability_assurance_chain() {
+                Ok(count) => {
+                    println!("{}", serde_json::json!({
+                        "status": "CAPABILITY_ASSURANCE_CHAIN_VALID",
+                        "verified_records": count,
+                        "human_acceptance_inferred": false
+                    }));
+                    0
+                }
+                Err(error) => { eprintln!("capability assurance integrity verification failed: {error}"); 1 }
+            }
+        }
         "research-create" => {
             if args.len() != 2 {
                 eprintln!("research-create syntax: research-create <dossier-input.json>");
@@ -1076,5 +1131,8 @@ fn print_usage() {
     println!("        mizan research-accept DOSSIER_ID TIMESTAMP_MS SIGNATURE_HEX RATIONALE...");
     println!("        mizan research-reject DOSSIER_ID TIMESTAMP_MS SIGNATURE_HEX RATIONALE...");
     println!("        mizan research-review-list [1..100]");
+    println!("        mizan assurance-record CLAIM_JSON");
+    println!("        mizan assurance-list [1..100]");
+    println!("        mizan assurance-verify");
     println!("        mizan research-review-verify");
 }
