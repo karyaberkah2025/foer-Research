@@ -167,10 +167,11 @@ pub fn run_lean_checker(program: &str, args: &[&str], cwd: &Path) -> std::io::Re
         let path = env::var_os("PATH").unwrap_or_else(|| OsString::from("/usr/bin:/bin"));
         let cwd = cwd.canonicalize()?;
         let mut sandbox_args: Vec<OsString> = vec![
-            "--die-with-parent".into(), "--new-session".into(), "--unshare-net".into(),
+            "--die-with-parent".into(), "--new-session".into(),
+            "--unshare-net".into(), "--unshare-pid".into(), "--unshare-ipc".into(),
             "--ro-bind".into(), "/".into(), "/".into(),
             "--dev".into(), "/dev".into(), "--proc".into(), "/proc".into(),
-            "--tmpfs".into(), "/tmp".into(),
+            "--tmpfs".into(), "/tmp".into(), "--tmpfs".into(), "/dev/shm".into(),
             "--chdir".into(), cwd.as_os_str().to_owned(),
             "--clearenv".into(),
             "--setenv".into(), "PATH".into(), path,
@@ -193,8 +194,11 @@ pub fn run_lean_checker(program: &str, args: &[&str], cwd: &Path) -> std::io::Re
 }
 
 pub fn checker_isolation_label() -> &'static str {
-    if find_executable("bwrap").is_some() { "BWRAP_READ_ONLY_FILESYSTEM_NO_NETWORK" }
-    else { "PROCESS_ONLY_SAME_USER" }
+    if find_executable("bwrap").is_some() {
+        "BWRAP_READ_ONLY_FILESYSTEM_PRIVATE_NET_PID_IPC_AND_SHM"
+    } else {
+        "PROCESS_ONLY_SAME_USER"
+    }
 }
 
 /// Use Lean 4.19.0's own dependency resolver; hash transitive source and .olean files.
@@ -415,19 +419,26 @@ mod tests {
     }
 
     #[test]
-    fn bubblewrap_checker_has_distinct_network_namespace_and_cannot_write_checkout() {
+    fn bubblewrap_checker_isolates_network_pid_ipc_and_shm_and_cannot_write_checkout() {
         if find_executable("bwrap").is_none() {
             assert_ne!(env::var_os("MIZAN_REQUIRE_CHECKER_SANDBOX").as_deref(), Some(OsStr::new("1")),
                 "CI requires Bubblewrap; silently skipping sandbox boundary test is forbidden");
             return;
         }
         let lean_dir = lean_dir();
-        let host_namespace = std::fs::read_link("/proc/self/ns/net").unwrap();
-        let isolated = run_lean_checker("readlink", &["/proc/self/ns/net"], &lean_dir).unwrap();
-        assert!(isolated.status.success(), "{}", String::from_utf8_lossy(&isolated.stderr));
-        let isolated_namespace = String::from_utf8_lossy(&isolated.stdout).trim().to_owned();
-        assert_ne!(isolated_namespace, host_namespace.to_string_lossy(),
-            "checker unexpectedly shares the host network namespace");
+        for namespace in ["net", "pid", "ipc"] {
+            let host_namespace = std::fs::read_link(format!("/proc/self/ns/{namespace}")).unwrap();
+            let isolated = run_lean_checker("readlink", &[&format!("/proc/self/ns/{namespace}")], &lean_dir).unwrap();
+            assert!(isolated.status.success(), "{namespace} namespace probe failed: {}",
+                String::from_utf8_lossy(&isolated.stderr));
+            let isolated_namespace = String::from_utf8_lossy(&isolated.stdout).trim().to_owned();
+            assert_ne!(isolated_namespace, host_namespace.to_string_lossy(),
+                "checker unexpectedly shares the host {namespace} namespace");
+        }
+
+        let shm_probe = run_lean_checker("sh", &["-c", "test -d /dev/shm && test -w /dev/shm"], &lean_dir).unwrap();
+        assert!(shm_probe.status.success(), "checker lacks private writable /dev/shm: {}",
+            String::from_utf8_lossy(&shm_probe.stderr));
 
         let probe = lean_dir.join(".mizan/checker-write-probe");
         std::fs::create_dir_all(probe.parent().unwrap()).unwrap();
