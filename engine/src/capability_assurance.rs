@@ -252,7 +252,7 @@ pub fn evaluate_claim(claim: &CapabilityClaim) -> AssuranceReport {
     } else if obligations.iter().any(|item| item.status == AssuranceStatus::Fail) {
         AssuranceStatus::Fail
     } else if obligations.iter().any(|item| item.status != AssuranceStatus::Pass)
-        || claim.formalization_status != FormalizationStatus::FormallyProven
+        || matches!(claim.formalization_status, FormalizationStatus::Unsupported | FormalizationStatus::Unknown)
     {
         AssuranceStatus::Incomplete
     } else {
@@ -371,6 +371,13 @@ mod tests {
     fn formalization_unknown_is_not_a_proof() {
         let mut input = claim();
         input.formalization_status = FormalizationStatus::Unknown;
+        assert_eq!(evaluate_claim(&input).status, AssuranceStatus::Incomplete);
+    }
+
+    #[test]
+    fn unsupported_formalization_cannot_pass() {
+        let mut input = claim();
+        input.formalization_status = FormalizationStatus::Unsupported;
         assert_eq!(evaluate_claim(&input).status, AssuranceStatus::Incomplete);
     }
 
