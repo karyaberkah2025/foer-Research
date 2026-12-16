@@ -23,6 +23,7 @@ mod systematic_review_prisma;
 mod systematic_review_decisions;
 mod systematic_review_reconciliation;
 mod clinical_research_pipeline;
+mod artifact_persistence;
 mod number_theory;
 mod verifier;
 
@@ -543,25 +544,25 @@ fn run_cli() -> i32 {
             }
             let digest = format!("{:x}", Sha256::digest(&first_bytes));
             let claim = clinical_research_pipeline::assurance_claim(&digest);
-            let (record_sha256, assurance) = match ledger.record_capability_assurance(&claim) {
-                Ok(value) => value, Err(error) => { eprintln!("cannot persist pipeline assurance: {error}"); return 2; }
-            };
             let output = serde_json::json!({
                 "pipeline_artifact": first,
                 "artifact_sha256": digest,
                 "replay": {"status":"IDENTICAL_OUTPUT", "runs":2},
-                "assurance_record_sha256": record_sha256,
-                "assurance_report": assurance,
                 "human_disposition":"PENDING",
                 "authority_boundary":"Technical validation and replay do not constitute human acceptance."
             });
             let output_raw = match serde_json::to_vec_pretty(&output) {
                 Ok(value) => value, Err(error) => { eprintln!("cannot serialize pipeline output: {error}"); return 2; }
             };
-            if let Err(error) = std::fs::write(&args[3], &output_raw) {
-                eprintln!("cannot persist pipeline artifact {}: {error}", args[3]); return 2;
-            }
+            let (record_sha256, assurance) = match artifact_persistence::persist_pipeline_output(
+                &mut ledger, &PathBuf::from(&args[3]), &output_raw, &claim
+            ) {
+                Ok(value) => value,
+                Err(error) => { eprintln!("clinical pipeline artifact/ledger publication failed: {error}"); return 2; }
+            };
             println!("{}", String::from_utf8_lossy(&output_raw));
+            println!("ASSURANCE LEDGER RECORD SHA-256: {record_sha256}");
+            println!("ASSURANCE STATUS: {:?}", assurance.status);
             if assurance.status == capability_assurance::AssuranceStatus::Pass { 0 } else { 1 }
         }
         "clinical-etd-validate" => {

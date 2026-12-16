@@ -1,5 +1,5 @@
 use crate::{capability_assurance::{evaluate_claim, AssuranceReport, AssuranceStatus, CapabilityClaim, HumanDisposition}, authority, discovery::SequenceConjecture, formalization::SequenceProofReport, model::{HumanDecision, VerificationReport}, research::{ResearchDossier, ResearchHumanDecision}};
-use rusqlite::{params, types::ValueRef, Connection, OptionalExtension};
+use rusqlite::{params, types::ValueRef, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::path::Path;
@@ -338,7 +338,11 @@ impl Ledger {
         }
         let report = evaluate_claim(claim);
         let created_at_unix_ms = authority::now_unix_ms();
-        let previous: Option<String> = self.connection.query_row(
+        // Serialize chain-head selection and append so concurrent writers cannot
+        // fork the append-only hash chain from the same predecessor.
+        let tx = self.connection.transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| format!("cannot begin capability assurance append transaction: {e}"))?;
+        let previous: Option<String> = tx.query_row(
             "SELECT record_sha256 FROM capability_assurance_records ORDER BY record_id DESC LIMIT 1",
             [], |row| row.get(0)
         ).optional().map_err(|e| format!("cannot read capability assurance chain head: {e}"))?;
@@ -356,12 +360,13 @@ impl Ledger {
         let record_sha256 = format!("{:x}", hasher.finalize());
         let claim_json = serde_json::to_string(claim).map_err(|e| format!("cannot serialize capability claim: {e}"))?;
         let report_json = serde_json::to_string(&report).map_err(|e| format!("cannot serialize assurance report: {e}"))?;
-        self.connection.execute(
+        tx.execute(
             "INSERT INTO capability_assurance_records
              (created_at_unix_ms, previous_sha256, record_sha256, claim_json, report_json)
              VALUES (?1, ?2, ?3, ?4, ?5)",
             params![created_at_unix_ms as i64, previous_sha256, record_sha256, claim_json, report_json]
         ).map_err(|e| format!("cannot append capability assurance record: {e}"))?;
+        tx.commit().map_err(|e| format!("cannot commit capability assurance record: {e}"))?;
         Ok((record_sha256, report))
     }
 
