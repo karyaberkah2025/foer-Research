@@ -1,4 +1,5 @@
 mod authority;
+mod capability_assurance;
 mod config;
 mod discovery;
 mod formalization;
