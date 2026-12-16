@@ -123,12 +123,12 @@ pub fn evaluate_research_methodology_json(raw:&str)->Result<Value,String>{
         "istidlal":{"status":"EXPLICIT_HYPOTHESES_COMPARED_WITHOUT_PROBABILITY_CLAIMS","hypothesis_count":comparisons.len(),
             "comparisons":comparisons,"ranking_policy":"No probability or evidence quality score is inferred; declared reference counts are descriptive only."},
         "tahaqqiq":{"status":"PREDECLARED_NUMERIC_TESTS_EVALUATED","tests":tests_by_hypothesis.values().flatten().collect::<Vec<_>>(),
-            "rule":"The outcome is computed from observed_value, comparator, threshold, and predeclared falsifies_if; it is not accepted as a caller-supplied status. SURVIVED is not proof."},
+            "rule":"The outcome is computed from observed_value, comparator, threshold, and declared falsifies_if; it is not accepted as a caller-supplied status. The input does not independently timestamp preregistration. SURVIVED is not proof."},
         "umran":{"status":if causal.is_some(){"CAUSAL_STRUCTURE_REVIEWED"}else{"CONTEXT_RECORDED_CAUSAL_REVIEW_UNKNOWN"},
             "causal_review":causal,"causal_claim_authorized":false},
         "evidence_provenance":"Evidence references are researcher-supplied identifiers in this report; this command does not authenticate source packets or publisher identity.",
         "human_disposition":"PENDING",
-        "epistemic_limitations":["This is a bounded structured research workflow, not universal scientific reasoning.","A declared DAG does not establish causal truth.","A surviving hypothesis is not formally proven.","Human review is required before acceptance or knowledge promotion."]
+        "epistemic_limitations":["This is a bounded structured research workflow, not universal scientific reasoning.","A declared DAG does not establish causal truth.","A surviving hypothesis is not formally proven.","The declared falsification condition is not independently timestamped; preregistration before data inspection is not established by this command.","Human review is required before acceptance or knowledge promotion."]
     }))
 }
 #[cfg(test)] mod tests{
