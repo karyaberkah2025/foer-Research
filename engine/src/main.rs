@@ -447,6 +447,36 @@ fn run_cli() -> i32 {
                 Err(error) => { eprintln!("research methodology evaluation rejected: {error}"); 1 }
             }
         }
+        "clinical-source-attestation-challenge" => {
+            if args.len() != 3 {
+                eprintln!("clinical-source-attestation-challenge syntax: clinical-source-attestation-challenge <verified-reports.json> <signer-id>");
+                return 2;
+            }
+            let raw = match std::fs::read_to_string(&args[1]) {
+                Ok(value) => value,
+                Err(error) => { eprintln!("cannot read verified source reports {}: {error}", args[1]); return 2; }
+            };
+            let reports: serde_json::Value = match serde_json::from_str(&raw) {
+                Ok(value) => value,
+                Err(error) => { eprintln!("invalid verified source reports JSON: {error}"); return 2; }
+            };
+            let envelope = match clinical_source_attestation::create_unsigned_envelope(&args[2], reports) {
+                Ok(value) => value,
+                Err(error) => { eprintln!("source attestation challenge rejected: {error}"); return 1; }
+            };
+            let payload = match clinical_source_attestation::signing_payload(&envelope) {
+                Ok(value) => value,
+                Err(error) => { eprintln!("cannot encode source attestation challenge: {error}"); return 1; }
+            };
+            println!("{}", serde_json::to_string_pretty(&serde_json::json!({
+                "envelope": envelope,
+                "signing_payload_utf8": String::from_utf8_lossy(&payload),
+                "signing_payload_hex": hex_encode(&payload),
+                "signing_algorithm": "ED25519",
+                "private_key_custody": "EXTERNAL_TO_MIZAN_PROCESS_AND_REPOSITORY"
+            })).unwrap());
+            0
+        }
         "clinical-source-attestation-verify" => {
             if args.len() != 2 {
                 eprintln!("clinical-source-attestation-verify syntax: clinical-source-attestation-verify <signed-reports-envelope.json>");
@@ -1379,6 +1409,7 @@ fn print_usage() {
     println!("        mizan disease-research-create DISEASE_ID");
     println!("        mizan clinical-evidence-assess RECORDS_JSON");
     println!("        mizan clinical-source-verify PACKET_JSON ORIGINAL_BYTES EXTRACTED_TEXT");
+    println!("        mizan clinical-source-attestation-challenge VERIFIED_REPORTS_JSON SIGNER_ID");
     println!("        mizan clinical-source-attestation-verify SIGNED_REPORTS_ENVELOPE_JSON");
     println!("        mizan research-methodology RESEARCH_INPUT_JSON");
     println!("        mizan causal-review CAUSAL_MODEL_JSON");
