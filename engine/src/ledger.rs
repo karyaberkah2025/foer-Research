@@ -1255,11 +1255,11 @@ mod tests {
         std::fs::create_dir(&key_dir).unwrap();
         let private_key = key_dir.join("private.pem");
         let public_key = key_dir.join("public.pem");
-        let generated = Command::new(authority::openssl_binary())
+        let generated = Command::new("openssl")
             .args(["genpkey", "-algorithm", "ED25519", "-out"]).arg(&private_key)
             .output().unwrap();
         assert!(generated.status.success(), "{}", String::from_utf8_lossy(&generated.stderr));
-        let exported = Command::new(authority::openssl_binary())
+        let exported = Command::new("openssl")
             .arg("pkey").arg("-in").arg(&private_key).args(["-pubout", "-out"]).arg(&public_key)
             .output().unwrap();
         assert!(exported.status.success(), "{}", String::from_utf8_lossy(&exported.stderr));
