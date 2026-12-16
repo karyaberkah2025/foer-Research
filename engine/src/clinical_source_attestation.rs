@@ -98,6 +98,12 @@ mod tests {
         assert!(Command::new(&bin).arg("pkey").arg("-in").arg(&private).args(["-pubout","-out"]).arg(&public).output().unwrap().status.success());
         (private,fs::read_to_string(public).unwrap(),dir)
     }
+    #[test] fn checked_in_untrusted_envelope_has_canonical_report_digest() {
+        let raw = include_str!("../tests/fixtures/clinical-source-attestation-untrusted.json");
+        let envelope: AttestedSourceReports = serde_json::from_str(raw).unwrap();
+        let bytes = serde_json::to_vec(&envelope.reports).unwrap();
+        assert_eq!(digest(&bytes), envelope.reports_sha256);
+    }
     #[test] fn verifies_signature_and_rejects_tampering() {
         let (private,public,dir)=keypair();
         let mut e=create_unsigned_envelope("clinical-reviewer-1",serde_json::json!([{"packet_id":"packet-1","report_status":"PRIMARY_SOURCE_PACKET_INTEGRITY_CHECKED_PENDING_HUMAN_REVIEW","source_artifact_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","extracted_text_sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","packet_json_sha256":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","verified_excerpts":[{"excerpt_id":"e1"}],"synthetic_source":false}])).unwrap();
