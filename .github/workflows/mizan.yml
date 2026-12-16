@@ -630,6 +630,7 @@ jobs:
             echo "source attestation unexpectedly passed without a production trust anchor" >&2
             exit 1
           fi
+          cat .mizan/source-attestation-untrusted.err
           grep -q "human authorization is disabled" .mizan/source-attestation-untrusted.err
           echo "production source attestation fails closed without configured public trust anchor"
 
