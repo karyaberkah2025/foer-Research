@@ -7,6 +7,7 @@ mod ledger;
 mod methodology;
 mod model;
 mod research;
+mod sequence_artifact;
 mod registry;
 mod clinical_evidence;
 mod clinical_evidence_binding;
@@ -112,6 +113,52 @@ fn run_cli() -> i32 {
                     if proof.is_proven() { 0 } else { 1 }
                 }
                 Err(e) => { eprintln!("MIZAN did not emit a conjecture: {e}"); 1 }
+            }
+        }
+        "research-sequence" => {
+            if args.len() != 3 {
+                eprintln!("research-sequence syntax: research-sequence <comma-separated-integer-terms> <artifact.json>");
+                return 2;
+            }
+            let values = match args[1].split(',').map(|v| v.trim().parse::<i128>()).collect::<Result<Vec<_>, _>>() {
+                Ok(v) => v, Err(e) => { eprintln!("invalid integer sequence: {e}"); return 2; }
+            };
+            match discover_sequence(&values) {
+                Ok(candidate) => {
+                    let proof = prove_sequence_candidate(&config, &candidate, &engine_dir);
+                    if let Err(e) = ledger.record_discovery_with_proof(&candidate, &proof) {
+                        eprintln!("discovery/proof ledger transaction failed: {e}");
+                        return 2;
+                    }
+                    let artifact = match sequence_artifact::SequenceResearchArtifact::new(candidate.clone(), proof.clone()) {
+                        Ok(value) => value, Err(e) => { eprintln!("artifact construction failed: {e}"); return 2; }
+                    };
+                    if let Err(e) = artifact.write_json(&PathBuf::from(&args[2])) {
+                        eprintln!("artifact persistence failed: {e}");
+                        return 2;
+                    }
+                    print!("{}", sequence_research_report(&candidate, Some(&proof)));
+                    println!("\nARTIFACT SHA-256: {}", artifact.artifact_sha256);
+                    println!("ARTIFACT FILE: {}", args[2]);
+                    if proof.is_proven() { 0 } else { 1 }
+                }
+                Err(e) => { eprintln!("MIZAN did not emit a research artifact: {e}"); 1 }
+            }
+        }
+        "verify-sequence-artifact" => {
+            if args.len() != 2 {
+                eprintln!("verify-sequence-artifact syntax: verify-sequence-artifact <artifact.json>");
+                return 2;
+            }
+            match sequence_artifact::SequenceResearchArtifact::read_json(&PathBuf::from(&args[1])) {
+                Ok(artifact) => {
+                    print!("{}", sequence_research_report(&artifact.conjecture, Some(&artifact.proof)));
+                    println!("\nARTIFACT INTEGRITY: VERIFIED");
+                    println!("ARTIFACT SHA-256: {}", artifact.artifact_sha256);
+                    println!("NOTE: integrity verification does not independently reproduce discovery or re-run Lean.");
+                    0
+                }
+                Err(e) => { eprintln!("sequence artifact verification failed: {e}"); 1 }
             }
         }
         "discover-sequence" => {
