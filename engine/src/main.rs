@@ -161,6 +161,22 @@ fn run_cli() -> i32 {
                 Err(e) => { eprintln!("sequence artifact verification failed: {e}"); 1 }
             }
         }
+        "reproduce-sequence-artifact" => {
+            if args.len() != 2 {
+                eprintln!("reproduce-sequence-artifact syntax: reproduce-sequence-artifact <artifact.json>");
+                return 2;
+            }
+            let artifact = match sequence_artifact::SequenceResearchArtifact::read_json(&PathBuf::from(&args[1])) {
+                Ok(value) => value, Err(e) => { eprintln!("artifact validation failed: {e}"); return 1; }
+            };
+            match sequence_artifact::reproduce(&artifact, &config, &engine_dir) {
+                Ok(report) => {
+                    println!("{}", serde_json::to_string_pretty(&report).expect("serialize reproduction report"));
+                    if report.status == "REPRODUCED" { 0 } else { 1 }
+                }
+                Err(e) => { eprintln!("research reproduction failed: {e}"); 1 }
+            }
+        }
         "discover-sequence" => {
             if args.len() != 2 { eprintln!("discover-sequence syntax: discover-sequence <comma-separated-integer-terms>"); return 2; }
             let values = match args[1].split(',').map(|v| v.trim().parse::<i128>()).collect::<Result<Vec<_>, _>>() {
