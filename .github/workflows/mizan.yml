@@ -404,6 +404,20 @@ jobs:
         run: cargo test --locked systematic_review_reconciliation::tests -- --test-threads=1
       - name: Validate dual-reviewer clinical study data extraction and source provenance
         run: cargo test --locked clinical_data_extraction::tests -- --test-threads=1
+      - name: Exercise clinical research pipeline CLI fail-closed schema contract
+        shell: bash
+        run: |
+          mkdir -p .mizan
+          output=".mizan/clinical-pipeline-invalid-output.json"
+          set +e
+          cargo run --locked -- clinical-research-pipeline tests/fixtures/clinical-research-pipeline-invalid-schema.json .mizan/clinical-source-verification.json "$output" > .mizan/clinical-pipeline-invalid.stdout 2> .mizan/clinical-pipeline-invalid.stderr
+          status=$?
+          set -e
+          test "$status" -eq 1
+          grep -q "unsupported pipeline bundle" .mizan/clinical-pipeline-invalid.stderr
+          test ! -e "$output"
+          echo "clinical pipeline CLI rejected unsupported schema, returned the expected status, and emitted no artifact"
+
       - name: Validate bounded integer number theory and RAS approval provenance
         shell: bash
         run: |
