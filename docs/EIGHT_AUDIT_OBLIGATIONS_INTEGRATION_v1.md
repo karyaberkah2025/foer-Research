@@ -10,7 +10,7 @@ This branch integrates executable controls for the eight audit obligations. The 
 4. **Production Human Review:** production public-key trust can be injected through environment variable MIZAN_TRUSTED_PUBLIC_KEY_PEM; private key remains outside the process/repository. Empty or invalid trust anchors fail closed. CI test keys are not production identities.
 5. **TARTEEB:** research-methodology validates required research context, normalizes variable identifiers, detects normalization collisions, and preserves original identifiers alongside normalized values.
 6. **ISTIDLAL:** the same command compares explicit competing hypotheses, premises, mechanisms, and researcher-declared evidence-for/against references. Counts are descriptive only; it does not invent probabilities or infer evidence quality.
-7. **TAHAQQIQ:** it evaluates predeclared falsification tests and retains REFUTED, SURVIVED, and INCONCLUSIVE distinctly. SURVIVED is not proof; conclusive test outcomes require evidence references.
+7. **TAHAQQIQ:** it derives REFUTED, SURVIVED, or INCONCLUSIVE from observed numeric values, a declared comparator, threshold, and predeclared falsification polarity; callers cannot supply the final outcome. SURVIVED is not proof; conclusive outcomes require evidence references.
 8. **UMRAN:** causal-review validates a declared acyclic causal graph, context, confounder adjustment plans, and alternative mechanisms. It does not estimate a causal effect or establish that graph arrows are true. research-methodology can include this review as an optional causal model.
 
 ## Commands
