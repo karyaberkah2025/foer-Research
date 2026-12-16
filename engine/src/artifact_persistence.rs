@@ -101,11 +101,19 @@ pub fn persist_pipeline_output(
         Ok(record) => Ok(record),
         Err(ledger_error) => match ledger.capability_assurance_artifact_by_digest(&artifact_sha256) {
             Ok(Some((record_sha256, recorded_path))) if recorded_path == output_path.to_string_lossy().to_string() => {
-                // The COMMIT result may be ambiguous. The durable in-ledger binding
-                // proves the record committed; preserve the referenced artifact.
-                Err(format!(
-                    "assurance append returned an error but its artifact binding is present (record {record_sha256}); artifact preserved for reconciliation: {ledger_error}"
-                ))
+                // The COMMIT result may be ambiguous. Verify the referenced bytes
+                // before preserving the artifact as the committed ledger target.
+                match fs::read(output_path) {
+                    Ok(bytes) if format!("{:x}", Sha256::digest(&bytes)) == artifact_sha256 => Err(format!(
+                        "assurance append returned an error but its artifact binding is present and bytes match (record {record_sha256}); artifact preserved for reconciliation: {ledger_error}"
+                    )),
+                    Ok(_) => Err(format!(
+                        "assurance binding exists (record {record_sha256}) but artifact bytes no longer match its recorded digest; artifact preserved for forensic review: {ledger_error}"
+                    )),
+                    Err(read_error) => Err(format!(
+                        "assurance binding exists (record {record_sha256}) but bound artifact cannot be read: {read_error}; ledger record retained: {ledger_error}"
+                    )),
+                }
             }
             Ok(Some((record_sha256, recorded_path))) => Err(format!(
                 "assurance append returned an error and artifact digest is bound to unexpected path {recorded_path} (record {record_sha256}); artifact preserved: {ledger_error}"
