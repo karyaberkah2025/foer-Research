@@ -409,6 +409,7 @@ jobs:
         run: |
           mkdir -p .mizan
           output=".mizan/clinical-pipeline-invalid-output.json"
+          cargo run --locked -- assurance-verify > .mizan/clinical-pipeline-assurance-before.json
           set +e
           cargo run --locked -- clinical-research-pipeline tests/fixtures/clinical-research-pipeline-invalid-schema.json .mizan/clinical-source-verification.json "$output" > .mizan/clinical-pipeline-invalid.stdout 2> .mizan/clinical-pipeline-invalid.stderr
           status=$?
@@ -416,7 +417,17 @@ jobs:
           test "$status" -eq 1
           grep -q "unsupported pipeline bundle" .mizan/clinical-pipeline-invalid.stderr
           test ! -e "$output"
-          echo "clinical pipeline CLI rejected unsupported schema, returned the expected status, and emitted no artifact"
+          cargo run --locked -- assurance-verify > .mizan/clinical-pipeline-assurance-after.json
+          python3 - <<'PY'
+          import json, pathlib
+          root = pathlib.Path(".mizan")
+          before = json.loads((root / "clinical-pipeline-assurance-before.json").read_text(encoding="utf-8"))
+          after = json.loads((root / "clinical-pipeline-assurance-after.json").read_text(encoding="utf-8"))
+          assert before["status"] == "CAPABILITY_ASSURANCE_CHAIN_VALID"
+          assert after["status"] == "CAPABILITY_ASSURANCE_CHAIN_VALID"
+          assert before["verified_records"] == after["verified_records"], "rejected clinical input mutated the capability assurance ledger"
+          print("clinical pipeline CLI rejected unsupported schema, emitted no artifact, and left the verified capability assurance record count unchanged")
+          PY
 
       - name: Validate bounded integer number theory and RAS approval provenance
         shell: bash

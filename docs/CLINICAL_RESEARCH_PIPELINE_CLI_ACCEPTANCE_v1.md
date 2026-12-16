@@ -12,8 +12,13 @@ The workflow must:
 2. Require the documented input-rejection exit status (1).
 3. Require the specific schema-rejection diagnostic.
 4. Confirm that no output artifact is written.
+5. Verify the capability-assurance hash chain before and after rejection and require the verified record count to remain unchanged.
 
 The fixture is intentionally invalid and contains no clinical observations. It is a negative-path software test only.
+
+## Rejection side-effect isolation
+
+The CI acceptance step runs `assurance-verify` immediately before and after the rejected CLI invocation. Both checks must report a valid capability-assurance chain, and the verified record count must be identical. This verifies that an unsupported bundle does not append a capability-assurance record. The test does not claim that every other ledger table is covered by this specific assertion.
 
 ## Positive-path limitation
 
