@@ -1,5 +1,6 @@
 mod authority;
 mod capability_assurance;
+mod evidence_assurance_bridge;
 mod config;
 mod discovery;
 mod formalization;
@@ -636,6 +637,54 @@ fn run_cli() -> i32 {
                 Err(e) => { eprintln!("corpus search failed: {e}"); 2 }
             }
         }
+        "assurance-bridge-sequence" => {
+            if args.len() != 2 {
+                eprintln!("assurance-bridge-sequence syntax: assurance-bridge-sequence <sequence-artifact.json>");
+                return 2;
+            }
+            let claim = match evidence_assurance_bridge::sequence_claim_from_artifact(
+                &PathBuf::from(&args[1]), &config, &engine_dir
+            ) {
+                Ok(value) => value,
+                Err(error) => { eprintln!("sequence evidence bridge rejected input: {error}"); return 1; }
+            };
+            match ledger.record_capability_assurance(&claim) {
+                Ok((record_sha256, report)) => {
+                    println!("{}", serde_json::to_string_pretty(&serde_json::json!({
+                        "record_sha256": record_sha256, "claim": claim, "report": report,
+                        "human_disposition": "PENDING",
+                        "note": "Runtime enforcement remains UNKNOWN until a capability-specific host probe is recorded."
+                    })).expect("serialize sequence assurance bridge result"));
+                    if report.status == capability_assurance::AssuranceStatus::Pass { 0 } else { 1 }
+                }
+                Err(error) => { eprintln!("sequence assurance ledger append failed: {error}"); 2 }
+            }
+        }
+        "assurance-bridge-clinical" => {
+            if args.len() != 6 {
+                eprintln!("assurance-bridge-clinical syntax: assurance-bridge-clinical <AUTO|ROB_2|ROBINS_I|GRADE> <assessment.json> <source-packet.json> <original-source-bytes> <extracted-text.txt>");
+                return 2;
+            }
+            let registry_path = engine_dir.join("corpus/disease_research_targets.json");
+            let claim = match evidence_assurance_bridge::clinical_claim_from_source_and_appraisal(
+                &args[1], &PathBuf::from(&args[2]), &PathBuf::from(&args[3]),
+                &PathBuf::from(&args[4]), &PathBuf::from(&args[5]), &registry_path
+            ) {
+                Ok(value) => value,
+                Err(error) => { eprintln!("clinical evidence bridge rejected input: {error}"); return 1; }
+            };
+            match ledger.record_capability_assurance(&claim) {
+                Ok((record_sha256, report)) => {
+                    println!("{}", serde_json::to_string_pretty(&serde_json::json!({
+                        "record_sha256": record_sha256, "claim": claim, "report": report,
+                        "human_disposition": "PENDING",
+                        "note": "This validates source packet integrity and appraisal structure/binding, not clinical truth, independent RoB/GRADE judgement, publisher authentication, extraction fidelity, or runtime enforcement."
+                    })).expect("serialize clinical assurance bridge result"));
+                    if report.status == capability_assurance::AssuranceStatus::Pass { 0 } else { 1 }
+                }
+                Err(error) => { eprintln!("clinical assurance ledger append failed: {error}"); 2 }
+            }
+        }
         "assurance-record" => {
             if args.len() != 2 {
                 eprintln!("assurance-record syntax: assurance-record <capability-claim.json>");
@@ -1131,6 +1180,8 @@ fn print_usage() {
     println!("        mizan research-accept DOSSIER_ID TIMESTAMP_MS SIGNATURE_HEX RATIONALE...");
     println!("        mizan research-reject DOSSIER_ID TIMESTAMP_MS SIGNATURE_HEX RATIONALE...");
     println!("        mizan research-review-list [1..100]");
+    println!("        mizan assurance-bridge-sequence ARTIFACT_JSON");
+    println!("        mizan assurance-bridge-clinical TOOL ASSESSMENT_JSON PACKET_JSON ORIGINAL_BYTES EXTRACTED_TEXT");
     println!("        mizan assurance-record CLAIM_JSON");
     println!("        mizan assurance-list [1..100]");
     println!("        mizan assurance-verify");
