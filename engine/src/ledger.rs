@@ -354,6 +354,9 @@ impl Ledger {
             || !artifact_sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err("artifact binding requires a path and 64-character SHA-256 digest".into());
         }
+        if !claim.evidence.iter().any(|evidence| evidence.artifact_sha256.as_deref() == Some(artifact_sha256)) {
+            return Err("artifact digest must be bound by at least one evidence record in the capability claim".into());
+        }
         self.record_capability_assurance_internal(claim, Some((artifact_path, artifact_sha256)))
     }
 
