@@ -1,0 +1,8 @@
+{
+  "schema_id":"MIZAN-CLINICAL-SOURCE-ATTESTATION-v1",
+  "schema_version":1,
+  "signer_id":"unconfigured-test-signer",
+  "reports_sha256":"0000000000000000000000000000000000000000000000000000000000000000",
+  "reports":[],
+  "signature_hex":"00"
+}
