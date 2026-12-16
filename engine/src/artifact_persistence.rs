@@ -9,6 +9,7 @@ use crate::{
     capability_assurance::{AssuranceReport, CapabilityClaim},
     ledger::Ledger,
 };
+use sha2::{Digest, Sha256};
 use std::{
     fs::{self, File, OpenOptions},
     io::Write,
@@ -86,18 +87,43 @@ pub fn persist_pipeline_output(
     claim: &CapabilityClaim,
 ) -> Result<(String, AssuranceReport), String> {
     write_new_atomically(output_path, output_bytes)?;
-    match ledger.record_capability_assurance(claim) {
+    let artifact_sha256 = format!("{:x}", Sha256::digest(output_bytes));
+    match ledger.record_capability_assurance_with_artifact(
+        claim, &output_path.to_string_lossy(), &artifact_sha256
+    ) {
         Ok(record) => Ok(record),
-        Err(ledger_error) => match fs::remove_file(output_path) {
-            Ok(()) => {
-                let _ = File::open(parent_directory(output_path))
-                    .and_then(|directory| directory.sync_all());
+        Err(ledger_error) => match ledger.capability_assurance_artifact_by_digest(&artifact_sha256) {
+            Ok(Some((record_sha256, recorded_path))) if recorded_path == output_path.to_string_lossy() => {
+                // The COMMIT result may be ambiguous. The durable in-ledger binding
+                // proves the record committed; preserve the referenced artifact.
                 Err(format!(
-                    "artifact was published but assurance ledger append failed; artifact cleanup completed: {ledger_error}"
+                    "assurance append returned an error but its artifact binding is present (record {record_sha256}); artifact preserved for reconciliation: {ledger_error}"
                 ))
             }
-            Err(cleanup_error) => Err(format!(
-                "assurance ledger append failed: {ledger_error}; artifact cleanup also failed: {cleanup_error}; an unledgered artifact remains at {}",
+            Ok(Some((record_sha256, recorded_path))) => Err(format!(
+                "assurance append returned an error and artifact digest is bound to unexpected path {recorded_path} (record {record_sha256}); artifact preserved: {ledger_error}"
+            )),
+            Ok(None) => match ledger.verify_capability_assurance_chain() {
+                Ok(_) => match fs::remove_file(output_path) {
+                    Ok(()) => {
+                        let _ = File::open(parent_directory(output_path))
+                            .and_then(|directory| directory.sync_all());
+                        Err(format!(
+                            "assurance record and artifact binding are absent after verified ledger read; artifact cleanup completed: {ledger_error}"
+                        ))
+                    }
+                    Err(cleanup_error) => Err(format!(
+                        "assurance append failed: {ledger_error}; artifact cleanup also failed: {cleanup_error}; an unledgered artifact remains at {}",
+                        output_path.display()
+                    )),
+                },
+                Err(reconcile_error) => Err(format!(
+                    "assurance append outcome is ambiguous and ledger chain could not be verified: {ledger_error}; {reconcile_error}; artifact preserved at {}",
+                    output_path.display()
+                )),
+            },
+            Err(reconcile_error) => Err(format!(
+                "assurance append outcome is ambiguous; ledger reconciliation failed: {ledger_error}; {reconcile_error}; artifact preserved at {}",
                 output_path.display()
             )),
         },
