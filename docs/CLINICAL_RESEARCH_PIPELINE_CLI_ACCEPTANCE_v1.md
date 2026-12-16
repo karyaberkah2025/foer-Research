@@ -13,6 +13,7 @@ The workflow must:
 3. Require the specific schema-rejection diagnostic.
 4. Confirm that no output artifact is written.
 5. Verify the capability-assurance hash chain before and after rejection and require the verified record count to remain unchanged.
+6. Exercise atomic artifact publication and failure ordering with unit tests: failed publication must not append an assurance record; ledger rejection must remove the newly published artifact; an existing output must never be overwritten.
 
 The fixture is intentionally invalid and contains no clinical observations. It is a negative-path software test only.
 
@@ -29,3 +30,9 @@ A positive-path end-to-end acceptance test remains pending until a properly righ
 ## Authority and assurance
 
 No capability assurance record is created for a rejected bundle, no output artifact is accepted, and no human disposition is inferred. Formalization and runtime enforcement remain outside this pipeline's demonstrated scope.
+
+## Artifact and ledger publication ordering
+
+The successful CLI path writes the complete output artifact to a same-directory staging file, syncs it, and publishes it using an atomic no-clobber hard link. Only after publication succeeds does it append the capability assurance record. A failed artifact publication therefore cannot create an assurance record. If ledger append fails, the CLI attempts to remove the just-published artifact and reports if cleanup fails. Existing output files are never overwritten.
+
+SQLite and the filesystem do not share a transaction. A process crash in the narrow interval after artifact publication and before ledger append can leave an unledgered artifact; it must not be represented as ledger-backed evidence. This is an explicit recoverability boundary, not a claim of cross-resource atomic commit. The artifact SHA-256 remains the binding digest in the assurance claim, while the ledger record SHA-256 is emitted to standard output after successful append.
