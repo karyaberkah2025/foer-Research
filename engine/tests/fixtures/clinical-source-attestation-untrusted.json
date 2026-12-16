@@ -1,0 +1,8 @@
+{
+  "schema_id":"MIZAN-CLINICAL-SOURCE-ATTESTATION-v1",
+  "schema_version":1,
+  "signer_id":"unconfigured-test-signer",
+  "reports_sha256":"563a67e16f47b412ca130c3996c1926b72aadf58ce6116e12e1755ef05deb94d",
+  "reports":[{"packet_id":"ci-packet","report_status":"PRIMARY_SOURCE_PACKET_INTEGRITY_CHECKED_PENDING_HUMAN_REVIEW","source_artifact_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","extracted_text_sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","packet_json_sha256":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","verified_excerpts":[{"excerpt_id":"e1"}],"synthetic_source":false}],
+  "signature_hex":"00"
+}

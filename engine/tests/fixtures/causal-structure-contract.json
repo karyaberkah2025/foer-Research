@@ -1,0 +1,26 @@
+{
+  "schema_id":"MIZAN-CAUSAL-STRUCTURE-REVIEW-v1",
+  "schema_version":1,
+  "model_id":"ci-causal-structure-contract",
+  "nodes":[
+    {"variable_id":"exposure","role":"EXPOSURE"},
+    {"variable_id":"outcome","role":"OUTCOME"},
+    {"variable_id":"age","role":"CONFOUNDER"},
+    {"variable_id":"occupation","role":"ALTERNATIVE_CAUSE"}
+  ],
+  "edges":[
+    {"cause":"exposure","effect":"outcome"},
+    {"cause":"age","effect":"exposure"},
+    {"cause":"age","effect":"outcome"},
+    {"cause":"occupation","effect":"outcome"}
+  ],
+  "exposure_id":"exposure",
+  "outcome_id":"outcome",
+  "confounders":[
+    {"variable_id":"age","adjustment_strategy":"predeclared stratification","evidence_refs":["source:cohort-1:excerpt-1"]}
+  ],
+  "alternative_mechanisms":["occupational exposure"],
+  "population":"declared adult cohort",
+  "setting":"population-based observational study",
+  "time_horizon":"10 years"
+}

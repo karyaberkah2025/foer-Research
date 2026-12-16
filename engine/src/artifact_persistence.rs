@@ -9,6 +9,7 @@ use crate::{
     capability_assurance::{AssuranceReport, CapabilityClaim},
     ledger::Ledger,
 };
+use sha2::{Digest, Sha256};
 use std::{
     fs::{self, File, OpenOptions},
     io::Write,
@@ -66,12 +67,19 @@ pub fn write_new_atomically(path: &Path, bytes: &[u8]) -> Result<(), String> {
         return Err(format!("cannot atomically publish artifact without replacing an existing file: {error}"));
     }
     if let Err(error) = fs::remove_file(&temporary_path) {
-        let _ = fs::remove_file(path);
-        return Err(format!("artifact was linked but staging-file cleanup failed: {error}"));
+        return match fs::remove_file(path) {
+            Ok(()) => Err(format!("artifact was linked but staging-file cleanup failed; published link was removed: {error}")),
+            Err(cleanup_error) => Err(format!("artifact staging-file cleanup failed: {error}; published artifact cleanup also failed: {cleanup_error}; inspect both paths")),
+        };
     }
     if let Err(error) = File::open(parent).and_then(|directory| directory.sync_all()) {
-        let _ = fs::remove_file(path);
-        return Err(format!("cannot sync artifact output directory: {error}"));
+        return match fs::remove_file(path) {
+            Ok(()) => {
+                let _ = File::open(parent).and_then(|directory| directory.sync_all());
+                Err(format!("cannot sync artifact output directory; published artifact was removed: {error}"))
+            }
+            Err(cleanup_error) => Err(format!("cannot sync artifact output directory: {error}; rollback also failed: {cleanup_error}; artifact may remain at {}", path.display())),
+        };
     }
     Ok(())
 }
@@ -86,18 +94,51 @@ pub fn persist_pipeline_output(
     claim: &CapabilityClaim,
 ) -> Result<(String, AssuranceReport), String> {
     write_new_atomically(output_path, output_bytes)?;
-    match ledger.record_capability_assurance(claim) {
+    let artifact_sha256 = format!("{:x}", Sha256::digest(output_bytes));
+    match ledger.record_capability_assurance_with_artifact(
+        claim, &output_path.to_string_lossy(), &artifact_sha256
+    ) {
         Ok(record) => Ok(record),
-        Err(ledger_error) => match fs::remove_file(output_path) {
-            Ok(()) => {
-                let _ = File::open(parent_directory(output_path))
-                    .and_then(|directory| directory.sync_all());
-                Err(format!(
-                    "artifact was published but assurance ledger append failed; artifact cleanup completed: {ledger_error}"
-                ))
+        Err(ledger_error) => match ledger.capability_assurance_artifact_by_digest(&artifact_sha256) {
+            Ok(Some((record_sha256, recorded_path))) if recorded_path == output_path.to_string_lossy().to_string() => {
+                // The COMMIT result may be ambiguous. Verify the referenced bytes
+                // before preserving the artifact as the committed ledger target.
+                match fs::read(output_path) {
+                    Ok(bytes) if format!("{:x}", Sha256::digest(&bytes)) == artifact_sha256 => Err(format!(
+                        "assurance append returned an error but its artifact binding is present and bytes match (record {record_sha256}); artifact preserved for reconciliation: {ledger_error}"
+                    )),
+                    Ok(_) => Err(format!(
+                        "assurance binding exists (record {record_sha256}) but artifact bytes no longer match its recorded digest; artifact preserved for forensic review: {ledger_error}"
+                    )),
+                    Err(read_error) => Err(format!(
+                        "assurance binding exists (record {record_sha256}) but bound artifact cannot be read: {read_error}; ledger record retained: {ledger_error}"
+                    )),
+                }
             }
-            Err(cleanup_error) => Err(format!(
-                "assurance ledger append failed: {ledger_error}; artifact cleanup also failed: {cleanup_error}; an unledgered artifact remains at {}",
+            Ok(Some((record_sha256, recorded_path))) => Err(format!(
+                "assurance append returned an error and artifact digest is bound to unexpected path {recorded_path} (record {record_sha256}); artifact preserved: {ledger_error}"
+            )),
+            Ok(None) => match ledger.verify_capability_assurance_chain() {
+                Ok(_) => match fs::remove_file(output_path) {
+                    Ok(()) => {
+                        let _ = File::open(parent_directory(output_path))
+                            .and_then(|directory| directory.sync_all());
+                        Err(format!(
+                            "assurance record and artifact binding are absent after verified ledger read; artifact cleanup completed: {ledger_error}"
+                        ))
+                    }
+                    Err(cleanup_error) => Err(format!(
+                        "assurance append failed: {ledger_error}; artifact cleanup also failed: {cleanup_error}; an unledgered artifact remains at {}",
+                        output_path.display()
+                    )),
+                },
+                Err(reconcile_error) => Err(format!(
+                    "assurance append outcome is ambiguous and ledger chain could not be verified: {ledger_error}; {reconcile_error}; artifact preserved at {}",
+                    output_path.display()
+                )),
+            },
+            Err(reconcile_error) => Err(format!(
+                "assurance append outcome is ambiguous; ledger reconciliation failed: {ledger_error}; {reconcile_error}; artifact preserved at {}",
                 output_path.display()
             )),
         },
@@ -120,8 +161,9 @@ mod tests {
         path
     }
 
-    fn claim() -> CapabilityClaim {
-        clinical_research_pipeline::assurance_claim(&"a".repeat(64))
+    fn claim(bytes: &[u8]) -> CapabilityClaim {
+        let digest = format!("{:x}", Sha256::digest(bytes));
+        clinical_research_pipeline::assurance_claim(&digest)
     }
 
     #[test]
@@ -142,7 +184,7 @@ mod tests {
         let database = dir.join("ledger.sqlite3");
         let output = dir.join("missing").join("artifact.json");
         let mut ledger = Ledger::open(&database).unwrap();
-        assert!(persist_pipeline_output(&mut ledger, &output, b"artifact", &claim()).is_err());
+        assert!(persist_pipeline_output(&mut ledger, &output, b"artifact", &claim(b"artifact")).is_err());
         assert_eq!(ledger.verify_capability_assurance_chain().unwrap(), 0);
         fs::remove_dir_all(dir).unwrap();
     }
@@ -155,7 +197,7 @@ mod tests {
         let mut ledger = Ledger::open(&database).unwrap();
         let rejected_claim = CapabilityClaim {
             human_disposition: crate::capability_assurance::HumanDisposition::Accepted,
-            ..claim()
+            ..claim(b"artifact")
         };
         assert!(persist_pipeline_output(&mut ledger, &output, b"artifact", &rejected_claim).is_err());
         assert!(!output.exists());
@@ -170,11 +212,14 @@ mod tests {
         let output = dir.join("artifact.json");
         let mut ledger = Ledger::open(&database).unwrap();
         let (record_sha256, report) =
-            persist_pipeline_output(&mut ledger, &output, b"complete-artifact", &claim()).unwrap();
+            persist_pipeline_output(&mut ledger, &output, b"complete-artifact", &claim(b"complete-artifact")).unwrap();
         assert_eq!(fs::read(&output).unwrap(), b"complete-artifact");
         assert_eq!(record_sha256.len(), 64);
         assert_eq!(report.human_disposition, crate::capability_assurance::HumanDisposition::Pending);
         assert_eq!(ledger.verify_capability_assurance_chain().unwrap(), 1);
+        let artifact_sha256 = format!("{:x}", Sha256::digest(b"complete-artifact"));
+        let binding = ledger.capability_assurance_artifact_by_digest(&artifact_sha256).unwrap();
+        assert!(binding.is_some());
         fs::remove_dir_all(dir).unwrap();
     }
 }
