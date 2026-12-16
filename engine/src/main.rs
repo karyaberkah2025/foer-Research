@@ -22,6 +22,7 @@ mod clinical_etd;
 mod systematic_review_prisma;
 mod systematic_review_decisions;
 mod systematic_review_reconciliation;
+mod clinical_research_pipeline;
 mod number_theory;
 mod verifier;
 
@@ -503,6 +504,65 @@ fn run_cli() -> i32 {
                 Ok(report) => { println!("{}", serde_json::to_string_pretty(&report).unwrap()); 0 }
                 Err(error) => { eprintln!("clinical study data extraction rejected: {error}"); 1 }
             }
+        }
+        "clinical-research-pipeline" => {
+            if args.len() != 4 {
+                eprintln!("clinical-research-pipeline syntax: clinical-research-pipeline <pipeline-bundle.json> <verified-source-reports.json> <output-artifact.json>");
+                return 2;
+            }
+            let bundle_raw = match std::fs::read_to_string(&args[1]) {
+                Ok(value) => value,
+                Err(error) => { eprintln!("cannot read pipeline bundle {}: {error}", args[1]); return 2; }
+            };
+            let reports_raw = match std::fs::read_to_string(&args[2]) {
+                Ok(value) => value,
+                Err(error) => { eprintln!("cannot read verified source reports {}: {error}", args[2]); return 2; }
+            };
+            let registry_path = engine_dir.join("corpus/disease_research_targets.json");
+            let registry_raw = match std::fs::read_to_string(&registry_path) {
+                Ok(value) => value,
+                Err(error) => { eprintln!("cannot read disease registry {}: {error}", registry_path.display()); return 2; }
+            };
+            let first = match clinical_research_pipeline::run_pipeline_json(&bundle_raw, &registry_raw, &reports_raw) {
+                Ok(value) => value,
+                Err(error) => { eprintln!("clinical research pipeline rejected input: {error}"); return 1; }
+            };
+            let second = match clinical_research_pipeline::run_pipeline_json(&bundle_raw, &registry_raw, &reports_raw) {
+                Ok(value) => value,
+                Err(error) => { eprintln!("clinical research pipeline replay failed: {error}"); return 1; }
+            };
+            let first_bytes = match serde_json::to_vec(&first) {
+                Ok(value) => value, Err(error) => { eprintln!("cannot serialize pipeline artifact: {error}"); return 2; }
+            };
+            let second_bytes = match serde_json::to_vec(&second) {
+                Ok(value) => value, Err(error) => { eprintln!("cannot serialize replay artifact: {error}"); return 2; }
+            };
+            if first_bytes != second_bytes {
+                eprintln!("clinical research pipeline replay mismatch; artifact was not accepted");
+                return 1;
+            }
+            let digest = format!("{:x}", Sha256::digest(&first_bytes));
+            let claim = clinical_research_pipeline::assurance_claim(&digest);
+            let (record_sha256, assurance) = match ledger.record_capability_assurance(&claim) {
+                Ok(value) => value, Err(error) => { eprintln!("cannot persist pipeline assurance: {error}"); return 2; }
+            };
+            let output = serde_json::json!({
+                "pipeline_artifact": first,
+                "artifact_sha256": digest,
+                "replay": {"status":"IDENTICAL_OUTPUT", "runs":2},
+                "assurance_record_sha256": record_sha256,
+                "assurance_report": assurance,
+                "human_disposition":"PENDING",
+                "authority_boundary":"Technical validation and replay do not constitute human acceptance."
+            });
+            let output_raw = match serde_json::to_vec_pretty(&output) {
+                Ok(value) => value, Err(error) => { eprintln!("cannot serialize pipeline output: {error}"); return 2; }
+            };
+            if let Err(error) = std::fs::write(&args[3], &output_raw) {
+                eprintln!("cannot persist pipeline artifact {}: {error}", args[3]); return 2;
+            }
+            println!("{}", String::from_utf8_lossy(&output_raw));
+            if assurance.status == capability_assurance::AssuranceStatus::Pass { 0 } else { 1 }
         }
         "clinical-etd-validate" => {
             if args.len() != 4 && args.len() != 5 {
@@ -1278,6 +1338,7 @@ fn print_usage() {
     println!("        mizan clinical-grade-validate ASSESSMENT_JSON");
     println!("        mizan clinical-grade-derive ASSESSMENT_JSON VERIFIED_SOURCE_REPORTS_JSON [--allow-synthetic-fixtures]");
     println!("        mizan clinical-study-data-extraction-validate EXTRACTION_JSON SCREENING_RECONCILIATION_REPORT_JSON VERIFIED_SOURCE_REPORTS_JSON");
+    println!("        mizan clinical-research-pipeline BUNDLE_JSON VERIFIED_SOURCE_REPORTS_JSON OUTPUT_ARTIFACT_JSON");
     println!("        mizan clinical-etd-validate DECISION_JSON WORKSPACE_JSON VERIFIED_SOURCE_REPORTS_JSON [--allow-synthetic-fixtures]");
     println!("        mizan clinical-research-workspace WORKSPACE_JSON VERIFIED_SOURCE_REPORTS_JSON");
     println!("        mizan systematic-review-prisma-validate REVIEW_FLOW_JSON");
