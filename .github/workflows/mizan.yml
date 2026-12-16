@@ -619,7 +619,7 @@ jobs:
           causal=json.loads((root/"causal-review.json").read_text())
           assert report["tarteeb"]["status"] == "INPUTS_NORMALIZED_AND_COLLISION_CHECKED"
           assert report["istidlal"]["hypothesis_count"] == 2
-          assert report["tahaqqiq"]["status"] == "PREDECLARED_TESTS_EVALUATED"
+          assert report["tahaqqiq"]["status"] == "PREDECLARED_NUMERIC_TESTS_EVALUATED"
           assert report["umran"]["status"] == "CONTEXT_RECORDED_CAUSAL_REVIEW_UNKNOWN"
           assert report["human_disposition"] == "PENDING"
           assert causal["status"] == "STRUCTURE_VALIDATED_CAUSAL_EFFECT_NOT_ESTABLISHED"
