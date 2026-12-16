@@ -116,7 +116,7 @@ mod tests {
     }
     #[test] fn signature_binds_signer_identity() {
         let (private,public,dir)=keypair();
-        let mut e=create_unsigned_envelope("reviewer-a",serde_json::json!([])).unwrap();
+        let mut e=create_unsigned_envelope("reviewer-a",serde_json::json!([{"packet_id":"packet-1","report_status":"PRIMARY_SOURCE_PACKET_INTEGRITY_CHECKED_PENDING_HUMAN_REVIEW","source_artifact_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","extracted_text_sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","packet_json_sha256":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","verified_excerpts":[{"excerpt_id":"e1"}],"synthetic_source":false}])).unwrap();
         e.signature_hex=sign_payload_with_private_key(&signing_payload(&e).unwrap(),&private).unwrap();
         e.signer_id="reviewer-b".into();
         assert!(verify_attested_reports_json(&serde_json::to_string(&e).unwrap(),&public).is_err());
