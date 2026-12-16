@@ -382,6 +382,15 @@ mod tests {
     }
 
     #[test]
+    fn bounded_formalization_passes_only_with_explicit_boundary() {
+        let mut input = claim();
+        input.formalization_status = FormalizationStatus::Bounded;
+        let report = evaluate_claim(&input);
+        assert_eq!(report.status, AssuranceStatus::Pass);
+        assert!(report.limitations.iter().any(|item| item == "FORMALIZATION_IS_BOUNDED"));
+    }
+
+    #[test]
     fn human_rejection_does_not_rewrite_technical_evidence() {
         let mut input = claim();
         input.human_disposition = HumanDisposition::Rejected;
