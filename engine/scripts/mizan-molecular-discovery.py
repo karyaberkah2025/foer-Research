@@ -387,7 +387,7 @@ def self_test():
     ]
     with tempfile.TemporaryDirectory(prefix="mizan-altloc-selftest-") as tmp:
         fixture = Path(tmp) / "altloc-fixture.pdb"
-        fixture.write_text("\\n".join(synthetic) + "\\n", encoding="ascii")
+        fixture.write_text("\n".join(synthetic) + "\n", encoding="ascii")
         variants = receptor_altloc_variants(fixture, "A")
         assert len(variants) == 4
         assert {tuple(v["choices"].values()) for v in variants} == {
