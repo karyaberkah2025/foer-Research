@@ -243,12 +243,30 @@ def dock_one(ligand, receptor, seed):
     if not math.isfinite(score): raise RuntimeError("Vina emitted a non-finite score")
     return {"vina_score_kcal_mol": round(score, 4), "exhaustiveness": 4, "poses_requested": 3, "seed": seed}
 
+def dock_target(ligand, receptor_models, seed_base):
+    scores = {}
+    for index, receptor in enumerate(receptor_models):
+        result = dock_one(ligand, receptor, seed_base + index)
+        scores[receptor["model_id"]] = result["vina_score_kcal_mol"]
+    values = list(scores.values())
+    return {
+        "vina_score_kcal_mol": round(statistics.median(values), 4),
+        "median_vina_score_kcal_mol": round(statistics.median(values), 4),
+        "minimum_vina_score_kcal_mol": round(min(values), 4),
+        "maximum_vina_score_kcal_mol": round(max(values), 4),
+        "conformer_scores": scores,
+        "conformer_count": len(scores),
+        "aggregation": "MEDIAN_ACROSS_ALL_EXPLICIT_ALTLOC_MODELS",
+    }
+
+
 def run(output, count):
     library = enumerate_library()
     selected = choose(library, count)
     with tempfile.TemporaryDirectory(prefix="mizan-molecular-") as tmp:
         work = Path(tmp)
         receptor_data = {key: prepare_structure(spec, work) for key, spec in STRUCTURES.items()}
+        receptor_models = {key: value["receptors"] for key, value in receptor_data.items()}
         parent = Chem.MolFromSmiles(PARENT_SMILES)
         control = {
             "candidate_id": "CTRL-ERLOTINIB", "canonical_smiles": Chem.MolToSmiles(parent, canonical=True),
@@ -269,8 +287,8 @@ def run(output, count):
                     ("molecular_weight", "cLogP", "TPSA_A2", "HBD", "HBA", "rotatable_bonds", "QED") if k in item}),
                 "property_alerts": item.get("structural_alerts", []), "docking": {},
             }
-            for j, (target, receptor) in enumerate(receptor_data.items()):
-                row["docking"][target] = dock_one(ligand, receptor, 9100 + i * 10 + j)
+            for j, (target, models) in enumerate(receptor_models.items()):
+                row["docking"][target] = dock_target(ligand, models, 9100 + i * 100 + j * 20)
             rows.append(row)
         ranked_all = sorted(rows, key=lambda r: (r["docking"]["EGFR_WT_KINASE"]["vina_score_kcal_mol"], r["candidate_id"]))
         control_row = next(row for row in rows if row["candidate_id"] == "CTRL-ERLOTINIB")
@@ -285,7 +303,10 @@ def run(output, count):
                 "mechanistic_boundary": "PDB 1M17 is wild-type EGFR kinase domain, not EGFRvIII; this screen does not target the EGFRvIII-specific extracellular neoepitope.",
                 "heterogeneity_warning": "EGFRvIII expression may be heterogeneous or lost under treatment pressure; EGFR-independent clones may persist.",
             },
-            "structures": {key: {k: v for k, v in value.items() if k != "receptor_path"} for key, value in receptor_data.items()},
+            "structures": {
+                key: {k: v for k, v in value.items() if k != "receptors"}
+                for key, value in receptor_data.items()
+            },
             "generation": {
                 "scaffold": "4-anilinoquinazoline analogue hypothesis library inspired by an EGFR inhibitor chemotype",
                 "enumeration_space": "8 x 7 x 7", "enumerated_unique_structures": len(library),
@@ -297,7 +318,7 @@ def run(output, count):
             "reference_control": control_row, "ranked_by_egfr_wt_kinase_vina_score": ranked,
             "computational_methods": {
                 "chemistry": f"RDKit {rdBase.rdkitVersion}; ETKDGv3; MMFF94 with UFF fallback; PAINS and physicochemical descriptor filters",
-                "docking": "Meeko receptor/ligand preparation and AutoDock Vina scoring; exhaustiveness 4; 3 poses requested",
+                "docking": "Meeko and AutoDock Vina; each EGFR score is the median across all explicitly enumerated receptor alternate-location models; exhaustiveness 4; 3 poses requested",
                 "score_interpretation": "Vina scores are approximate docking-function outputs, not measured binding free energy, Ki, Kd, IC50 or cellular potency.",
                 "selectivity": "HER2 scores are exploratory counter-screen outputs; different-receptor scores are not a calibrated selectivity ratio.",
             },
@@ -376,7 +397,10 @@ def main():
         print(json.dumps({"status": report["report_status"], "output": str(args.output),
             "enumerated": report["generation"]["enumerated_unique_structures"],
             "docked_generated": report["generation"]["docked_generated_candidates"],
-            "top5": [{"id": r["candidate_id"], "score": r["docking"]["EGFR_WT_KINASE"]["vina_score_kcal_mol"]}
+            "egfr_altloc_models": report["structures"]["EGFR_WT_KINASE"]["altloc_model_count"],
+            "top5": [{"id": r["candidate_id"], "median_score": r["docking"]["EGFR_WT_KINASE"]["median_vina_score_kcal_mol"],
+                      "score_range": [r["docking"]["EGFR_WT_KINASE"]["minimum_vina_score_kcal_mol"],
+                                      r["docking"]["EGFR_WT_KINASE"]["maximum_vina_score_kcal_mol"]]}
                      for r in report["ranked_by_egfr_wt_kinase_vina_score"][:5]]}, indent=2))
         return 0
     except Exception as exc:
