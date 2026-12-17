@@ -63,7 +63,8 @@ The dossier is appended through the existing research ledger and remains `PENDIN
 The MIZAN workflow runs the focused Rust tests and the CLI against the published-study example. It checks:
 - 6a is ranked first among synthesized analogues;
 - osimertinib is still ranked ahead of 6a overall by mutant IC50;
-- unit normalization and selectivity bounds are correct;
+- unit normalization, exact central-value potency ranks, and nominal selectivity bounds are correct;
+- potency ranking and selectivity ratios explicitly state that uncertainty is not propagated and no statistical confidence bound is established;
 - censored observations do not receive false point-estimate ranks;
 - the dossier remains human-pending and IN_VITRO / NOT_FOR_HUMAN_USE;
 - the research ledger contains the dossier and its chain verifies.
