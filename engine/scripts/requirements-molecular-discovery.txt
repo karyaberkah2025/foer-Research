@@ -1,0 +1,6 @@
+# Pinned CI stack; Python 3.11, Ubuntu 24.04
+numpy==1.26.4
+rdkit==2025.9.4
+biopython==1.86
+meeko==0.8.0
+vina==1.2.7
