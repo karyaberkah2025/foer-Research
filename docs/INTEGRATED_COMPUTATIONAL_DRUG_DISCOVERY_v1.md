@@ -22,7 +22,7 @@ RCSB identifies 1M17 as human EGFR with no mutations reported, crystallized at 2
 
 ## Reproduction from engine/
 
-Python 3.11 and pinned dependencies are required for full docking.
+Python 3.11 and pinned dependencies (including Meeko runtime dependencies SciPy, Gemmi and tqdm) are required for full docking. CI checks imports and enumerator immediately after installation, before the longer MIZAN test sequence.
 
     python3 -m pip install -r scripts/requirements-molecular-discovery.txt
     python3 scripts/mizan-molecular-discovery.py --self-test
