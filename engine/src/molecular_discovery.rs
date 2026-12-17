@@ -83,6 +83,18 @@ fn validate(report: &Value) -> Result<(), String> {
             || (max_score - values[3]).abs() > 0.00011 {
             return Err(format!("{id} median/min/max do not reconcile to its four conformer scores"));
         }
+        let her2_docking = &row["docking"]["HER2_COUNTERSCREEN"];
+        let her2_score = her2_docking["vina_score_kcal_mol"].as_f64()
+            .filter(|number| number.is_finite())
+            .ok_or_else(|| format!("{id} is missing a finite HER2 counter-screen score"))?;
+        let her2_scores = her2_docking["conformer_scores"].as_object()
+            .filter(|scores| !scores.is_empty())
+            .ok_or_else(|| format!("{id} is missing HER2 conformer scores"))?;
+        if her2_docking["conformer_count"].as_u64() != Some(her2_scores.len() as u64)
+            || her2_scores.values().any(|value| value.as_f64().filter(|n| n.is_finite()).is_none()) {
+            return Err(format!("{id} HER2 score summary does not reconcile to its conformer scores"));
+        }
+        let _ = her2_score;
     }
     if required(&report["reference_control"], "candidate_id", "control")? != "CTRL-ERLOTINIB" {
         return Err("erlotinib reference control is required".into());
@@ -273,5 +285,10 @@ mod tests {
         let mut report=fixture();
         report["structures"]["EGFR_WT_KINASE"]["altloc_model_count"]=json!(1);
         assert!(build_research_dossier(&report).unwrap_err().contains("four observed"));
+    }
+    #[test] fn rejects_unreconciled_altloc_score_summary(){
+        let mut report=fixture();
+        report["ranked_by_egfr_wt_kinase_vina_score"][0]["docking"]["EGFR_WT_KINASE"]["median_vina_score_kcal_mol"]=json!(-8.0);
+        assert!(build_research_dossier(&report).unwrap_err().contains("do not reconcile"));
     }
 }
