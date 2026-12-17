@@ -241,7 +241,7 @@ def run_discovery(problems: list[dict[str, str]], engine_dir: Path, output_path:
             "status": "PROOF_SEARCH_EXHAUSTED", "theorem_name": theorem_name,
             "proof_strategy": None, "generated_lean_path": None,
             "source_artifact_path": None, "generated_lean_sha256": None, "import_closure": None,
-            "axiom_dependencies": [], "diagnostics": [],
+            "axiom_dependencies": [], "diagnostics": [], "proof_attempts": [],
             "novelty_status": "NOT_ESTABLISHED_LIBRARY_OR_LITERATURE_NOVELTY_NOT_CHECKED",
         }
         for attempt, tactic in enumerate(TACTIC_PORTFOLIOS[problem["domain"]], start=1):
@@ -259,23 +259,57 @@ def run_discovery(problems: list[dict[str, str]], engine_dir: Path, output_path:
             record["generated_lean_path"] = relative.as_posix()
             record["generated_lean_sha256"] = source_digest
             record["proof_strategy"] = tactic
+
+            attempt_artifact_dir = output_path.parent / "general-mathematical-discovery" / "attempts"
+            attempt_artifact_dir.mkdir(parents=True, exist_ok=True)
+            attempt_artifact = attempt_artifact_dir / f"{problem_hash}-{attempt:02d}.lean"
+            attempt_artifact.write_bytes(source.encode("utf-8"))
+            attempt_artifact_path = attempt_artifact.relative_to(output_path.parent).as_posix()
+            if sha256_bytes(attempt_artifact.read_bytes()) != source_digest:
+                record["status"] = "UNKNOWN"
+                record["diagnostics"].append("retained Lean attempt source digest mismatch")
+                break
+            attempt_record = {
+                "strategy": tactic,
+                "status": "RUNNING",
+                "source_artifact_path": attempt_artifact_path,
+                "source_sha256": source_digest,
+            }
+            record["proof_attempts"].append(attempt_record)
             try:
                 checked = run_isolated(["lake", "env", "lean", "--trust=0", relative.as_posix()], lean_dir, timeout_seconds=180)
             except subprocess.TimeoutExpired:
+                attempt_record["status"] = "UNKNOWN"
+                attempt_record["failure_reason"] = "Lean checker timeout"
                 record["status"] = "UNKNOWN"
                 record["diagnostics"].append(f"Lean checker timeout during tactic {tactic}")
                 break
             except (OSError, RuntimeError) as error:
+                attempt_record["status"] = "UNKNOWN"
+                attempt_record["failure_reason"] = str(error)
                 record["status"] = "UNKNOWN"
                 record["diagnostics"].append(str(error))
                 break
             after = sha256_bytes(full_path.read_bytes())
             if after != source_digest:
+                attempt_record["status"] = "UNKNOWN"
+                attempt_record["failure_reason"] = "generated Lean source changed during isolated checking"
                 record["status"] = "UNKNOWN"
                 record["diagnostics"].append("generated Lean source changed during isolated checking")
                 break
             if checked.returncode != 0:
-                record["diagnostics"].append(f"{tactic}: proof attempt rejected (exit {checked.returncode})")
+                stdout_tail = checked.stdout[-2000:]
+                stderr_tail = checked.stderr[-4000:]
+                attempt_record.update({
+                    "status": "REJECTED",
+                    "exit_code": checked.returncode,
+                    "stdout_tail": stdout_tail,
+                    "stderr_tail": stderr_tail,
+                })
+                detail = stderr_tail.strip() or stdout_tail.strip() or "Lean returned no diagnostic output"
+                record["diagnostics"].append(
+                    f"{tactic}: proof attempt rejected (exit {checked.returncode}): {detail[-3000:]}"
+                )
                 record["proof_strategy"] = None
                 continue
             try:
@@ -283,10 +317,14 @@ def run_discovery(problems: list[dict[str, str]], engine_dir: Path, output_path:
                 validate_axiom_dependencies(dependencies, allowed_axioms)
                 closure = import_closure_digest(lean_dir, relative.as_posix())
             except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:
+                attempt_record["status"] = "UNKNOWN"
+                attempt_record["failure_reason"] = f"proof compiled but proof audit is inconclusive: {error}"
                 record["status"] = "UNKNOWN"
                 record["diagnostics"].append(f"proof compiled but proof audit is inconclusive: {error}")
                 break
             if sha256_bytes(full_path.read_bytes()) != source_digest:
+                attempt_record["status"] = "UNKNOWN"
+                attempt_record["failure_reason"] = "generated Lean source digest mismatch after axiom/import audit"
                 record["status"] = "UNKNOWN"
                 record["diagnostics"].append("generated Lean source digest mismatch after axiom/import audit")
                 break
@@ -299,6 +337,7 @@ def run_discovery(problems: list[dict[str, str]], engine_dir: Path, output_path:
                 record["status"] = "UNKNOWN"
                 record["diagnostics"].append("retained Lean proof source artifact digest mismatch")
                 break
+            attempt_record["status"] = "FORMALLY_PROVEN"
             record["status"] = "FORMALLY_PROVEN"
             record["axiom_dependencies"] = dependencies
             record["import_closure"] = closure
