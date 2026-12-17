@@ -1,6 +1,9 @@
-# Pinned CI stack; Python 3.11, Ubuntu 24.04
+# Pinned CI stack for Python 3.11; includes Meeko's runtime dependencies.
 numpy==1.26.4
+scipy==1.16.3
 rdkit==2025.9.4
 biopython==1.86
+gemmi==0.7.5
+tqdm==4.70.2
 meeko==0.8.0
 vina==1.2.7
