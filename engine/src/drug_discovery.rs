@@ -197,7 +197,10 @@ fn selectivity_index(wild_type: &ParsedMeasurement, mutant: &ParsedMeasurement) 
         "status": status,
         "relation": relation,
         "value": ratio,
-        "formula": "IC50_WILDTYPE / IC50_MUTANT"
+        "formula": "IC50_WILDTYPE / IC50_MUTANT",
+        "numeric_basis": "RATIO_OF_REPORTED_CENTRAL_IC50_VALUES",
+        "uncertainty_propagation": "NOT_COMPUTED",
+        "statistical_confidence_bound": "NOT_ESTABLISHED"
     })
 }
 
@@ -344,6 +347,8 @@ pub fn prioritize_assay_candidates_json(input_raw: &str) -> Result<Value, String
             "primary_rank_metric": "LOWER_EXACT_MUTANT_IC50_IS_BETTER",
             "mutant_pic50_formula": "-log10(IC50 in molar)",
             "selectivity_index_formula": "IC50_WILDTYPE / IC50_EGFR_L858R_T790M",
+            "selectivity_index_basis": "RATIO_OF_REPORTED_CENTRAL_IC50_VALUES; UNCERTAINTY_NOT_PROPAGATED",
+            "statistical_confidence_bound": "NOT_ESTABLISHED",
             "unit_normalization": "M, mM, uM/µM/μM, and nM normalized to uM before comparison",
             "censored_measurements": "Values reported with > or < are retained as bounds and excluded from exact potency ranking.",
             "cross_study_pooling": false,
@@ -356,7 +361,7 @@ pub fn prioritize_assay_candidates_json(input_raw: &str) -> Result<Value, String
             "top_synthesized_selectivity_index": top_novel["selectivity_index"],
             "reference_osimertinib_mutant_ic50_uM": osimertinib_um,
             "top_synthesized_ic50_fold_higher_than_osimertinib": fold_higher_ic50_than_osimertinib,
-            "interpretation": "The selected synthesized analogue has the lowest exact mutant IC50 among the new analogues in this study. It is less potent than the osimertinib reference on the mutant assay, while its wild-type selectivity is reported only as a lower bound."
+            "interpretation": "The selected synthesized analogue has the lowest exact mutant IC50 among the new analogues in this study. It is less potent than the osimertinib reference on the mutant assay. Its wild-type selectivity ratio is a lower bound on reported central point estimates only; measurement uncertainty is not propagated and this is not a statistical confidence bound."
         },
         "human_review_status": "PENDING_HUMAN_REVIEW",
         "independent_transcription_review": "REQUIRED",
@@ -368,6 +373,7 @@ pub fn prioritize_assay_candidates_json(input_raw: &str) -> Result<Value, String
         "limitations": [
             "This run reproduces and ranks measurements transcribed from one published primary study; MIZAN did not originate these compounds or perform the experiments.",
             "The source transcription must be independently checked against the article table and source material before the result is accepted as research knowledge.",
+            "Selectivity ratios use reported central IC50 values only; uncertainty is not propagated and no statistical confidence bound is established.",
             "A biochemical mutant-selectivity result is not proof of cellular efficacy, tumour penetration, pharmacokinetics, toxicity, clinical benefit, or safety.",
             "This EGFR L858R/T790M model is not interchangeable with EGFRvIII or the adult glioblastoma target in the current MIZAN disease registry.",
             "The output is a reproducible lead-triage result, not a calibrated accuracy benchmark or a validated drug-discovery predictor."
@@ -461,7 +467,7 @@ pub fn build_research_dossier(report: &Value) -> Result<ResearchDossier, String>
                 premises: vec!["The wild-type value is reported as a right-censored lower bound.".into()],
             },
             ResearchHypothesis {
-                hypothesis_id: "H-6A-OUTPOTENTS-OSIMERTINIB".into(),
+                hypothesis_id: "H-6A-OUTRANKS-OSIMERTINIB".into(),
                 statement: "Compound 6a is more potent than osimertinib against EGFR L858R/T790M in the reported assay.".into(),
                 premises: vec!["Lower exact IC50 indicates greater potency within the same assay context.".into()],
             },
@@ -601,6 +607,8 @@ mod tests {
         let inactive = rows.iter().find(|row| row["candidate_id"] == "6b").unwrap();
         assert!((six_a["selectivity_index"]["value"].as_f64().unwrap() - (100.0 / 0.46)).abs() < 1e-9);
         assert_eq!(six_a["selectivity_index"]["status"], "LOWER_BOUND");
+        assert_eq!(six_a["selectivity_index"]["uncertainty_propagation"], "NOT_COMPUTED");
+        assert_eq!(six_a["selectivity_index"]["statistical_confidence_bound"], "NOT_ESTABLISHED");
         assert!((osimertinib["mutant_ic50"]["normalized_value_uM"].as_f64().unwrap() - 0.00783).abs() < 1e-12);
         assert!((osimertinib["selectivity_index"]["value"].as_f64().unwrap() - 8.429118774).abs() < 0.01);
         assert!((afatinib["selectivity_index"]["value"].as_f64().unwrap() - 0.110778443).abs() < 0.001);
