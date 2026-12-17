@@ -1,0 +1,591 @@
+{
+  "schema_id": "MIZAN-DRUG-DISCOVERY-ASSAY-TRIAGE-v1",
+  "schema_version": 1,
+  "study": {
+    "study_id": "kothayer-2023-egfr-l858r-t790m-table-2",
+    "source_id": "kothayer-2023-table-2",
+    "title": "Triple targeting of mutant EGFR L858R/T790M, COX-2, and 15-LOX: design and synthesis of novel quinazolinone tethered phenyl urea derivatives for anti-inflammatory and anticancer evaluation",
+    "authors": "Hend Kothayer, Samar Rezq, Ahmed S. Abdelkhalek, Damian G. Romero, Samar S. Elbaramawi",
+    "publication": "Journal of Enzyme Inhibition and Medicinal Chemistry",
+    "publication_date": "2023",
+    "doi": "10.1080/14756366.2023.2199166",
+    "source_url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC10114980/",
+    "publisher_url": "https://doi.org/10.1080/14756366.2023.2199166",
+    "source_locator": "Table 2, printed page 10",
+    "license": "CC-BY-4.0",
+    "transcription_status": "SOURCE_TABLE_TRANSCRIBED_REQUIRES_INDEPENDENT_REVIEW",
+    "source_scope": "Published in-vitro EGFR L858R/T790M and wild-type IC50 measurements; this is a literature reproduction case, not a new MIZAN experiment."
+  },
+  "target": {
+    "target_id": "EGFR_L858R_T790M",
+    "gene_symbol": "EGFR",
+    "variant": "L858R/T790M",
+    "organism": "Homo sapiens",
+    "assay_context": "IN_VITRO_ENZYME_INHIBITION",
+    "comparator_target_id": "EGFR_WILDTYPE",
+    "disease_context": "EGFR-mutant resistance biology discussed in the paper in the context of non-small cell lung cancer; not a general cancer indication and not the same as MIZAN's glioblastoma EGFRvIII registry target."
+  },
+  "candidates": [
+    {
+      "candidate_id": "6a",
+      "candidate_name": "1-(1-methyl-4-oxo-1,4-dihydroquinazolin-3(2H)-yl)-3-phenylurea",
+      "candidate_class": "SYNTHESIZED_ANALOG",
+      "structural_description": "R1=H; R2=H",
+      "machine_readable_smiles": null,
+      "identity_note": "Literature compound code/name and article-reported structural description only; no machine-readable structure is asserted by this example."
+    },
+    {
+      "candidate_id": "6b",
+      "candidate_name": "Compound 6b",
+      "candidate_class": "SYNTHESIZED_ANALOG",
+      "structural_description": "R1=H; R2=CH3",
+      "machine_readable_smiles": null,
+      "identity_note": "Literature compound code/name and article-reported structural description only; no machine-readable structure is asserted by this example."
+    },
+    {
+      "candidate_id": "6c",
+      "candidate_name": "Compound 6c",
+      "candidate_class": "SYNTHESIZED_ANALOG",
+      "structural_description": "R1=H; R2=C6H5",
+      "machine_readable_smiles": null,
+      "identity_note": "Literature compound code/name and article-reported structural description only; no machine-readable structure is asserted by this example."
+    },
+    {
+      "candidate_id": "6d",
+      "candidate_name": "Compound 6d",
+      "candidate_class": "SYNTHESIZED_ANALOG",
+      "structural_description": "R1=H; R2=4-fluorophenyl",
+      "machine_readable_smiles": null,
+      "identity_note": "Literature compound code/name and article-reported structural description only; no machine-readable structure is asserted by this example."
+    },
+    {
+      "candidate_id": "6e",
+      "candidate_name": "Compound 6e",
+      "candidate_class": "SYNTHESIZED_ANALOG",
+      "structural_description": "R1=H; R2=4-nitrophenyl",
+      "machine_readable_smiles": null,
+      "identity_note": "Literature compound code/name and article-reported structural description only; no machine-readable structure is asserted by this example."
+    },
+    {
+      "candidate_id": "6f",
+      "candidate_name": "Compound 6f",
+      "candidate_class": "SYNTHESIZED_ANALOG",
+      "structural_description": "R1=H; R2=4-methoxyphenyl",
+      "machine_readable_smiles": null,
+      "identity_note": "Literature compound code/name and article-reported structural description only; no machine-readable structure is asserted by this example."
+    },
+    {
+      "candidate_id": "6g",
+      "candidate_name": "Compound 6g",
+      "candidate_class": "SYNTHESIZED_ANALOG",
+      "structural_description": "R1=OCH3; R2=H",
+      "machine_readable_smiles": null,
+      "identity_note": "Literature compound code/name and article-reported structural description only; no machine-readable structure is asserted by this example."
+    },
+    {
+      "candidate_id": "6h",
+      "candidate_name": "Compound 6h",
+      "candidate_class": "SYNTHESIZED_ANALOG",
+      "structural_description": "R1=OCH3; R2=C6H5",
+      "machine_readable_smiles": null,
+      "identity_note": "Literature compound code/name and article-reported structural description only; no machine-readable structure is asserted by this example."
+    },
+    {
+      "candidate_id": "6i",
+      "candidate_name": "Compound 6i",
+      "candidate_class": "SYNTHESIZED_ANALOG",
+      "structural_description": "R1=OCH3; R2=4-nitrophenyl",
+      "machine_readable_smiles": null,
+      "identity_note": "Literature compound code/name and article-reported structural description only; no machine-readable structure is asserted by this example."
+    },
+    {
+      "candidate_id": "6j",
+      "candidate_name": "Compound 6j",
+      "candidate_class": "SYNTHESIZED_ANALOG",
+      "structural_description": "R1=OCH3; R2=4-methoxyphenyl",
+      "machine_readable_smiles": null,
+      "identity_note": "Literature compound code/name and article-reported structural description only; no machine-readable structure is asserted by this example."
+    },
+    {
+      "candidate_id": "6k",
+      "candidate_name": "Compound 6k",
+      "candidate_class": "SYNTHESIZED_ANALOG",
+      "structural_description": "R1=F; R2=H",
+      "machine_readable_smiles": null,
+      "identity_note": "Literature compound code/name and article-reported structural description only; no machine-readable structure is asserted by this example."
+    },
+    {
+      "candidate_id": "6l",
+      "candidate_name": "Compound 6l",
+      "candidate_class": "SYNTHESIZED_ANALOG",
+      "structural_description": "R1=F; R2=CH3",
+      "machine_readable_smiles": null,
+      "identity_note": "Literature compound code/name and article-reported structural description only; no machine-readable structure is asserted by this example."
+    },
+    {
+      "candidate_id": "6m",
+      "candidate_name": "Compound 6m",
+      "candidate_class": "SYNTHESIZED_ANALOG",
+      "structural_description": "R1=F; R2=C6H5",
+      "machine_readable_smiles": null,
+      "identity_note": "Literature compound code/name and article-reported structural description only; no machine-readable structure is asserted by this example."
+    },
+    {
+      "candidate_id": "6n",
+      "candidate_name": "Compound 6n",
+      "candidate_class": "SYNTHESIZED_ANALOG",
+      "structural_description": "R1=F; R2=reported by article Scheme 1; exact textual substituent notation requires source-image review",
+      "machine_readable_smiles": null,
+      "identity_note": "Literature compound code/name and article-reported structural description only; no machine-readable structure is asserted by this example."
+    },
+    {
+      "candidate_id": "6o",
+      "candidate_name": "Compound 6o",
+      "candidate_class": "SYNTHESIZED_ANALOG",
+      "structural_description": "R1=F; R2=4-nitrophenyl",
+      "machine_readable_smiles": null,
+      "identity_note": "Literature compound code/name and article-reported structural description only; no machine-readable structure is asserted by this example."
+    },
+    {
+      "candidate_id": "6p",
+      "candidate_name": "Compound 6p",
+      "candidate_class": "SYNTHESIZED_ANALOG",
+      "structural_description": "R1=F; R2=4-methoxyphenyl",
+      "machine_readable_smiles": null,
+      "identity_note": "Literature compound code/name and article-reported structural description only; no machine-readable structure is asserted by this example."
+    },
+    {
+      "candidate_id": "osimertinib",
+      "candidate_name": "Osimertinib",
+      "candidate_class": "REFERENCE_COMPARATOR",
+      "structural_description": "Published reference inhibitor in Table 2",
+      "machine_readable_smiles": null,
+      "identity_note": "Literature compound code/name and article-reported structural description only; no machine-readable structure is asserted by this example."
+    },
+    {
+      "candidate_id": "afatinib",
+      "candidate_name": "Afatinib",
+      "candidate_class": "REFERENCE_COMPARATOR",
+      "structural_description": "Published reference inhibitor in Table 2",
+      "machine_readable_smiles": null,
+      "identity_note": "Literature compound code/name and article-reported structural description only; no machine-readable structure is asserted by this example."
+    }
+  ],
+  "measurements": [
+    {
+      "measurement_id": "6a-egfr-wt-ic50",
+      "candidate_id": "6a",
+      "target_context": "EGFR_WT",
+      "endpoint": "IC50",
+      "relation": ">",
+      "value": 100,
+      "unit": "uM",
+      "source_id": "kothayer-2023-table-2",
+      "source_locator": "Table 2, printed page 10"
+    },
+    {
+      "measurement_id": "6a-egfr-l858r-t790m-ic50",
+      "candidate_id": "6a",
+      "target_context": "EGFR_L858R_T790M",
+      "endpoint": "IC50",
+      "relation": "=",
+      "value": 0.46,
+      "unit": "uM",
+      "reported_plus_minus": 1.11,
+      "source_id": "kothayer-2023-table-2",
+      "source_locator": "Table 2, printed page 10"
+    },
+    {
+      "measurement_id": "6b-egfr-wt-ic50",
+      "candidate_id": "6b",
+      "target_context": "EGFR_WT",
+      "endpoint": "IC50",
+      "relation": ">",
+      "value": 100,
+      "unit": "uM",
+      "source_id": "kothayer-2023-table-2",
+      "source_locator": "Table 2, printed page 10"
+    },
+    {
+      "measurement_id": "6b-egfr-l858r-t790m-ic50",
+      "candidate_id": "6b",
+      "target_context": "EGFR_L858R_T790M",
+      "endpoint": "IC50",
+      "relation": ">",
+      "value": 100,
+      "unit": "uM",
+      "source_id": "kothayer-2023-table-2",
+      "source_locator": "Table 2, printed page 10"
+    },
+    {
+      "measurement_id": "6c-egfr-wt-ic50",
+      "candidate_id": "6c",
+      "target_context": "EGFR_WT",
+      "endpoint": "IC50",
+      "relation": ">",
+      "value": 100,
+      "unit": "uM",
+      "source_id": "kothayer-2023-table-2",
+      "source_locator": "Table 2, printed page 10"
+    },
+    {
+      "measurement_id": "6c-egfr-l858r-t790m-ic50",
+      "candidate_id": "6c",
+      "target_context": "EGFR_L858R_T790M",
+      "endpoint": "IC50",
+      "relation": "=",
+      "value": 7.93,
+      "unit": "uM",
+      "reported_plus_minus": 1.11,
+      "source_id": "kothayer-2023-table-2",
+      "source_locator": "Table 2, printed page 10"
+    },
+    {
+      "measurement_id": "6d-egfr-wt-ic50",
+      "candidate_id": "6d",
+      "target_context": "EGFR_WT",
+      "endpoint": "IC50",
+      "relation": ">",
+      "value": 100,
+      "unit": "uM",
+      "source_id": "kothayer-2023-table-2",
+      "source_locator": "Table 2, printed page 10"
+    },
+    {
+      "measurement_id": "6d-egfr-l858r-t790m-ic50",
+      "candidate_id": "6d",
+      "target_context": "EGFR_L858R_T790M",
+      "endpoint": "IC50",
+      "relation": "=",
+      "value": 5.57,
+      "unit": "uM",
+      "reported_plus_minus": 1.78,
+      "source_id": "kothayer-2023-table-2",
+      "source_locator": "Table 2, printed page 10"
+    },
+    {
+      "measurement_id": "6e-egfr-wt-ic50",
+      "candidate_id": "6e",
+      "target_context": "EGFR_WT",
+      "endpoint": "IC50",
+      "relation": "=",
+      "value": 48.69,
+      "unit": "uM",
+      "reported_plus_minus": 3.47,
+      "source_id": "kothayer-2023-table-2",
+      "source_locator": "Table 2, printed page 10"
+    },
+    {
+      "measurement_id": "6e-egfr-l858r-t790m-ic50",
+      "candidate_id": "6e",
+      "target_context": "EGFR_L858R_T790M",
+      "endpoint": "IC50",
+      "relation": "=",
+      "value": 5.48,
+      "unit": "uM",
+      "reported_plus_minus": 1.33,
+      "source_id": "kothayer-2023-table-2",
+      "source_locator": "Table 2, printed page 10"
+    },
+    {
+      "measurement_id": "6f-egfr-wt-ic50",
+      "candidate_id": "6f",
+      "target_context": "EGFR_WT",
+      "endpoint": "IC50",
+      "relation": ">",
+      "value": 100,
+      "unit": "uM",
+      "source_id": "kothayer-2023-table-2",
+      "source_locator": "Table 2, printed page 10"
+    },
+    {
+      "measurement_id": "6f-egfr-l858r-t790m-ic50",
+      "candidate_id": "6f",
+      "target_context": "EGFR_L858R_T790M",
+      "endpoint": "IC50",
+      "relation": ">",
+      "value": 100,
+      "unit": "uM",
+      "source_id": "kothayer-2023-table-2",
+      "source_locator": "Table 2, printed page 10"
+    },
+    {
+      "measurement_id": "6g-egfr-wt-ic50",
+      "candidate_id": "6g",
+      "target_context": "EGFR_WT",
+      "endpoint": "IC50",
+      "relation": ">",
+      "value": 100,
+      "unit": "uM",
+      "source_id": "kothayer-2023-table-2",
+      "source_locator": "Table 2, printed page 10"
+    },
+    {
+      "measurement_id": "6g-egfr-l858r-t790m-ic50",
+      "candidate_id": "6g",
+      "target_context": "EGFR_L858R_T790M",
+      "endpoint": "IC50",
+      "relation": "=",
+      "value": 8.14,
+      "unit": "uM",
+      "reported_plus_minus": 1.07,
+      "source_id": "kothayer-2023-table-2",
+      "source_locator": "Table 2, printed page 10"
+    },
+    {
+      "measurement_id": "6h-egfr-wt-ic50",
+      "candidate_id": "6h",
+      "target_context": "EGFR_WT",
+      "endpoint": "IC50",
+      "relation": ">",
+      "value": 100,
+      "unit": "uM",
+      "source_id": "kothayer-2023-table-2",
+      "source_locator": "Table 2, printed page 10"
+    },
+    {
+      "measurement_id": "6h-egfr-l858r-t790m-ic50",
+      "candidate_id": "6h",
+      "target_context": "EGFR_L858R_T790M",
+      "endpoint": "IC50",
+      "relation": "=",
+      "value": 23.69,
+      "unit": "uM",
+      "reported_plus_minus": 3.54,
+      "source_id": "kothayer-2023-table-2",
+      "source_locator": "Table 2, printed page 10"
+    },
+    {
+      "measurement_id": "6i-egfr-wt-ic50",
+      "candidate_id": "6i",
+      "target_context": "EGFR_WT",
+      "endpoint": "IC50",
+      "relation": ">",
+      "value": 100,
+      "unit": "uM",
+      "source_id": "kothayer-2023-table-2",
+      "source_locator": "Table 2, printed page 10"
+    },
+    {
+      "measurement_id": "6i-egfr-l858r-t790m-ic50",
+      "candidate_id": "6i",
+      "target_context": "EGFR_L858R_T790M",
+      "endpoint": "IC50",
+      "relation": "=",
+      "value": 51.45,
+      "unit": "uM",
+      "reported_plus_minus": 4.58,
+      "source_id": "kothayer-2023-table-2",
+      "source_locator": "Table 2, printed page 10"
+    },
+    {
+      "measurement_id": "6j-egfr-wt-ic50",
+      "candidate_id": "6j",
+      "target_context": "EGFR_WT",
+      "endpoint": "IC50",
+      "relation": ">",
+      "value": 100,
+      "unit": "uM",
+      "source_id": "kothayer-2023-table-2",
+      "source_locator": "Table 2, printed page 10"
+    },
+    {
+      "measurement_id": "6j-egfr-l858r-t790m-ic50",
+      "candidate_id": "6j",
+      "target_context": "EGFR_L858R_T790M",
+      "endpoint": "IC50",
+      "relation": "=",
+      "value": 4.03,
+      "unit": "uM",
+      "reported_plus_minus": 1.43,
+      "source_id": "kothayer-2023-table-2",
+      "source_locator": "Table 2, printed page 10"
+    },
+    {
+      "measurement_id": "6k-egfr-wt-ic50",
+      "candidate_id": "6k",
+      "target_context": "EGFR_WT",
+      "endpoint": "IC50",
+      "relation": ">",
+      "value": 100,
+      "unit": "uM",
+      "source_id": "kothayer-2023-table-2",
+      "source_locator": "Table 2, printed page 10"
+    },
+    {
+      "measurement_id": "6k-egfr-l858r-t790m-ic50",
+      "candidate_id": "6k",
+      "target_context": "EGFR_L858R_T790M",
+      "endpoint": "IC50",
+      "relation": ">",
+      "value": 100,
+      "unit": "uM",
+      "source_id": "kothayer-2023-table-2",
+      "source_locator": "Table 2, printed page 10"
+    },
+    {
+      "measurement_id": "6l-egfr-wt-ic50",
+      "candidate_id": "6l",
+      "target_context": "EGFR_WT",
+      "endpoint": "IC50",
+      "relation": ">",
+      "value": 100,
+      "unit": "uM",
+      "source_id": "kothayer-2023-table-2",
+      "source_locator": "Table 2, printed page 10"
+    },
+    {
+      "measurement_id": "6l-egfr-l858r-t790m-ic50",
+      "candidate_id": "6l",
+      "target_context": "EGFR_L858R_T790M",
+      "endpoint": "IC50",
+      "relation": "=",
+      "value": 17.04,
+      "unit": "uM",
+      "reported_plus_minus": 1.4,
+      "source_id": "kothayer-2023-table-2",
+      "source_locator": "Table 2, printed page 10"
+    },
+    {
+      "measurement_id": "6m-egfr-wt-ic50",
+      "candidate_id": "6m",
+      "target_context": "EGFR_WT",
+      "endpoint": "IC50",
+      "relation": ">",
+      "value": 100,
+      "unit": "uM",
+      "source_id": "kothayer-2023-table-2",
+      "source_locator": "Table 2, printed page 10"
+    },
+    {
+      "measurement_id": "6m-egfr-l858r-t790m-ic50",
+      "candidate_id": "6m",
+      "target_context": "EGFR_L858R_T790M",
+      "endpoint": "IC50",
+      "relation": "=",
+      "value": 4.07,
+      "unit": "uM",
+      "reported_plus_minus": 3.7,
+      "source_id": "kothayer-2023-table-2",
+      "source_locator": "Table 2, printed page 10"
+    },
+    {
+      "measurement_id": "6n-egfr-wt-ic50",
+      "candidate_id": "6n",
+      "target_context": "EGFR_WT",
+      "endpoint": "IC50",
+      "relation": ">",
+      "value": 100,
+      "unit": "uM",
+      "source_id": "kothayer-2023-table-2",
+      "source_locator": "Table 2, printed page 10"
+    },
+    {
+      "measurement_id": "6n-egfr-l858r-t790m-ic50",
+      "candidate_id": "6n",
+      "target_context": "EGFR_L858R_T790M",
+      "endpoint": "IC50",
+      "relation": "=",
+      "value": 13.52,
+      "unit": "uM",
+      "reported_plus_minus": 2.22,
+      "source_id": "kothayer-2023-table-2",
+      "source_locator": "Table 2, printed page 10"
+    },
+    {
+      "measurement_id": "6o-egfr-wt-ic50",
+      "candidate_id": "6o",
+      "target_context": "EGFR_WT",
+      "endpoint": "IC50",
+      "relation": "=",
+      "value": 52.44,
+      "unit": "uM",
+      "reported_plus_minus": 1.25,
+      "source_id": "kothayer-2023-table-2",
+      "source_locator": "Table 2, printed page 10"
+    },
+    {
+      "measurement_id": "6o-egfr-l858r-t790m-ic50",
+      "candidate_id": "6o",
+      "target_context": "EGFR_L858R_T790M",
+      "endpoint": "IC50",
+      "relation": "=",
+      "value": 36.05,
+      "unit": "uM",
+      "reported_plus_minus": 2.58,
+      "source_id": "kothayer-2023-table-2",
+      "source_locator": "Table 2, printed page 10"
+    },
+    {
+      "measurement_id": "6p-egfr-wt-ic50",
+      "candidate_id": "6p",
+      "target_context": "EGFR_WT",
+      "endpoint": "IC50",
+      "relation": ">",
+      "value": 100,
+      "unit": "uM",
+      "source_id": "kothayer-2023-table-2",
+      "source_locator": "Table 2, printed page 10"
+    },
+    {
+      "measurement_id": "6p-egfr-l858r-t790m-ic50",
+      "candidate_id": "6p",
+      "target_context": "EGFR_L858R_T790M",
+      "endpoint": "IC50",
+      "relation": "=",
+      "value": 5.41,
+      "unit": "uM",
+      "reported_plus_minus": 3.21,
+      "source_id": "kothayer-2023-table-2",
+      "source_locator": "Table 2, printed page 10"
+    },
+    {
+      "measurement_id": "osimertinib-egfr-wt-ic50",
+      "candidate_id": "osimertinib",
+      "target_context": "EGFR_WT",
+      "endpoint": "IC50",
+      "relation": "=",
+      "value": 66.04,
+      "unit": "nM",
+      "reported_plus_minus": 2.33,
+      "source_id": "kothayer-2023-table-2",
+      "source_locator": "Table 2, printed page 10"
+    },
+    {
+      "measurement_id": "osimertinib-egfr-l858r-t790m-ic50",
+      "candidate_id": "osimertinib",
+      "target_context": "EGFR_L858R_T790M",
+      "endpoint": "IC50",
+      "relation": "=",
+      "value": 7.83,
+      "unit": "nM",
+      "reported_plus_minus": 1.35,
+      "source_id": "kothayer-2023-table-2",
+      "source_locator": "Table 2, printed page 10"
+    },
+    {
+      "measurement_id": "afatinib-egfr-wt-ic50",
+      "candidate_id": "afatinib",
+      "target_context": "EGFR_WT",
+      "endpoint": "IC50",
+      "relation": "=",
+      "value": 3.7,
+      "unit": "nM",
+      "reported_plus_minus": 1.47,
+      "source_id": "kothayer-2023-table-2",
+      "source_locator": "Table 2, printed page 10"
+    },
+    {
+      "measurement_id": "afatinib-egfr-l858r-t790m-ic50",
+      "candidate_id": "afatinib",
+      "target_context": "EGFR_L858R_T790M",
+      "endpoint": "IC50",
+      "relation": "=",
+      "value": 33.4,
+      "unit": "nM",
+      "reported_plus_minus": 1.76,
+      "source_id": "kothayer-2023-table-2",
+      "source_locator": "Table 2, printed page 10"
+    }
+  ]
+}
