@@ -515,6 +515,8 @@ jobs:
           assert triage["candidate_results"][0]["candidate_id"] == "osimertinib"
           six_a = next(row for row in triage["candidate_results"] if row["candidate_id"] == "6a")
           assert six_a["selectivity_index"]["status"] == "LOWER_BOUND"
+          assert triage["selection_method"]["potency_rank_basis"] == "REPORTED_CENTRAL_IC50_VALUES"
+          assert triage["selection_method"]["potency_rank_uncertainty"] == "NOT_PROPAGATED"
           assert six_a["selectivity_index"]["numeric_basis"] == "RATIO_OF_REPORTED_CENTRAL_IC50_VALUES"
           assert six_a["selectivity_index"]["uncertainty_propagation"] == "NOT_COMPUTED"
           assert six_a["selectivity_index"]["statistical_confidence_bound"] == "NOT_ESTABLISHED"
