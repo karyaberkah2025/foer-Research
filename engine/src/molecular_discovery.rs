@@ -121,7 +121,10 @@ pub fn build_research_dossier(report: &Value) -> Result<ResearchDossier, String>
     let id = required(lead, "candidate_id", "lead")?.to_string();
     let smiles = required(lead, "canonical_smiles", "lead")?.to_string();
     let inchi = required(lead, "inchi_key", "lead")?.to_string();
-    let score = lead["docking"]["EGFR_WT_KINASE"]["vina_score_kcal_mol"].as_f64().unwrap();
+    let egfr_docking = &lead["docking"]["EGFR_WT_KINASE"];
+    let score = egfr_docking["median_vina_score_kcal_mol"].as_f64().unwrap();
+    let min_score = egfr_docking["minimum_vina_score_kcal_mol"].as_f64().unwrap();
+    let max_score = egfr_docking["maximum_vina_score_kcal_mol"].as_f64().unwrap();
     let her2_score = lead["docking"]["HER2_COUNTERSCREEN"]["vina_score_kcal_mol"].as_f64()
         .ok_or("lead is missing HER2 counter-screen score")?;
     let control_score = report["reference_control"]["docking"]["EGFR_WT_KINASE"]["vina_score_kcal_mol"]
