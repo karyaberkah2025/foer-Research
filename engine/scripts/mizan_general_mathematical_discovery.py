@@ -250,6 +250,7 @@ def run_discovery(problems: list[dict[str, str]], engine_dir: Path, output_path:
                 "import Mizan\n\n"
                 f"/-- Generated proof attempt for {problem['problem_id']}; source is content-addressed. -/\n"
                 f"theorem {theorem_name} : {problem['statement']} := by\n"
+                "  repeat intro\n"
                 f"  {tactic}\n\n"
                 f"#print axioms {theorem_name}\n"
             )
