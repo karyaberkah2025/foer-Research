@@ -259,7 +259,7 @@ mod tests {
                     "vina_score_kcal_mol":-7.0,"median_vina_score_kcal_mol":-7.0,
                     "minimum_vina_score_kcal_mol":-7.3,"maximum_vina_score_kcal_mol":-6.7,
                     "conformer_scores":{"751A_831A":-7.1,"751A_831B":-7.3,"751B_831A":-6.9,"751B_831B":-6.7}
-                },"HER2_COUNTERSCREEN":{"vina_score_kcal_mol":-6.2}}
+                },"HER2_COUNTERSCREEN":{"vina_score_kcal_mol":-6.2,"conformer_count":1,"conformer_scores":{"single":-6.2}}}
             }],
             "reference_control":{"candidate_id":"CTRL-ERLOTINIB","docking":{"EGFR_WT_KINASE":{"vina_score_kcal_mol":-7.3}}},
             "admet":{"status":"DESCRIPTOR_HEURISTICS_ONLY_FULL_ADMET_UNKNOWN","bbb_penetration":"UNKNOWN_NOT_PREDICTED","solubility":"UNKNOWN_NOT_PREDICTED","permeability":"UNKNOWN_NOT_PREDICTED","cyp_inhibition":"UNKNOWN_NOT_PREDICTED","herg":"UNKNOWN_NOT_PREDICTED","genotoxicity":"UNKNOWN_NOT_PREDICTED","hepatotoxicity":"UNKNOWN_NOT_PREDICTED"},
