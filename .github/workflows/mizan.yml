@@ -139,6 +139,31 @@ jobs:
           lake build Mizan
         working-directory: engine/lean
 
+      - name: Unit-test mathematical discovery and cross-domain campaign validators
+        run: python3 -m unittest discover -s scripts -p 'test_mizan_*.py' -v
+
+      - name: Discover and formally prove candidates across three mathematical domains
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/mizan_general_mathematical_discovery.py --self-test --output .mizan/general-mathematical-discovery.json
+          python3 - <<'PY'
+          import json, pathlib
+          p = pathlib.Path(".mizan/general-mathematical-discovery.json")
+          d = json.loads(p.read_text(encoding="utf-8"))
+          assert d["schema_id"] == "MIZAN-GENERAL-MATHEMATICAL-DISCOVERY-v1"
+          assert d["status"] == "MATHEMATICAL_DISCOVERY_COMPLETED"
+          assert d["input_problem_count"] == 3
+          assert d["formally_proven_count"] == 3
+          assert d["unknown_count"] == 0
+          assert {item["domain"] for item in d["results"]} == {"number_theory", "algebra", "combinatorics"}
+          assert all(item["status"] == "FORMALLY_PROVEN" for item in d["results"])
+          assert all(len(item["generated_lean_sha256"]) == 64 for item in d["results"])
+          assert all(len(item["import_closure"]["source_sha256"]) == 64 and len(item["import_closure"]["olean_sha256"]) == 64 for item in d["results"])
+          assert all(item["source_artifact_path"] and (p.parent / item["source_artifact_path"]).is_file() for item in d["results"])
+          print("three-domain Lean proof search, axiom audits, source retention, and import-closure hashes verified")
+          PY
+
       - name: Verify Rust toolchain
         run: |
           rustc --version
@@ -1204,6 +1229,10 @@ jobs:
           print("392 structures, explicit four-model EGFR altloc docking, dual-receptor Vina screen, ADMET unknowns, adversarial evidence, Human Authority gate, and dossier ledger persistence verified")
           PY
 
+      - name: Verify integrated mathematics and GBM research campaign
+        run: |
+          python3 scripts/mizan_cross_domain_campaign.py             --math-report .mizan/general-mathematical-discovery.json             --molecular-report .mizan/gbm-egfr-computational-discovery.json             --integration-report .mizan/gbm-egfr-dossier-integration.json             --ledger-verification .mizan/gbm-dossier-ledger-verification.json             --ledger-history .mizan/gbm-dossier-ledger-history.json             --output .mizan/mizan-cross-domain-research-campaign.json
+
       - name: Upload GBM computational discovery report
         uses: actions/upload-artifact@v4
         with:
@@ -1214,5 +1243,8 @@ jobs:
             engine/.mizan/knowledge.sqlite3
             engine/.mizan/gbm-dossier-ledger-verification.json
             engine/.mizan/gbm-dossier-ledger-history.json
+            engine/.mizan/general-mathematical-discovery.json
+            engine/.mizan/general-mathematical-discovery/
+            engine/.mizan/mizan-cross-domain-research-campaign.json
           if-no-files-found: error
           retention-days: 30
