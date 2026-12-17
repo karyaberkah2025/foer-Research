@@ -67,6 +67,7 @@ class GeneralMathematicalDiscoveryTests(unittest.TestCase):
                     return subprocess.CompletedProcess(command, 0, "Lean (version 4.19.0)\n", "")
                 if command[:4] == ["lake", "env", "lean", "--trust=0"]:
                     source = (Path(cwd) / command[-1]).read_text(encoding="utf-8")
+                    assert "  repeat intro\\n" in source
                     import re
                     theorem = re.search(r"theorem (mizan_discovered_[A-Za-z0-9_]+)", source).group(1)
                     return subprocess.CompletedProcess(command, 0, f"'{theorem}' does not depend on any axioms\n", "")
