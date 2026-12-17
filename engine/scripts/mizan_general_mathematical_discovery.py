@@ -360,3 +360,6 @@ def main(argv: list[str] | None = None) -> int:
     except (DiscoveryError, OSError, RuntimeError, json.JSONDecodeError, subprocess.TimeoutExpired) as error:
         print(f"mathematical discovery failed closed: {error}", file=sys.stderr)
         return 2
+
+if __name__ == "__main__":
+    raise SystemExit(main())
