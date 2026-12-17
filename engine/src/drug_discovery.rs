@@ -16,6 +16,7 @@ use std::collections::{BTreeMap, BTreeSet};
 const SCHEMA_ID: &str = "MIZAN-DRUG-DISCOVERY-ASSAY-TRIAGE-v1";
 const MUTANT_TARGET: &str = "EGFR_L858R_T790M";
 const WILDTYPE_TARGET: &str = "EGFR_WT";
+const DOSSIER_STUDY_ID: &str = "kothayer-2023-egfr-l858r-t790m-table-2";
 
 #[derive(Debug, Clone)]
 struct ParsedMeasurement {
@@ -345,6 +346,8 @@ pub fn prioritize_assay_candidates_json(input_raw: &str) -> Result<Value, String
         "candidate_results": candidate_results,
         "selection_method": {
             "primary_rank_metric": "LOWER_EXACT_MUTANT_IC50_IS_BETTER",
+            "potency_rank_basis": "REPORTED_CENTRAL_IC50_VALUES",
+            "potency_rank_uncertainty": "NOT_PROPAGATED",
             "mutant_pic50_formula": "-log10(IC50 in molar)",
             "selectivity_index_formula": "IC50_WILDTYPE / IC50_EGFR_L858R_T790M",
             "selectivity_index_basis": "RATIO_OF_REPORTED_CENTRAL_IC50_VALUES; UNCERTAINTY_NOT_PROPAGATED",
@@ -373,7 +376,7 @@ pub fn prioritize_assay_candidates_json(input_raw: &str) -> Result<Value, String
         "limitations": [
             "This run reproduces and ranks measurements transcribed from one published primary study; MIZAN did not originate these compounds or perform the experiments.",
             "The source transcription must be independently checked against the article table and source material before the result is accepted as research knowledge.",
-            "Selectivity ratios use reported central IC50 values only; uncertainty is not propagated and no statistical confidence bound is established.",
+            "Potency ranks and selectivity ratios use reported central IC50 values only; measurement uncertainty is not propagated into ranking or ratios, and no statistical confidence bound is established.",
             "A biochemical mutant-selectivity result is not proof of cellular efficacy, tumour penetration, pharmacokinetics, toxicity, clinical benefit, or safety.",
             "This EGFR L858R/T790M model is not interchangeable with EGFRvIII or the adult glioblastoma target in the current MIZAN disease registry.",
             "The output is a reproducible lead-triage result, not a calibrated accuracy benchmark or a validated drug-discovery predictor."
@@ -384,6 +387,12 @@ pub fn prioritize_assay_candidates_json(input_raw: &str) -> Result<Value, String
 pub fn build_research_dossier(report: &Value) -> Result<ResearchDossier, String> {
     let study = report.get("study").ok_or("triage report is missing study metadata")?;
     let study_id = required_text(report, "study_id", "triage report")?.to_string();
+    if study_id != DOSSIER_STUDY_ID {
+        return Err(format!("v1 research dossier template is pinned to study {DOSSIER_STUDY_ID}; received {study_id}"));
+    }
+    if required_text(&report["summary"], "top_synthesized_analogue", "triage summary")? != "6a" {
+        return Err("v1 research dossier template requires compound 6a to be the top synthesized analogue".into());
+    }
     let rows = report.get("candidate_results").and_then(Value::as_array)
         .ok_or("triage report is missing candidate_results")?;
     let six_a = rows.iter().find(|row| row["candidate_id"].as_str() == Some("6a"))
@@ -590,6 +599,8 @@ mod tests {
         assert_eq!(report["report_status"], "ASSAY_BASED_CANDIDATE_TRIAGE_REPRODUCED");
         assert_eq!(report["summary"]["top_synthesized_analogue"], "6a");
         assert_eq!(report["summary"]["top_synthesized_mutant_ic50_uM"], 0.46);
+        assert_eq!(report["selection_method"]["potency_rank_basis"], "REPORTED_CENTRAL_IC50_VALUES");
+        assert_eq!(report["selection_method"]["potency_rank_uncertainty"], "NOT_PROPAGATED");
         assert_eq!(report["candidate_results"][0]["candidate_id"], "osimertinib");
         let six_a = report["candidate_results"].as_array().unwrap().iter()
             .find(|row| row["candidate_id"] == "6a").unwrap();
@@ -631,6 +642,13 @@ mod tests {
         input["measurements"][0]["source_id"] = json!("unrelated-source");
         assert!(prioritize_assay_candidates_json(&input.to_string())
             .unwrap_err().contains("not linked to the declared study source"));
+    }
+
+    #[test]
+    fn rejects_dossier_template_when_study_identity_differs() {
+        let mut report = prioritize_assay_candidates_json(fixture()).unwrap();
+        report["study_id"] = json!("unrelated-study");
+        assert!(build_research_dossier(&report).unwrap_err().contains("template is pinned to study"));
     }
 
     #[test]
