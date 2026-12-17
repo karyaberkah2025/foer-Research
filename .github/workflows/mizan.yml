@@ -489,6 +489,44 @@ jobs:
           assert verify["status"] == "RESEARCH_DOSSIER_CHAIN_VALID"
           print("registry-to-source-linked research dossier, four methodologies, human-pending state, and append-only ledger verification passed")
           PY
+      - name: Reproduce published EGFR mutant assay triage and persist lead dossier
+        shell: bash
+        run: |
+          cargo test --locked drug_discovery::tests -- --test-threads=1
+          cargo run --locked -- drug-discovery-prioritize examples/research/egfr-l858r-t790m-assay-triage.json > .mizan/egfr-l858r-t790m-triage.json
+          cargo run --locked -- research-list 100 > .mizan/research-list-after-drug-triage.json
+          cargo run --locked -- research-verify > .mizan/research-verify-after-drug-triage.json
+          python3 - <<'PY'
+          import json, pathlib
+          root = pathlib.Path(".mizan")
+          run = json.loads((root / "egfr-l858r-t790m-triage.json").read_text())
+          triage = run["triage_report"]
+          dossier = run["dossier"]
+          assert run["status"] == "DRUG_DISCOVERY_ASSAY_TRIAGE_RECORDED"
+          assert run["human_review_required"] is True
+          assert run["clinical_recommendation_generated"] is False
+          assert run["treatment_or_experiment_execution_authorized"] is False
+          assert triage["report_status"] == "ASSAY_BASED_CANDIDATE_TRIAGE_REPRODUCED"
+          assert triage["candidate_count"] == 18
+          assert triage["summary"]["top_synthesized_analogue"] == "6a"
+          assert abs(triage["summary"]["top_synthesized_mutant_ic50_uM"] - 0.46) < 1e-12
+          assert abs(triage["summary"]["reference_osimertinib_mutant_ic50_uM"] - 0.00783) < 1e-12
+          assert triage["candidate_results"][0]["candidate_id"] == "osimertinib"
+          six_a = next(row for row in triage["candidate_results"] if row["candidate_id"] == "6a")
+          assert six_a["selectivity_index"]["status"] == "LOWER_BOUND"
+          assert six_a["selectivity_index"]["value"] > 217.0
+          assert six_a["synthesized_analog_rank"] == 1
+          assert dossier["human_review_status"] == "PENDING_HUMAN_REVIEW"
+          assert dossier["drug_development"]["development_stage"] == "IN_VITRO"
+          assert dossier["drug_development"]["human_use_status"] == "NOT_FOR_HUMAN_USE"
+          assert len(dossier["analysis"]["methodology_trace"]) == 4
+          assert any(item["hypothesis_id"] == "H-6A-OUTPOTENTS-OSIMERTINIB" and item["disposition"].startswith("REFUTING_EVIDENCE") for item in dossier["analysis"]["hypothesis_assessments"])
+          history = json.loads((root / "research-list-after-drug-triage.json").read_text())
+          assert any(item["dossier_id"] == dossier["dossier_id"] for item in history["dossiers"])
+          verify = json.loads((root / "research-verify-after-drug-triage.json").read_text())
+          assert verify["status"] == "RESEARCH_DOSSIER_CHAIN_VALID"
+          print("published EGFR assay table reproduced; 6a ranked as top synthesized analogue; osimertinib remains more potent; source bounds preserved; human-pending dossier appended and ledger verified")
+          PY
       - name: Validate external S3 Object Lock WORM anchor client
         shell: bash
         run: |
