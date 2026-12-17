@@ -22,7 +22,7 @@
     "variant": "L858R/T790M",
     "organism": "Homo sapiens",
     "assay_context": "IN_VITRO_ENZYME_INHIBITION",
-    "comparator_target_id": "EGFR_WILDTYPE",
+    "comparator_target_id": "EGFR_WT",
     "disease_context": "EGFR-mutant resistance biology discussed in the paper in the context of non-small cell lung cancer; not a general cancer indication and not the same as MIZAN's glioblastoma EGFRvIII registry target."
   },
   "candidates": [
