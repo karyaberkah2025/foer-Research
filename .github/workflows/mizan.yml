@@ -155,7 +155,7 @@ jobs:
               "problem_id": item["problem_id"], "domain": item["domain"],
               "status": item["status"], "proof_strategy": item["proof_strategy"],
               "diagnostics": item["diagnostics"]
-          } for item in d["results"],], indent=2))
+          } for item in d["results"]], indent=2))
           assert d["schema_id"] == "MIZAN-GENERAL-MATHEMATICAL-DISCOVERY-v1"
           assert d["status"] == "MATHEMATICAL_DISCOVERY_COMPLETED"
           assert d["input_problem_count"] == 3
