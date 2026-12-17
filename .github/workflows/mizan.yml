@@ -1106,6 +1106,18 @@ jobs:
           assert len(report["ranked_by_egfr_wt_kinase_vina_score"]) == 8
           assert report["structures"]["EGFR_WT_KINASE"]["pdb"] == "1M17"
           assert report["structures"]["EGFR_WT_KINASE"]["mutation_status"] == "NO_MUTATIONS_REPORTED"
+          assert report["structures"]["EGFR_WT_KINASE"]["altloc_policy"] == "ENUMERATE_ALL_OBSERVED_CHAIN_CONFORMATIONS"
+          assert report["structures"]["EGFR_WT_KINASE"]["altloc_model_count"] == 4
+          assert {model["model_id"] for model in report["structures"]["EGFR_WT_KINASE"]["altloc_conformers"]} == {
+              "751A_831A", "751A_831B", "751B_831A", "751B_831B"
+          }
+          for candidate in report["ranked_by_egfr_wt_kinase_vina_score"]:
+              docking = candidate["docking"]["EGFR_WT_KINASE"]
+              assert docking["conformer_count"] == 4
+              assert len(docking["conformer_scores"]) == 4
+              assert docking["aggregation"] == "MEDIAN_ACROSS_ALL_EXPLICIT_ALTLOC_MODELS"
+              assert docking["minimum_vina_score_kcal_mol"] <= docking["median_vina_score_kcal_mol"]
+              assert docking["median_vina_score_kcal_mol"] <= docking["maximum_vina_score_kcal_mol"]
           assert report["structures"]["HER2_COUNTERSCREEN"]["pdb"] == "3PP0"
           assert report["admet"]["status"] == "DESCRIPTOR_HEURISTICS_ONLY_FULL_ADMET_UNKNOWN"
           assert report["experimental_validation"]["wet_lab_execution_by_mizan"] is False
@@ -1117,7 +1129,7 @@ jobs:
           assert len(integrated["dossier_record_sha256"]) == 64
           assert integrated["dossier"]["human_review_status"] == "PENDING_HUMAN_REVIEW"
           assert integrated["dossier"]["drug_development"]["development_stage"] == "TARGET_CONCEPT"
-          print("392-structure generation, 8-candidate dual-receptor Vina screen, ADMET unknowns, adversarial evidence, Human Authority gate, and dossier ledger persistence verified")
+          print("392 structures, explicit four-model EGFR altloc docking, dual-receptor Vina screen, ADMET unknowns, adversarial evidence, Human Authority gate, and dossier ledger persistence verified")
           PY
 
       - name: Upload GBM computational discovery report
