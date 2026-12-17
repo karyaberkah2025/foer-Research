@@ -28,147 +28,147 @@
   "candidates": [
     {
       "candidate_id": "6a",
-      "candidate_name": "1-(1-methyl-4-oxo-1,4-dihydroquinazolin-3(2H)-yl)-3-phenylurea",
+      "candidate_name": "Compound 6a (paper label)",
       "candidate_class": "SYNTHESIZED_ANALOG",
-      "structural_description": "R1=H; R2=H",
+      "structural_description": "NOT_NORMALIZED_PAPER_COMPOUND_LABEL_ONLY",
       "machine_readable_smiles": null,
-      "identity_note": "Literature compound code/name and article-reported structural description only; no machine-readable structure is asserted by this example."
+      "identity_note": "The publication's compound code is retained as the candidate identifier. Molecular structure representation has not been independently normalized or verified for this package."
     },
     {
       "candidate_id": "6b",
-      "candidate_name": "Compound 6b",
+      "candidate_name": "Compound 6b (paper label)",
       "candidate_class": "SYNTHESIZED_ANALOG",
-      "structural_description": "R1=H; R2=CH3",
+      "structural_description": "NOT_NORMALIZED_PAPER_COMPOUND_LABEL_ONLY",
       "machine_readable_smiles": null,
-      "identity_note": "Literature compound code/name and article-reported structural description only; no machine-readable structure is asserted by this example."
+      "identity_note": "The publication's compound code is retained as the candidate identifier. Molecular structure representation has not been independently normalized or verified for this package."
     },
     {
       "candidate_id": "6c",
-      "candidate_name": "Compound 6c",
+      "candidate_name": "Compound 6c (paper label)",
       "candidate_class": "SYNTHESIZED_ANALOG",
-      "structural_description": "R1=H; R2=C6H5",
+      "structural_description": "NOT_NORMALIZED_PAPER_COMPOUND_LABEL_ONLY",
       "machine_readable_smiles": null,
-      "identity_note": "Literature compound code/name and article-reported structural description only; no machine-readable structure is asserted by this example."
+      "identity_note": "The publication's compound code is retained as the candidate identifier. Molecular structure representation has not been independently normalized or verified for this package."
     },
     {
       "candidate_id": "6d",
-      "candidate_name": "Compound 6d",
+      "candidate_name": "Compound 6d (paper label)",
       "candidate_class": "SYNTHESIZED_ANALOG",
-      "structural_description": "R1=H; R2=4-fluorophenyl",
+      "structural_description": "NOT_NORMALIZED_PAPER_COMPOUND_LABEL_ONLY",
       "machine_readable_smiles": null,
-      "identity_note": "Literature compound code/name and article-reported structural description only; no machine-readable structure is asserted by this example."
+      "identity_note": "The publication's compound code is retained as the candidate identifier. Molecular structure representation has not been independently normalized or verified for this package."
     },
     {
       "candidate_id": "6e",
-      "candidate_name": "Compound 6e",
+      "candidate_name": "Compound 6e (paper label)",
       "candidate_class": "SYNTHESIZED_ANALOG",
-      "structural_description": "R1=H; R2=4-nitrophenyl",
+      "structural_description": "NOT_NORMALIZED_PAPER_COMPOUND_LABEL_ONLY",
       "machine_readable_smiles": null,
-      "identity_note": "Literature compound code/name and article-reported structural description only; no machine-readable structure is asserted by this example."
+      "identity_note": "The publication's compound code is retained as the candidate identifier. Molecular structure representation has not been independently normalized or verified for this package."
     },
     {
       "candidate_id": "6f",
-      "candidate_name": "Compound 6f",
+      "candidate_name": "Compound 6f (paper label)",
       "candidate_class": "SYNTHESIZED_ANALOG",
-      "structural_description": "R1=H; R2=4-methoxyphenyl",
+      "structural_description": "NOT_NORMALIZED_PAPER_COMPOUND_LABEL_ONLY",
       "machine_readable_smiles": null,
-      "identity_note": "Literature compound code/name and article-reported structural description only; no machine-readable structure is asserted by this example."
+      "identity_note": "The publication's compound code is retained as the candidate identifier. Molecular structure representation has not been independently normalized or verified for this package."
     },
     {
       "candidate_id": "6g",
-      "candidate_name": "Compound 6g",
+      "candidate_name": "Compound 6g (paper label)",
       "candidate_class": "SYNTHESIZED_ANALOG",
-      "structural_description": "R1=OCH3; R2=H",
+      "structural_description": "NOT_NORMALIZED_PAPER_COMPOUND_LABEL_ONLY",
       "machine_readable_smiles": null,
-      "identity_note": "Literature compound code/name and article-reported structural description only; no machine-readable structure is asserted by this example."
+      "identity_note": "The publication's compound code is retained as the candidate identifier. Molecular structure representation has not been independently normalized or verified for this package."
     },
     {
       "candidate_id": "6h",
-      "candidate_name": "Compound 6h",
+      "candidate_name": "Compound 6h (paper label)",
       "candidate_class": "SYNTHESIZED_ANALOG",
-      "structural_description": "R1=OCH3; R2=C6H5",
+      "structural_description": "NOT_NORMALIZED_PAPER_COMPOUND_LABEL_ONLY",
       "machine_readable_smiles": null,
-      "identity_note": "Literature compound code/name and article-reported structural description only; no machine-readable structure is asserted by this example."
+      "identity_note": "The publication's compound code is retained as the candidate identifier. Molecular structure representation has not been independently normalized or verified for this package."
     },
     {
       "candidate_id": "6i",
-      "candidate_name": "Compound 6i",
+      "candidate_name": "Compound 6i (paper label)",
       "candidate_class": "SYNTHESIZED_ANALOG",
-      "structural_description": "R1=OCH3; R2=4-nitrophenyl",
+      "structural_description": "NOT_NORMALIZED_PAPER_COMPOUND_LABEL_ONLY",
       "machine_readable_smiles": null,
-      "identity_note": "Literature compound code/name and article-reported structural description only; no machine-readable structure is asserted by this example."
+      "identity_note": "The publication's compound code is retained as the candidate identifier. Molecular structure representation has not been independently normalized or verified for this package."
     },
     {
       "candidate_id": "6j",
-      "candidate_name": "Compound 6j",
+      "candidate_name": "Compound 6j (paper label)",
       "candidate_class": "SYNTHESIZED_ANALOG",
-      "structural_description": "R1=OCH3; R2=4-methoxyphenyl",
+      "structural_description": "NOT_NORMALIZED_PAPER_COMPOUND_LABEL_ONLY",
       "machine_readable_smiles": null,
-      "identity_note": "Literature compound code/name and article-reported structural description only; no machine-readable structure is asserted by this example."
+      "identity_note": "The publication's compound code is retained as the candidate identifier. Molecular structure representation has not been independently normalized or verified for this package."
     },
     {
       "candidate_id": "6k",
-      "candidate_name": "Compound 6k",
+      "candidate_name": "Compound 6k (paper label)",
       "candidate_class": "SYNTHESIZED_ANALOG",
-      "structural_description": "R1=F; R2=H",
+      "structural_description": "NOT_NORMALIZED_PAPER_COMPOUND_LABEL_ONLY",
       "machine_readable_smiles": null,
-      "identity_note": "Literature compound code/name and article-reported structural description only; no machine-readable structure is asserted by this example."
+      "identity_note": "The publication's compound code is retained as the candidate identifier. Molecular structure representation has not been independently normalized or verified for this package."
     },
     {
       "candidate_id": "6l",
-      "candidate_name": "Compound 6l",
+      "candidate_name": "Compound 6l (paper label)",
       "candidate_class": "SYNTHESIZED_ANALOG",
-      "structural_description": "R1=F; R2=CH3",
+      "structural_description": "NOT_NORMALIZED_PAPER_COMPOUND_LABEL_ONLY",
       "machine_readable_smiles": null,
-      "identity_note": "Literature compound code/name and article-reported structural description only; no machine-readable structure is asserted by this example."
+      "identity_note": "The publication's compound code is retained as the candidate identifier. Molecular structure representation has not been independently normalized or verified for this package."
     },
     {
       "candidate_id": "6m",
-      "candidate_name": "Compound 6m",
+      "candidate_name": "Compound 6m (paper label)",
       "candidate_class": "SYNTHESIZED_ANALOG",
-      "structural_description": "R1=F; R2=C6H5",
+      "structural_description": "NOT_NORMALIZED_PAPER_COMPOUND_LABEL_ONLY",
       "machine_readable_smiles": null,
-      "identity_note": "Literature compound code/name and article-reported structural description only; no machine-readable structure is asserted by this example."
+      "identity_note": "The publication's compound code is retained as the candidate identifier. Molecular structure representation has not been independently normalized or verified for this package."
     },
     {
       "candidate_id": "6n",
-      "candidate_name": "Compound 6n",
+      "candidate_name": "Compound 6n (paper label)",
       "candidate_class": "SYNTHESIZED_ANALOG",
-      "structural_description": "R1=F; R2=reported by article Scheme 1; exact textual substituent notation requires source-image review",
+      "structural_description": "NOT_NORMALIZED_PAPER_COMPOUND_LABEL_ONLY",
       "machine_readable_smiles": null,
-      "identity_note": "Literature compound code/name and article-reported structural description only; no machine-readable structure is asserted by this example."
+      "identity_note": "The publication's compound code is retained as the candidate identifier. Molecular structure representation has not been independently normalized or verified for this package."
     },
     {
       "candidate_id": "6o",
-      "candidate_name": "Compound 6o",
+      "candidate_name": "Compound 6o (paper label)",
       "candidate_class": "SYNTHESIZED_ANALOG",
-      "structural_description": "R1=F; R2=4-nitrophenyl",
+      "structural_description": "NOT_NORMALIZED_PAPER_COMPOUND_LABEL_ONLY",
       "machine_readable_smiles": null,
-      "identity_note": "Literature compound code/name and article-reported structural description only; no machine-readable structure is asserted by this example."
+      "identity_note": "The publication's compound code is retained as the candidate identifier. Molecular structure representation has not been independently normalized or verified for this package."
     },
     {
       "candidate_id": "6p",
-      "candidate_name": "Compound 6p",
+      "candidate_name": "Compound 6p (paper label)",
       "candidate_class": "SYNTHESIZED_ANALOG",
-      "structural_description": "R1=F; R2=4-methoxyphenyl",
+      "structural_description": "NOT_NORMALIZED_PAPER_COMPOUND_LABEL_ONLY",
       "machine_readable_smiles": null,
-      "identity_note": "Literature compound code/name and article-reported structural description only; no machine-readable structure is asserted by this example."
+      "identity_note": "The publication's compound code is retained as the candidate identifier. Molecular structure representation has not been independently normalized or verified for this package."
     },
     {
       "candidate_id": "osimertinib",
-      "candidate_name": "Osimertinib",
+      "candidate_name": "Osimertinib (reference comparator)",
       "candidate_class": "REFERENCE_COMPARATOR",
-      "structural_description": "Published reference inhibitor in Table 2",
+      "structural_description": "NOT_NORMALIZED_PAPER_COMPOUND_LABEL_ONLY",
       "machine_readable_smiles": null,
-      "identity_note": "Literature compound code/name and article-reported structural description only; no machine-readable structure is asserted by this example."
+      "identity_note": "The publication's compound code is retained as the candidate identifier. Molecular structure representation has not been independently normalized or verified for this package."
     },
     {
       "candidate_id": "afatinib",
-      "candidate_name": "Afatinib",
+      "candidate_name": "Afatinib (reference comparator)",
       "candidate_class": "REFERENCE_COMPARATOR",
-      "structural_description": "Published reference inhibitor in Table 2",
+      "structural_description": "NOT_NORMALIZED_PAPER_COMPOUND_LABEL_ONLY",
       "machine_readable_smiles": null,
-      "identity_note": "Literature compound code/name and article-reported structural description only; no machine-readable structure is asserted by this example."
+      "identity_note": "The publication's compound code is retained as the candidate identifier. Molecular structure representation has not been independently normalized or verified for this package."
     }
   ],
   "measurements": [
