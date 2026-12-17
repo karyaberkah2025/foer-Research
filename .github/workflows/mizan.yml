@@ -515,13 +515,16 @@ jobs:
           assert triage["candidate_results"][0]["candidate_id"] == "osimertinib"
           six_a = next(row for row in triage["candidate_results"] if row["candidate_id"] == "6a")
           assert six_a["selectivity_index"]["status"] == "LOWER_BOUND"
+          assert six_a["selectivity_index"]["numeric_basis"] == "RATIO_OF_REPORTED_CENTRAL_IC50_VALUES"
+          assert six_a["selectivity_index"]["uncertainty_propagation"] == "NOT_COMPUTED"
+          assert six_a["selectivity_index"]["statistical_confidence_bound"] == "NOT_ESTABLISHED"
           assert six_a["selectivity_index"]["value"] > 217.0
           assert six_a["synthesized_analog_rank"] == 1
           assert dossier["human_review_status"] == "PENDING_HUMAN_REVIEW"
           assert dossier["drug_development"]["development_stage"] == "IN_VITRO"
           assert dossier["drug_development"]["human_use_status"] == "NOT_FOR_HUMAN_USE"
           assert len(dossier["analysis"]["methodology_trace"]) == 4
-          assert any(item["hypothesis_id"] == "H-6A-OUTPOTENTS-OSIMERTINIB" and item["disposition"].startswith("REFUTING_EVIDENCE") for item in dossier["analysis"]["hypothesis_assessments"])
+          assert any(item["hypothesis_id"] == "H-6A-OUTRANKS-OSIMERTINIB" and item["disposition"].startswith("REFUTING_EVIDENCE") for item in dossier["analysis"]["hypothesis_assessments"])
           history = json.loads((root / "research-list-after-drug-triage.json").read_text())
           assert any(item["dossier_id"] == dossier["dossier_id"] for item in history["dossiers"])
           verify = json.loads((root / "research-verify-after-drug-triage.json").read_text())
