@@ -492,6 +492,7 @@ jobs:
       - name: Reproduce published EGFR mutant assay triage and persist lead dossier
         shell: bash
         run: |
+          mkdir -p .mizan
           cargo test --locked drug_discovery::tests -- --test-threads=1
           cargo run --locked -- drug-discovery-prioritize examples/research/egfr-l858r-t790m-assay-triage.json > .mizan/egfr-l858r-t790m-triage.json
           cargo run --locked -- research-list 100 > .mizan/research-list-after-drug-triage.json
