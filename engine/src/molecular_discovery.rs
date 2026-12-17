@@ -54,9 +54,21 @@ fn validate(report: &Value) -> Result<(), String> {
     if model_ids != expected_models.to_vec() {
         return Err("EGFR alternate-location model set is incomplete or unexpected".into());
     }
+    let mut expected_egfr_ids: Vec<&str> = expected_models.to_vec();
+    expected_egfr_ids.sort_unstable();
     let her2 = &report["structures"]["HER2_COUNTERSCREEN"];
     if required(her2, "pdb", "HER2 structure")? != "3PP0" { return Err("HER2 counter-screen must be PDB 3PP0".into()); }
     digest(her2, "HER2 structure")?;
+    let her2_models = her2["altloc_conformers"].as_array()
+        .filter(|models| !models.is_empty())
+        .ok_or("HER2 alternate-location provenance must contain at least one model")?;
+    if her2["altloc_model_count"].as_u64() != Some(her2_models.len() as u64) {
+        return Err("HER2 alternate-location model count does not match provenance".into());
+    }
+    let mut expected_her2_ids: Vec<&str> = her2_models.iter()
+        .map(|model| required(model, "model_id", "HER2 alternate-location model"))
+        .collect::<Result<Vec<_>, _>>()?;
+    expected_her2_ids.sort_unstable();
     let ranked = report["ranked_by_egfr_wt_kinase_vina_score"].as_array()
         .filter(|rows| !rows.is_empty()).ok_or("report contains no generated candidate rankings")?;
     for row in ranked {
@@ -72,6 +84,11 @@ fn validate(report: &Value) -> Result<(), String> {
             .filter(|n| n.is_finite()).ok_or_else(|| format!("{id} is missing its maximum conformer score"))?;
         let conformer_scores = egfr_docking["conformer_scores"].as_object()
             .filter(|scores| scores.len() == 4).ok_or_else(|| format!("{id} must contain four EGFR conformer scores"))?;
+        let mut observed_egfr_ids: Vec<&str> = conformer_scores.keys().map(String::as_str).collect();
+        observed_egfr_ids.sort_unstable();
+        if observed_egfr_ids != expected_egfr_ids {
+            return Err(format!("{id} EGFR score IDs do not match the four receptor provenance models"));
+        }
         let mut values: Vec<f64> = conformer_scores.values()
             .map(|value| value.as_f64().filter(|number| number.is_finite())
                 .ok_or_else(|| format!("{id} contains a non-finite conformer score")))
@@ -90,6 +107,11 @@ fn validate(report: &Value) -> Result<(), String> {
         let her2_scores = her2_docking["conformer_scores"].as_object()
             .filter(|scores| !scores.is_empty())
             .ok_or_else(|| format!("{id} is missing HER2 conformer scores"))?;
+        let mut observed_her2_ids: Vec<&str> = her2_scores.keys().map(String::as_str).collect();
+        observed_her2_ids.sort_unstable();
+        if observed_her2_ids != expected_her2_ids {
+            return Err(format!("{id} HER2 score IDs do not match the receptor provenance models"));
+        }
         if her2_docking["conformer_count"].as_u64() != Some(her2_scores.len() as u64)
             || her2_scores.values().any(|value| value.as_f64().filter(|n| n.is_finite()).is_none()) {
             return Err(format!("{id} HER2 score summary does not reconcile to its conformer scores"));
@@ -250,7 +272,10 @@ mod tests {
                         {"model_id":"751B_831A"},{"model_id":"751B_831B"}
                     ]
                 },
-                "HER2_COUNTERSCREEN":{"pdb":"3PP0","sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}
+                "HER2_COUNTERSCREEN":{
+                    "pdb":"3PP0","sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                    "altloc_model_count":1,"altloc_conformers":[{"model_id":"single"}]
+                }
             },
             "ranked_by_egfr_wt_kinase_vina_score":[{
                 "candidate_id":"MZ-TEST","canonical_smiles":"CCO","inchi_key":"LFQSCWFLJHTTHZ-UHFFFAOYSA-N",
@@ -290,5 +315,12 @@ mod tests {
         let mut report=fixture();
         report["ranked_by_egfr_wt_kinase_vina_score"][0]["docking"]["EGFR_WT_KINASE"]["median_vina_score_kcal_mol"]=json!(-8.0);
         assert!(build_research_dossier(&report).unwrap_err().contains("do not reconcile"));
+    }
+    #[test] fn rejects_score_map_with_wrong_conformer_identity(){
+        let mut report=fixture();
+        report["ranked_by_egfr_wt_kinase_vina_score"][0]["docking"]["EGFR_WT_KINASE"]["conformer_scores"]["751A_831A"]=json!(-7.1);
+        report["ranked_by_egfr_wt_kinase_vina_score"][0]["docking"]["EGFR_WT_KINASE"]["conformer_scores"].as_object_mut().unwrap().remove("751B_831B");
+        report["ranked_by_egfr_wt_kinase"][0]["candidate_id"] = json!("MZ-TEST");
+        assert!(build_research_dossier(&report).unwrap_err().contains("score IDs"));
     }
 }
