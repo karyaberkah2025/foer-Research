@@ -39,6 +39,21 @@ fn validate(report: &Value) -> Result<(), String> {
         return Err("primary receptor must be wild-type EGFR PDB 1M17; do not relabel it EGFRvIII".into());
     }
     digest(egfr, "EGFR structure")?;
+    if egfr["altloc_policy"].as_str() != Some("ENUMERATE_ALL_OBSERVED_CHAIN_CONFORMATIONS")
+        || egfr["altloc_model_count"].as_u64() != Some(4) {
+        return Err("EGFR receptor must preserve all four observed 1M17 alternate-location models".into());
+    }
+    let altloc_models = egfr["altloc_conformers"].as_array()
+        .filter(|models| models.len() == 4)
+        .ok_or("EGFR alternate-location provenance must contain four models")?;
+    let mut model_ids: Vec<&str> = altloc_models.iter()
+        .map(|model| required(model, "model_id", "EGFR alternate-location model"))
+        .collect::<Result<Vec<_>, _>>()?;
+    model_ids.sort_unstable();
+    let expected_models = ["751A_831A", "751A_831B", "751B_831A", "751B_831B"];
+    if model_ids.as_slice() != expected_models {
+        return Err("EGFR alternate-location model set is incomplete or unexpected".into());
+    }
     let her2 = &report["structures"]["HER2_COUNTERSCREEN"];
     if required(her2, "pdb", "HER2 structure")? != "3PP0" { return Err("HER2 counter-screen must be PDB 3PP0".into()); }
     digest(her2, "HER2 structure")?;
@@ -48,9 +63,26 @@ fn validate(report: &Value) -> Result<(), String> {
         let id = required(row, "candidate_id", "candidate")?;
         required(row, "canonical_smiles", id)?;
         required(row, "inchi_key", id)?;
-        let score = row["docking"]["EGFR_WT_KINASE"]["vina_score_kcal_mol"].as_f64()
-            .filter(|n| n.is_finite()).ok_or_else(|| format!("{id} is missing a finite EGFR Vina score"))?;
-        let _ = score;
+        let egfr_docking = &row["docking"]["EGFR_WT_KINASE"];
+        let score = egfr_docking["median_vina_score_kcal_mol"].as_f64()
+            .filter(|n| n.is_finite()).ok_or_else(|| format!("{id} is missing a finite EGFR median Vina score"))?;
+        let min_score = egfr_docking["minimum_vina_score_kcal_mol"].as_f64()
+            .filter(|n| n.is_finite()).ok_or_else(|| format!("{id} is missing its minimum conformer score"))?;
+        let max_score = egfr_docking["maximum_vina_score_kcal_mol"].as_f64()
+            .filter(|n| n.is_finite()).ok_or_else(|| format!("{id} is missing its maximum conformer score"))?;
+        let conformer_scores = egfr_docking["conformer_scores"].as_object()
+            .filter(|scores| scores.len() == 4).ok_or_else(|| format!("{id} must contain four EGFR conformer scores"))?;
+        let mut values: Vec<f64> = conformer_scores.values()
+            .map(|value| value.as_f64().filter(|number| number.is_finite())
+                .ok_or_else(|| format!("{id} contains a non-finite conformer score")))
+            .collect::<Result<Vec<_>, _>>()?;
+        values.sort_by(f64::total_cmp);
+        let expected_median = (values[1] + values[2]) / 2.0;
+        if (score - expected_median).abs() > 0.00011
+            || (min_score - values[0]).abs() > 0.00011
+            || (max_score - values[3]).abs() > 0.00011 {
+            return Err(format!("{id} median/min/max do not reconcile to its four conformer scores"));
+        }
     }
     if required(&report["reference_control"], "candidate_id", "control")? != "CTRL-ERLOTINIB" {
         return Err("erlotinib reference control is required".into());
@@ -110,7 +142,7 @@ pub fn build_research_dossier(report: &Value) -> Result<ResearchDossier, String>
     let evidence = vec![
         ResearchEvidence { evidence_id:"E-UNMET-NEED".into(), hypothesis_id:"H-UNMET-NEED".into(), description:unmet.clone(), method:"SOURCE_GROUNDED_UNMET_NEED_REVIEW".into(), outcome:EvidenceOutcome::Supports, source_id:Some("gbm-nci-pdq".into()), source_chunk_id:None, source_page_or_folio:None, source_chunk_sha256:None },
         ResearchEvidence { evidence_id:"E-GENERATED-LIBRARY".into(), hypothesis_id:"H-GENERATED-STRUCTURES".into(), description:format!("RDKit enumerated {} canonical structures; {} passed descriptor/PAINS filters and {} were docked. Global novelty remains NOT_DATABASE_VERIFIED.", report["generation"]["enumerated_unique_structures"], report["generation"]["descriptor_filtered_count"], report["generation"]["docked_generated_candidates"]), method:"RDKit_FRAGMENT_ENUMERATION_AND_DESCRIPTOR_TRIAGE".into(), outcome:EvidenceOutcome::Supports, source_id:None, source_chunk_id:None, source_page_or_folio:None, source_chunk_sha256:None },
-        ResearchEvidence { evidence_id:"E-EGFR-DOCKING".into(), hypothesis_id:"H-DOCKING-PRIORITY".into(), description:format!("Virtual candidate {id} ranked first among the generated subset by Vina score {score} kcal/mol against wild-type EGFR PDB 1M17. Erlotinib reference score: {control_score} kcal/mol. Scores are not measured affinity or potency."), method:"MEEKO_AND_AUTODOCK_VINA_SCORING".into(), outcome:EvidenceOutcome::Supports, source_id:Some("pdb-egfr-1m17".into()), source_chunk_id:None, source_page_or_folio:None, source_chunk_sha256:None },
+        ResearchEvidence { evidence_id:"E-EGFR-DOCKING".into(), hypothesis_id:"H-DOCKING-PRIORITY".into(), description:format!("Virtual candidate {id} ranked first among the generated subset by median Vina score {score} kcal/mol across all four explicit 1M17 alternate-location models (range {min_score} to {max_score}). Erlotinib reference median: {control_score} kcal/mol. Scores are not measured affinity or potency."), method:"MEEKO_AND_AUTODOCK_VINA_SCORING".into(), outcome:EvidenceOutcome::Supports, source_id:Some("pdb-egfr-1m17".into()), source_chunk_id:None, source_page_or_folio:None, source_chunk_sha256:None },
         ResearchEvidence { evidence_id:"E-WT-MODEL-MISMATCH".into(), hypothesis_id:"H-EGFRVIII-SPECIFICITY".into(), description:"1M17 is wild-type EGFR and cannot establish EGFRvIII-specific binding or selectivity.".into(), method:"ADVERSARIAL_TARGET_MODEL_AUDIT".into(), outcome:EvidenceOutcome::Refutes, source_id:Some("pdb-egfr-1m17".into()), source_chunk_id:None, source_page_or_folio:None, source_chunk_sha256:None },
         ResearchEvidence { evidence_id:"E-HER2-COUNTERSCREEN".into(), hypothesis_id:"H-SELECTIVITY".into(), description:format!("HER2 PDB 3PP0 Vina score {her2_score} kcal/mol; raw scores across distinct receptors do not produce a calibrated selectivity ratio."), method:"EXPLORATORY_HER2_CROSS_DOCKING".into(), outcome:EvidenceOutcome::Inconclusive, source_id:Some("pdb-her2-3pp0".into()), source_chunk_id:None, source_page_or_folio:None, source_chunk_sha256:None },
         ResearchEvidence { evidence_id:"E-ADMET-UNKNOWN".into(), hypothesis_id:"H-ADMET".into(), description:"BBB, solubility, permeability, CYP, hERG, genotoxicity and hepatotoxicity remain UNKNOWN_NOT_PREDICTED; descriptors are not ADMET predictions.".into(), method:"ADMET_EPISTEMIC_GAP_AUDIT".into(), outcome:EvidenceOutcome::Inconclusive, source_id:None, source_chunk_id:None, source_page_or_folio:None, source_chunk_sha256:None },
@@ -195,13 +227,24 @@ mod tests {
             "disease":{"disease_id":"adult-glioblastoma","unmet_need":"test-only fixture"},
             "generation":{"mizan_generated_structures":true,"enumerated_unique_structures":392,"global_novelty_status":"NOT_DATABASE_VERIFIED","descriptor_filtered_count":218,"docked_generated_candidates":4},
             "structures":{
-                "EGFR_WT_KINASE":{"pdb":"1M17","mutation_status":"NO_MUTATIONS_REPORTED","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+                "EGFR_WT_KINASE":{
+                    "pdb":"1M17","mutation_status":"NO_MUTATIONS_REPORTED","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "altloc_policy":"ENUMERATE_ALL_OBSERVED_CHAIN_CONFORMATIONS","altloc_model_count":4,
+                    "altloc_conformers":[
+                        {"model_id":"751A_831A"},{"model_id":"751A_831B"},
+                        {"model_id":"751B_831A"},{"model_id":"751B_831B"}
+                    ]
+                },
                 "HER2_COUNTERSCREEN":{"pdb":"3PP0","sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}
             },
             "ranked_by_egfr_wt_kinase_vina_score":[{
                 "candidate_id":"MZ-TEST","canonical_smiles":"CCO","inchi_key":"LFQSCWFLJHTTHZ-UHFFFAOYSA-N",
                 "descriptors":{"molecular_weight":46.07,"cLogP":-0.001,"TPSA_A2":20.23,"QED":0.4},
-                "docking":{"EGFR_WT_KINASE":{"vina_score_kcal_mol":-7.1},"HER2_COUNTERSCREEN":{"vina_score_kcal_mol":-6.2}}
+                "docking":{"EGFR_WT_KINASE":{
+                    "vina_score_kcal_mol":-7.1,"median_vina_score_kcal_mol":-7.1,
+                    "minimum_vina_score_kcal_mol":-7.5,"maximum_vina_score_kcal_mol":-6.7,
+                    "conformer_scores":{"751A_831A":-7.1,"751A_831B":-7.3,"751B_831A":-6.9,"751B_831B":-6.7}
+                },"HER2_COUNTERSCREEN":{"vina_score_kcal_mol":-6.2}}
             }],
             "reference_control":{"candidate_id":"CTRL-ERLOTINIB","docking":{"EGFR_WT_KINASE":{"vina_score_kcal_mol":-7.3}}},
             "admet":{"status":"DESCRIPTOR_HEURISTICS_ONLY_FULL_ADMET_UNKNOWN","bbb_penetration":"UNKNOWN_NOT_PREDICTED","solubility":"UNKNOWN_NOT_PREDICTED","permeability":"UNKNOWN_NOT_PREDICTED","cyp_inhibition":"UNKNOWN_NOT_PREDICTED","herg":"UNKNOWN_NOT_PREDICTED","genotoxicity":"UNKNOWN_NOT_PREDICTED","hepatotoxicity":"UNKNOWN_NOT_PREDICTED"},
@@ -222,5 +265,10 @@ mod tests {
     #[test] fn rejects_admet_overclaim(){
         let mut report=fixture(); report["admet"]["bbb_penetration"]=json!("PREDICTED_PASS");
         assert!(build_research_dossier(&report).unwrap_err().contains("UNKNOWN_NOT_PREDICTED"));
+    }
+    #[test] fn rejects_incomplete_altloc_ensemble(){
+        let mut report=fixture();
+        report["structures"]["EGFR_WT_KINASE"]["altloc_model_count"]=json!(1);
+        assert!(build_research_dossier(&report).unwrap_err().contains("four observed"));
     }
 }
