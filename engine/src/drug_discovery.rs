@@ -507,7 +507,7 @@ pub fn build_research_dossier(report: &Value) -> Result<ResearchDossier, String>
             },
             ResearchEvidence {
                 evidence_id: "E-6A-VS-OSIMERTINIB".into(),
-                hypothesis_id: "H-6A-OUTPOTENTS-OSIMERTINIB".into(),
+                hypothesis_id: "H-6A-OUTRANKS-OSIMERTINIB".into(),
                 description: format!("Compound 6a has mutant IC50 {mutant_ic50} uM while the osimertinib comparator has {osimertinib_ic50} uM; the measured compound 6a IC50 is higher, so it is less potent in this assay."),
                 method: "ADVERSARIAL_TEST".into(),
                 outcome: EvidenceOutcome::Refutes,
