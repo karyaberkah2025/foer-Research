@@ -96,7 +96,7 @@ def prepare_structure(spec, work):
     model = next(structure.get_models())
     if spec["chain"] not in model:
         raise RuntimeError(f"{spec['pdb']} is missing chain {spec['chain']}")
-    ligand_atoms = [atom.coord for chain in model for residue in chain
+    ligand_atoms = [atom.coord for chain in model if chain.id == spec["chain"] for residue in chain
                     if residue.id[0] != " " and residue.resname.strip() == spec["ligand"]
                     for atom in residue.get_atoms() if atom.element not in {"H", "D"}]
     if not ligand_atoms:
