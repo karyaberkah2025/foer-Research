@@ -1073,9 +1073,9 @@ jobs:
           assert report["generation"]["enumerated_unique_structures"] == 392
           assert report["generation"]["docked_generated_candidates"] == 8
           assert len(report["ranked_by_egfr_wt_kinase_vina_score"]) == 8
-          assert report["structures"]["EGFR_WT_KINASE"]["pdb_id"] == "1M17"
+          assert report["structures"]["EGFR_WT_KINASE"]["pdb"] == "1M17"
           assert report["structures"]["EGFR_WT_KINASE"]["mutation_status"] == "NO_MUTATIONS_REPORTED"
-          assert report["structures"]["HER2_COUNTERSCREEN"]["pdb_id"] == "3PP0"
+          assert report["structures"]["HER2_COUNTERSCREEN"]["pdb"] == "3PP0"
           assert report["admet"]["status"] == "DESCRIPTOR_HEURISTICS_ONLY_FULL_ADMET_UNKNOWN"
           assert report["experimental_validation"]["wet_lab_execution_by_mizan"] is False
           assert report["governance"]["human_review_status"] == "PENDING_HUMAN_REVIEW"
