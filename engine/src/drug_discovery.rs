@@ -63,6 +63,9 @@ fn normalize_to_micromolar(value: f64, unit: &str) -> Result<f64, String> {
 }
 
 fn parse_measurements(input: &Value, study_id: &str) -> Result<BTreeMap<(String, String), ParsedMeasurement>, String> {
+    if required_text(&input["study"], "study_id", "study")? != study_id {
+        return Err("measurement provenance study_id does not match the declared study".into());
+    }
     let candidates = input
         .get("candidates")
         .and_then(Value::as_array)
