@@ -1106,6 +1106,8 @@ jobs:
           path: |
             engine/.mizan/artifact/knowledge.sqlite3
             engine/.mizan/corpus/khwarizmi-algebra-cc0-2026/
+            engine/.mizan/general-mathematical-discovery.json
+            engine/.mizan/general-mathematical-discovery/
           if-no-files-found: error
           include-hidden-files: true
           retention-days: 30
@@ -1230,8 +1232,14 @@ jobs:
           PY
 
       - name: Verify integrated mathematics and GBM research campaign
-        run: |
-          python3 scripts/mizan_cross_domain_campaign.py             --math-report .mizan/general-mathematical-discovery.json             --molecular-report .mizan/gbm-egfr-computational-discovery.json             --integration-report .mizan/gbm-egfr-dossier-integration.json             --ledger-verification .mizan/gbm-dossier-ledger-verification.json             --ledger-history .mizan/gbm-dossier-ledger-history.json             --output .mizan/mizan-cross-domain-research-campaign.json
+        run: >-
+          python3 scripts/mizan_cross_domain_campaign.py
+          --math-report .mizan/general-mathematical-discovery.json
+          --molecular-report .mizan/gbm-egfr-computational-discovery.json
+          --integration-report .mizan/gbm-egfr-dossier-integration.json
+          --ledger-verification .mizan/gbm-dossier-ledger-verification.json
+          --ledger-history .mizan/gbm-dossier-ledger-history.json
+          --output .mizan/mizan-cross-domain-research-campaign.json
 
       - name: Upload GBM computational discovery report
         uses: actions/upload-artifact@v4
