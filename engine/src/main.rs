@@ -3,6 +3,7 @@ mod capability_assurance;
 mod evidence_assurance_bridge;
 mod config;
 mod discovery;
+mod drug_discovery;
 mod formalization;
 mod human_report;
 mod ledger;
@@ -315,6 +316,39 @@ fn run_cli() -> i32 {
                 "human_review_required": true,
                 "no_clinical_recommendation": true
             })).expect("serialize disease research starter"));
+            0
+        }
+        "drug-discovery-prioritize" => {
+            if args.len() != 2 {
+                eprintln!("drug-discovery-prioritize syntax: drug-discovery-prioritize <assay-dataset.json>");
+                return 2;
+            }
+            let input_raw = match std::fs::read_to_string(&args[1]) {
+                Ok(value) => value,
+                Err(error) => { eprintln!("cannot read drug-discovery assay dataset {}: {error}", args[1]); return 2; }
+            };
+            let triage_report = match drug_discovery::prioritize_assay_candidates_json(&input_raw) {
+                Ok(value) => value,
+                Err(error) => { eprintln!("drug-discovery assay triage rejected: {error}"); return 1; }
+            };
+            let dossier = match drug_discovery::build_research_dossier(&triage_report) {
+                Ok(value) => value,
+                Err(error) => { eprintln!("drug-discovery research dossier rejected: {error}"); return 1; }
+            };
+            let dossier_record_sha256 = match ledger.record_research_dossier(&dossier) {
+                Ok(value) => value,
+                Err(error) => { eprintln!("drug-discovery dossier ledger append failed: {error}"); return 2; }
+            };
+            println!("{}", serde_json::to_string_pretty(&serde_json::json!({
+                "status": "DRUG_DISCOVERY_ASSAY_TRIAGE_RECORDED",
+                "triage_report": triage_report,
+                "dossier": dossier,
+                "dossier_record_sha256": dossier_record_sha256,
+                "human_review_required": true,
+                "human_disposition": "PENDING",
+                "clinical_recommendation_generated": false,
+                "treatment_or_experiment_execution_authorized": false
+            })).expect("serialize drug-discovery triage output"));
             0
         }
         "clinical-evidence-assess" => {
@@ -1407,6 +1441,7 @@ fn print_usage() {
     println!("        mizan aliquot-sequence <START_UP_TO_1E12> [MAX_TERMS_1_TO_1000]");
     println!("        mizan disease-targets [DISEASE_OR_TARGET_QUERY]");
     println!("        mizan disease-research-create DISEASE_ID");
+    println!("        mizan drug-discovery-prioritize ASSAY_DATASET_JSON");
     println!("        mizan clinical-evidence-assess RECORDS_JSON");
     println!("        mizan clinical-source-verify PACKET_JSON ORIGINAL_BYTES EXTRACTED_TEXT");
     println!("        mizan clinical-source-attestation-challenge VERIFIED_REPORTS_JSON SIGNER_ID");
