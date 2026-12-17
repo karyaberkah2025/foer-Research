@@ -106,9 +106,18 @@ class GeneralMathematicalDiscoveryTests(unittest.TestCase):
             with patch("mizan_general_mathematical_discovery.run_isolated", side_effect=fake_run), \
                  patch("mizan_general_mathematical_discovery.shutil_which", return_value="/usr/bin/bwrap"):
                 report = run_discovery([validate_problem(DEFAULT_PROBLEMS[0])], root, root / ".mizan/report.json")
-            self.assertEqual(report["results"][0]["status"], "PROOF_SEARCH_EXHAUSTED")
+            result = report["results"][0]
+            self.assertEqual(result["status"], "PROOF_SEARCH_EXHAUSTED")
             self.assertEqual(report["unknown_count"], 0)
             self.assertIn("Proof search exhaustion is not a counterexample", report["claim_boundary"][2])
+            self.assertEqual(len(result["proof_attempts"]), len(TACTIC_PORTFOLIOS["number_theory"]))
+            self.assertTrue(all(attempt["status"] == "REJECTED" for attempt in result["proof_attempts"]))
+            self.assertIn("unsolved goals", result["proof_attempts"][0]["stderr_tail"])
+            for attempt in result["proof_attempts"]:
+                retained = root / ".mizan" / attempt["source_artifact_path"]
+                self.assertTrue(retained.is_file())
+                import hashlib
+                self.assertEqual(hashlib.sha256(retained.read_bytes()).hexdigest(), attempt["source_sha256"])
 
 
 if __name__ == "__main__":
