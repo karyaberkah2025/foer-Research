@@ -379,7 +379,23 @@ def self_test():
     assert len({row["inchi_key"] for row in library}) == 392
     assert len(selected) == 12 and all(row["rule_filter_pass"] for row in selected)
     assert Chem.MolFromSmiles(PARENT_SMILES) is not None
+    synthetic = [
+        "ATOM      1  CA ACYS A 751      1.000   2.000   3.000  0.50 20.00           C",
+        "ATOM      2  CA BCYS A 751      1.100   2.100   3.100  0.50 20.00           C",
+        "ATOM      3  CA AASP A 831      4.000   5.000   6.000  0.50 20.00           C",
+        "ATOM      4  CA BASP A 831      4.100   5.100   6.100  0.50 20.00           C",
+    ]
+    with tempfile.TemporaryDirectory(prefix="mizan-altloc-selftest-") as tmp:
+        fixture = Path(tmp) / "altloc-fixture.pdb"
+        fixture.write_text("\\n".join(synthetic) + "\\n", encoding="ascii")
+        variants = receptor_altloc_variants(fixture, "A")
+        assert len(variants) == 4
+        assert {tuple(v["choices"].values()) for v in variants} == {
+            ("A", "A"), ("A", "B"), ("B", "A"), ("B", "B")
+        }
+        assert all(v["wanted_altloc"] for v in variants)
     print(json.dumps({"self_test": "PASS", "rdkit_version": rdBase.rdkitVersion,
+                      "altloc_models_tested": len(variants),
         "enumerated_unique": len(library), "property_filtered": sum(r["rule_filter_pass"] for r in library),
         "selected_for_docking": len(selected)}, indent=2))
 
