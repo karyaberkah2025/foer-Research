@@ -39,11 +39,11 @@ No weighted score, prediction, cross-study pooling, or hidden imputation is perf
 
 For the checked-in Table 2 transcription:
 - Compound 6a is the top-ranked synthesized analogue by exact mutant IC50: 0.46 µM.
-- Its wild-type IC50 is reported as >100 µM, producing a selectivity-index lower bound >217.39.
+- Its wild-type IC50 is reported as >100 µM, producing a nominal selectivity-ratio lower bound >217.39 from the reported central IC50 values. Uncertainty is not propagated, so this is not a statistical confidence bound.
 - Osimertinib remains more potent in the mutant assay: 7.83 nM (0.00783 µM), about 58.75-fold lower IC50 than compound 6a.
 - Afatinib is also more potent than 6a by mutant IC50 (33.40 nM), while the reported wild-type/mutant selectivity index is about 0.11.
 
-The useful research conclusion is therefore bounded: 6a is the strongest measured mutant-EGFR analogue among the new compounds in this particular table and has a high reported wild-type selectivity bound. It is not more potent than the osimertinib reference, and it is not established as a safe, effective, approved, or patient-benefiting medicine.
+The useful research conclusion is therefore bounded: 6a is the strongest measured mutant-EGFR analogue among the new compounds in this particular table and has a high nominal wild-type selectivity-ratio bound based on the reported central values; uncertainty is not propagated. It is not more potent than the osimertinib reference, and it is not established as a safe, effective, approved, or patient-benefiting medicine.
 
 ## Ledger and human authority
 
