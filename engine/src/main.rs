@@ -4,6 +4,7 @@ mod evidence_assurance_bridge;
 mod config;
 mod discovery;
 mod drug_discovery;
+mod molecular_discovery;
 mod formalization;
 mod human_report;
 mod ledger;
@@ -349,6 +350,39 @@ fn run_cli() -> i32 {
                 "clinical_recommendation_generated": false,
                 "treatment_or_experiment_execution_authorized": false
             })).expect("serialize drug-discovery triage output"));
+            0
+        }
+        "drug-discovery-integrate" => {
+            if args.len() != 2 {
+                eprintln!("drug-discovery-integrate syntax: drug-discovery-integrate <computed-report.json>");
+                return 2;
+            }
+            let report_raw = match std::fs::read_to_string(&args[1]) {
+                Ok(value) => value,
+                Err(error) => { eprintln!("cannot read molecular-discovery report {}: {error}", args[1]); return 2; }
+            };
+            let report: serde_json::Value = match serde_json::from_str(&report_raw) {
+                Ok(value) => value,
+                Err(error) => { eprintln!("invalid molecular-discovery report JSON: {error}"); return 2; }
+            };
+            let dossier = match molecular_discovery::build_research_dossier(&report) {
+                Ok(value) => value,
+                Err(error) => { eprintln!("molecular-discovery report rejected: {error}"); return 1; }
+            };
+            let dossier_record_sha256 = match ledger.record_research_dossier(&dossier) {
+                Ok(value) => value,
+                Err(error) => { eprintln!("molecular-discovery dossier ledger append failed: {error}"); return 2; }
+            };
+            println!("{}", serde_json::to_string_pretty(&serde_json::json!({
+                "status": "COMPUTATIONAL_DISCOVERY_DOSSIER_RECORDED",
+                "disease_id": "adult-glioblastoma",
+                "candidate_id": dossier.drug_development.as_ref().map(|plan| plan.candidate_id.clone()),
+                "dossier": dossier,
+                "dossier_record_sha256": dossier_record_sha256,
+                "human_review_status": "PENDING_HUMAN_REVIEW",
+                "human_use_status": "NOT_FOR_HUMAN_USE",
+                "experiment_or_treatment_authorized": false
+            })).expect("serialize computational discovery integration output"));
             0
         }
         "clinical-evidence-assess" => {
@@ -1442,6 +1476,7 @@ fn print_usage() {
     println!("        mizan disease-targets [DISEASE_OR_TARGET_QUERY]");
     println!("        mizan disease-research-create DISEASE_ID");
     println!("        mizan drug-discovery-prioritize ASSAY_DATASET_JSON");
+    println!("        mizan drug-discovery-integrate COMPUTATIONAL_REPORT_JSON");
     println!("        mizan clinical-evidence-assess RECORDS_JSON");
     println!("        mizan clinical-source-verify PACKET_JSON ORIGINAL_BYTES EXTRACTED_TEXT");
     println!("        mizan clinical-source-attestation-challenge VERIFIED_REPORTS_JSON SIGNER_ID");
