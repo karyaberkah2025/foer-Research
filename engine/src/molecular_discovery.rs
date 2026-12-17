@@ -241,8 +241,8 @@ mod tests {
                 "candidate_id":"MZ-TEST","canonical_smiles":"CCO","inchi_key":"LFQSCWFLJHTTHZ-UHFFFAOYSA-N",
                 "descriptors":{"molecular_weight":46.07,"cLogP":-0.001,"TPSA_A2":20.23,"QED":0.4},
                 "docking":{"EGFR_WT_KINASE":{
-                    "vina_score_kcal_mol":-7.1,"median_vina_score_kcal_mol":-7.1,
-                    "minimum_vina_score_kcal_mol":-7.5,"maximum_vina_score_kcal_mol":-6.7,
+                    "vina_score_kcal_mol":-7.0,"median_vina_score_kcal_mol":-7.0,
+                    "minimum_vina_score_kcal_mol":-7.3,"maximum_vina_score_kcal_mol":-6.7,
                     "conformer_scores":{"751A_831A":-7.1,"751A_831B":-7.3,"751B_831A":-6.9,"751B_831B":-6.7}
                 },"HER2_COUNTERSCREEN":{"vina_score_kcal_mol":-6.2}}
             }],
