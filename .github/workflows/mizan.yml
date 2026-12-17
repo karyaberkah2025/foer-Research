@@ -151,6 +151,11 @@ jobs:
           import json, pathlib
           p = pathlib.Path(".mizan/general-mathematical-discovery.json")
           d = json.loads(p.read_text(encoding="utf-8"))
+          print(json.dumps([{
+              "problem_id": item["problem_id"], "domain": item["domain"],
+              "status": item["status"], "proof_strategy": item["proof_strategy"],
+              "diagnostics": item["diagnostics"]
+          } for item in d["results"],], indent=2))
           assert d["schema_id"] == "MIZAN-GENERAL-MATHEMATICAL-DISCOVERY-v1"
           assert d["status"] == "MATHEMATICAL_DISCOVERY_COMPLETED"
           assert d["input_problem_count"] == 3
@@ -163,6 +168,17 @@ jobs:
           assert all(item["source_artifact_path"] and (p.parent / item["source_artifact_path"]).is_file() for item in d["results"])
           print("three-domain Lean proof search, axiom audits, source retention, and import-closure hashes verified")
           PY
+
+      - name: Upload mathematical proof-search diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mizan-math-proof-search-${{ github.sha }}
+          path: |
+            engine/.mizan/general-mathematical-discovery.json
+            engine/.mizan/general-mathematical-discovery/
+          if-no-files-found: warn
+          retention-days: 14
 
       - name: Verify Rust toolchain
         run: |
