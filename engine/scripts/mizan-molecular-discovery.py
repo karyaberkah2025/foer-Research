@@ -191,6 +191,8 @@ def prepare_structure(spec, work):
             "mean_occupancies": variant["mean_occupancies"],
             "receptor_sha256": hashlib.sha256(receptor.read_bytes()).hexdigest(),
             "receptor_path": receptor,
+            "grid_center_angstrom": [round(float(x), 3) for x in center],
+            "grid_size_angstrom": [24, 24, 24],
         })
     return {
         "pdb": spec["pdb"],
