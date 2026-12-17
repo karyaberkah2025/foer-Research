@@ -88,6 +88,17 @@ def download_pdb(url, path):
     path.write_bytes(raw)
     return hashlib.sha256(raw).hexdigest()
 
+def run_meeko(command, label, timeout):
+    try:
+        return subprocess.run(command, check=True, capture_output=True, text=True, timeout=timeout)
+    except subprocess.CalledProcessError as error:
+        raise RuntimeError(
+            f"{label} failed (exit {error.returncode})\n"
+            f"stdout:\n{error.stdout or ''}\n"
+            f"stderr:\n{error.stderr or ''}"
+        ) from error
+
+
 def prepare_structure(spec, work):
     from Bio.PDB import PDBIO, PDBParser, Select
     pdb = work / f"{spec['pdb']}.pdb"
@@ -114,9 +125,9 @@ def prepare_structure(spec, work):
     if clean.stat().st_size < 5000:
         raise RuntimeError("cleaned receptor is unexpectedly small")
     receptor = work / f"{spec['pdb']}-receptor.pdbqt"
-    subprocess.run(["mk_prepare_receptor.py", "--read_pdb", str(clean), "--write_pdbqt", str(receptor),
+    run_meeko(["mk_prepare_receptor.py", "--read_pdb", str(clean), "--write_pdbqt", str(receptor),
                     "--box_center", *[str(round(float(x), 3)) for x in center],
-                    "--box_size", "24", "24", "24"], check=True, capture_output=True, text=True, timeout=180)
+                    "--box_size", "24", "24", "24"], "Meeko receptor preparation", timeout=180)
     if not receptor.is_file() or receptor.stat().st_size < 1000:
         raise RuntimeError("Meeko did not create a usable receptor PDBQT")
     return {"pdb": spec["pdb"], "chain": spec["chain"], "resolution_angstrom": spec["resolution"],
@@ -137,8 +148,8 @@ def prepare_ligand(candidate, index, work):
         AllChem.UFFOptimizeMolecule(mol, maxIters=300)
     sdf, pdbqt = work / f"{candidate['candidate_id']}.sdf", work / f"{candidate['candidate_id']}.pdbqt"
     writer = Chem.SDWriter(str(sdf)); writer.write(mol); writer.close()
-    subprocess.run(["mk_prepare_ligand.py", "-i", str(sdf), "-o", str(pdbqt)],
-                   check=True, capture_output=True, text=True, timeout=90)
+    run_meeko(["mk_prepare_ligand.py", "-i", str(sdf), "-o", str(pdbqt)],
+              "Meeko ligand preparation", timeout=90)
     if not pdbqt.is_file() or pdbqt.stat().st_size < 100:
         raise RuntimeError("Meeko did not create ligand PDBQT")
     return pdbqt
