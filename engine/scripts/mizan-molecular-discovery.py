@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """MIZAN virtual hit generation and structure-based docking; research use only."""
 from __future__ import annotations
-import argparse, hashlib, json, math, subprocess, sys, tempfile, urllib.request
+import argparse, hashlib, itertools, json, math, statistics, subprocess, sys, tempfile, urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 from rdkit import Chem, rdBase
@@ -99,6 +99,46 @@ def run_meeko(command, label, timeout):
         ) from error
 
 
+def receptor_altloc_variants(clean_pdb, chain_id, max_models=16):
+    """Enumerate every observed alternate-location combination; never silently choose one."""
+    sites = {}
+    for line in clean_pdb.read_text(encoding="ascii", errors="replace").splitlines():
+        if not line.startswith("ATOM  ") or line[21] != chain_id or line[16] == " ":
+            continue
+        residue_id = f"{line[21]}:{line[22:26].strip()}{line[26].strip()}"
+        labels = sites.setdefault(residue_id, {})
+        occupancies = labels.setdefault(line[16], [])
+        try:
+            occupancies.append(float(line[54:60]))
+        except ValueError as error:
+            raise RuntimeError(f"invalid alternate-location occupancy at {residue_id}") from error
+    if not sites:
+        return [{"model_id": "single", "choices": {}, "wanted_altloc": None, "mean_occupancies": {}}]
+    model_count = math.prod(len(labels) for labels in sites.values())
+    if model_count > max_models:
+        raise RuntimeError(
+            f"{chain_id} has {len(sites)} alternate-location sites and {model_count} combinations; "
+            "review the structure rather than silently dropping conformers"
+        )
+    site_ids = sorted(sites)
+    variants = []
+    for labels in itertools.product(*(sorted(sites[site]) for site in site_ids)):
+        choices = dict(zip(site_ids, labels))
+        model_id = "_".join(f"{site.split(':', 1)[1]}{label}" for site, label in choices.items())
+        wanted = ",".join(f"{site}={label}" for site, label in choices.items())
+        occupancies = {
+            site: round(statistics.mean(sites[site][label]), 3)
+            for site, label in choices.items()
+        }
+        variants.append({
+            "model_id": model_id,
+            "choices": choices,
+            "wanted_altloc": wanted,
+            "mean_occupancies": occupancies,
+        })
+    return variants
+
+
 def prepare_structure(spec, work):
     from Bio.PDB import PDBIO, PDBParser, Select
     pdb = work / f"{spec['pdb']}.pdb"
@@ -118,22 +158,60 @@ def prepare_structure(spec, work):
     class ProteinChain(Select):
         def accept_chain(self, chain): return chain.id == spec["chain"]
         def accept_residue(self, residue): return residue.id[0] == " "
-        def accept_atom(self, atom): return atom.element not in {"H", "D"} and atom.get_altloc() in {" ", "A"}
+        # Preserve all alternate positions so Meeko can explicitly select each model.
+        def accept_atom(self, atom): return atom.element not in {"H", "D"}
 
     clean = work / f"{spec['pdb']}-protein.pdb"
-    writer = PDBIO(); writer.set_structure(structure); writer.save(str(clean), ProteinChain())
+    writer = PDBIO()
+    writer.set_structure(structure)
+    writer.save(str(clean), ProteinChain())
     if clean.stat().st_size < 5000:
         raise RuntimeError("cleaned receptor is unexpectedly small")
-    receptor = work / f"{spec['pdb']}-receptor.pdbqt"
-    run_meeko(["mk_prepare_receptor.py", "--read_pdb", str(clean), "--write_pdbqt", str(receptor),
-                    "--box_center", *[str(round(float(x), 3)) for x in center],
-                    "--box_size", "24", "24", "24"], "Meeko receptor preparation", timeout=180)
-    if not receptor.is_file() or receptor.stat().st_size < 1000:
-        raise RuntimeError("Meeko did not create a usable receptor PDBQT")
-    return {"pdb": spec["pdb"], "chain": spec["chain"], "resolution_angstrom": spec["resolution"],
-            "mutation_status": spec["mutation_status"], "source_url": spec["url"],
-            "sha256": digest, "grid_center_angstrom": [round(float(x), 3) for x in center],
-            "grid_size_angstrom": [24, 24, 24], "receptor_path": receptor}
+
+    conformers = []
+    for variant in receptor_altloc_variants(clean, spec["chain"]):
+        receptor = work / f"{spec['pdb']}-{variant['model_id']}-receptor.pdbqt"
+        command = [
+            "mk_prepare_receptor.py", "--read_pdb", str(clean), "--write_pdbqt", str(receptor),
+            "--box_center", *[str(round(float(x), 3)) for x in center],
+            "--box_size", "24", "24", "24",
+        ]
+        if variant["wanted_altloc"] is not None:
+            command.extend(["--wanted_altloc", variant["wanted_altloc"]])
+        run_meeko(
+            command,
+            f"Meeko receptor preparation for {spec['pdb']} conformer {variant['model_id']}",
+            timeout=180,
+        )
+        if not receptor.is_file() or receptor.stat().st_size < 1000:
+            raise RuntimeError(f"Meeko did not create a usable receptor for {spec['pdb']} conformer {variant['model_id']}")
+        conformers.append({
+            "model_id": variant["model_id"],
+            "choices": variant["choices"],
+            "mean_occupancies": variant["mean_occupancies"],
+            "receptor_sha256": hashlib.sha256(receptor.read_bytes()).hexdigest(),
+            "receptor_path": receptor,
+        })
+    return {
+        "pdb": spec["pdb"],
+        "chain": spec["chain"],
+        "resolution_angstrom": spec["resolution"],
+        "mutation_status": spec["mutation_status"],
+        "source_url": spec["url"],
+        "sha256": digest,
+        "grid_center_angstrom": [round(float(x), 3) for x in center],
+        "grid_size_angstrom": [24, 24, 24],
+        "altloc_policy": "ENUMERATE_ALL_OBSERVED_CHAIN_CONFORMATIONS",
+        "altloc_model_count": len(conformers),
+        "altloc_conformers": [{
+            "model_id": item["model_id"],
+            "choices": item["choices"],
+            "mean_occupancies": item["mean_occupancies"],
+            "receptor_sha256": item["receptor_sha256"],
+        } for item in conformers],
+        "receptors": conformers,
+    }
+
 
 def prepare_ligand(candidate, index, work):
     mol = Chem.MolFromSmiles(candidate["canonical_smiles"])
