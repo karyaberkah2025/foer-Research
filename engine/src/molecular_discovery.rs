@@ -318,9 +318,10 @@ mod tests {
     }
     #[test] fn rejects_score_map_with_wrong_conformer_identity(){
         let mut report=fixture();
-        report["ranked_by_egfr_wt_kinase_vina_score"][0]["docking"]["EGFR_WT_KINASE"]["conformer_scores"]["751A_831A"]=json!(-7.1);
-        report["ranked_by_egfr_wt_kinase_vina_score"][0]["docking"]["EGFR_WT_KINASE"]["conformer_scores"].as_object_mut().unwrap().remove("751B_831B");
-        report["ranked_by_egfr_wt_kinase"][0]["candidate_id"] = json!("MZ-TEST");
+        let scores = report["ranked_by_egfr_wt_kinase_vina_score"][0]["docking"]["EGFR_WT_KINASE"]["conformer_scores"]
+            .as_object_mut().unwrap();
+        scores.remove("751B_831B");
+        scores.insert("wrong_model".into(), json!(-6.7));
         assert!(build_research_dossier(&report).unwrap_err().contains("score IDs"));
     }
 }
