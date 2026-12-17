@@ -20,8 +20,6 @@ const DOSSIER_STUDY_ID: &str = "kothayer-2023-egfr-l858r-t790m-table-2";
 
 #[derive(Debug, Clone)]
 struct ParsedMeasurement {
-    candidate_id: String,
-    target_context: String,
     relation: String,
     value: f64,
     unit: String,
@@ -140,8 +138,6 @@ fn parse_measurements(input: &Value, study_id: &str) -> Result<BTreeMap<(String,
         };
         let key = (candidate_id.clone(), target_context.clone());
         let parsed = ParsedMeasurement {
-            candidate_id,
-            target_context,
             relation: relation.to_string(),
             value,
             unit,
@@ -625,6 +621,14 @@ mod tests {
         assert!((afatinib["selectivity_index"]["value"].as_f64().unwrap() - 0.110778443).abs() < 0.001);
         assert!(inactive["mutant_pIC50"].is_null());
         assert!(inactive["overall_mutant_potency_rank"].is_null());
+    }
+
+    #[test]
+    fn rejects_wrong_wild_type_comparator_identifier() {
+        let mut input: Value = serde_json::from_str(fixture()).unwrap();
+        input["target"]["comparator_target_id"] = json!("EGFR_WILDTYPE");
+        assert!(prioritize_assay_candidates_json(&input.to_string())
+            .unwrap_err().contains("v1 target contract requires EGFR L858R/T790M and EGFR wild-type comparator"));
     }
 
     #[test]
