@@ -1100,6 +1100,11 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
 
+      - name: Restore verified MIZAN knowledge ledger snapshot
+        uses: actions/download-artifact@v4
+        with:
+          name: mizan-corpus-ledger-${{ github.sha }}
+          path: engine/.mizan
       - name: Set up Python for molecular discovery
         uses: actions/setup-python@v5
         with:
@@ -1149,14 +1154,20 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p .mizan
+          test -s .mizan/artifact/knowledge.sqlite3
+          cp .mizan/artifact/knowledge.sqlite3 .mizan/knowledge.sqlite3
           python3 scripts/mizan-molecular-discovery.py --self-test
           python3 scripts/mizan-molecular-discovery.py --max-candidates 8 --output .mizan/gbm-egfr-computational-discovery.json
           cargo run --locked -- drug-discovery-integrate .mizan/gbm-egfr-computational-discovery.json > .mizan/gbm-egfr-dossier-integration.json
+          cargo run --locked -- research-verify > .mizan/gbm-dossier-ledger-verification.json
+          cargo run --locked -- research-list 100 > .mizan/gbm-dossier-ledger-history.json
           python3 - <<'PY'
           import json, pathlib
           root = pathlib.Path(".mizan")
           report = json.loads((root / "gbm-egfr-computational-discovery.json").read_text(encoding="utf-8"))
           integrated = json.loads((root / "gbm-egfr-dossier-integration.json").read_text(encoding="utf-8"))
+          ledger_verification = json.loads((root / "gbm-dossier-ledger-verification.json").read_text(encoding="utf-8"))
+          ledger_history = json.loads((root / "gbm-dossier-ledger-history.json").read_text(encoding="utf-8"))
           assert report["schema_id"] == "MIZAN-INTEGRATED-COMPUTATIONAL-DRUG-DISCOVERY-v1"
           assert report["report_status"] == "COMPUTATIONAL_SCREEN_COMPLETED"
           assert report["generation"]["enumerated_unique_structures"] == 392
@@ -1187,6 +1198,9 @@ jobs:
           assert len(integrated["dossier_record_sha256"]) == 64
           assert integrated["dossier"]["human_review_status"] == "PENDING_HUMAN_REVIEW"
           assert integrated["dossier"]["drug_development"]["development_stage"] == "TARGET_CONCEPT"
+          assert ledger_verification["status"] == "RESEARCH_DOSSIER_CHAIN_VALID"
+          assert ledger_verification["verified_records"] == ledger_history["count"]
+          assert any(item["dossier_id"] == integrated["dossier"]["dossier_id"] for item in ledger_history["dossiers"])
           print("392 structures, explicit four-model EGFR altloc docking, dual-receptor Vina screen, ADMET unknowns, adversarial evidence, Human Authority gate, and dossier ledger persistence verified")
           PY
 
@@ -1197,5 +1211,8 @@ jobs:
           path: |
             engine/.mizan/gbm-egfr-computational-discovery.json
             engine/.mizan/gbm-egfr-dossier-integration.json
+            engine/.mizan/knowledge.sqlite3
+            engine/.mizan/gbm-dossier-ledger-verification.json
+            engine/.mizan/gbm-dossier-ledger-history.json
           if-no-files-found: error
           retention-days: 30
