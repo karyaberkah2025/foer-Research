@@ -31,7 +31,8 @@ The analysis:
 4. ranks exact mutant IC50 measurements in ascending order, separately reporting the rank among synthesized analogues;
 5. retains right- and left-censored values as bounds and excludes them from exact point-estimate ranks;
 6. computes pIC50 as `-log10(IC50 in molar)`;
-7. computes the selectivity index as `IC50(wild-type) / IC50(mutant)`, preserving a lower or upper bound when the wild-type value is censored.
+7. ranks and computes pIC50 from reported central mutant IC50 values only; uncertainty is not propagated into potency ranks;
+8. computes the nominal selectivity ratio as `IC50(wild-type) / IC50(mutant)`, preserving a lower or upper bound when the wild-type value is censored.
 
 No weighted score, prediction, cross-study pooling, or hidden imputation is performed. Reported plus/minus values are retained without assuming that the uncertainty notation is SEM or SD where Table 2 does not state that interpretation.
 
@@ -72,7 +73,7 @@ A GREEN CI run proves these software and arithmetic contracts against the checke
 ## Explicit limitations and next evidence obligations
 
 - The example is one published assay table, not a broad drug-discovery benchmark.
-- The transcription requires an independent source-to-table review.
+- The transcription requires an independent source-to-table review. The v1 dossier template is intentionally pinned to this study and to compound 6a as its selected synthesized analogue; it rejects a different study identity or a different top analogue rather than mislabelling a new dataset.
 - Chemical structures are represented by literature compound codes and article-reported descriptions; the example does not provide standardized machine-readable SMILES or InChIKeys.
 - The assay is EGFR L858R/T790M. It must not be relabelled as EGFRvIII or assumed to apply to MIZAN's adult glioblastoma registry target.
 - A follow-on package must add structurally standardized compounds, multi-assay data, assay-quality and selectivity controls, ADME/tox evidence, independent datasets, and prospective experimental validation before any general predictive-accuracy claim is possible.
