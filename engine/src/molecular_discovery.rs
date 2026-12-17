@@ -51,7 +51,7 @@ fn validate(report: &Value) -> Result<(), String> {
         .collect::<Result<Vec<_>, _>>()?;
     model_ids.sort_unstable();
     let expected_models = ["751A_831A", "751A_831B", "751B_831A", "751B_831B"];
-    if model_ids.as_slice() != expected_models {
+    if model_ids != expected_models.to_vec() {
         return Err("EGFR alternate-location model set is incomplete or unexpected".into());
     }
     let her2 = &report["structures"]["HER2_COUNTERSCREEN"];
