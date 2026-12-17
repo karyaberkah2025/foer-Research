@@ -19,6 +19,30 @@ fn digest(value: &Value, ctx: &str) -> Result<(), String> {
     }
     Ok(())
 }
+fn validate_altloc_model(model: &Value, ctx: &str) -> Result<(), String> {
+    required(model, "model_id", ctx)?;
+    let raw = required(model, "receptor_sha256", ctx)?;
+    if raw.len() != 64 || !raw.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(format!("{ctx} receptor SHA-256 is malformed"));
+    }
+    let choices = model["choices"].as_object()
+        .ok_or_else(|| format!("{ctx} choices must be an object"))?;
+    let occupancies = model["mean_occupancies"].as_object()
+        .ok_or_else(|| format!("{ctx} mean occupancies must be an object"))?;
+    if choices.len() != occupancies.len() {
+        return Err(format!("{ctx} choices and occupancy keys do not match"));
+    }
+    for (site, label) in choices {
+        if !matches!(label.as_str(), Some("A" | "B" | "C" | "D")) {
+            return Err(format!("{ctx} has an unsupported alternate-location label at {site}"));
+        }
+        let occupancy = occupancies.get(site).and_then(Value::as_f64)
+            .filter(|number| number.is_finite() && (0.0..=1.0).contains(number))
+            .ok_or_else(|| format!("{ctx} has an invalid occupancy for {site}"))?;
+        let _ = occupancy;
+    }
+    Ok(())
+}
 fn validate(report: &Value) -> Result<(), String> {
     if required(report, "schema_id", "report")? != SCHEMA
         || required(report, "report_status", "report")? != "COMPUTATIONAL_SCREEN_COMPLETED" {
@@ -46,6 +70,15 @@ fn validate(report: &Value) -> Result<(), String> {
     let altloc_models = egfr["altloc_conformers"].as_array()
         .filter(|models| models.len() == 4)
         .ok_or("EGFR alternate-location provenance must contain four models")?;
+    for model in altloc_models {
+        validate_altloc_model(model, "EGFR alternate-location model")?;
+        let choices = model["choices"].as_object().unwrap();
+        if choices.len() != 2
+            || !choices.contains_key("A:751")
+            || !choices.contains_key("A:831") {
+            return Err("EGFR alternate-location provenance must specify residues A:751 and A:831".into());
+        }
+    }
     let mut model_ids: Vec<&str> = altloc_models.iter()
         .map(|model| required(model, "model_id", "EGFR alternate-location model"))
         .collect::<Result<Vec<_>, _>>()?;
@@ -65,6 +98,9 @@ fn validate(report: &Value) -> Result<(), String> {
     if her2["altloc_model_count"].as_u64() != Some(her2_models.len() as u64) {
         return Err("HER2 alternate-location model count does not match provenance".into());
     }
+    for model in her2_models {
+        validate_altloc_model(model, "HER2 alternate-location model")?;
+    }
     let mut expected_her2_ids: Vec<&str> = her2_models.iter()
         .map(|model| required(model, "model_id", "HER2 alternate-location model"))
         .collect::<Result<Vec<_>, _>>()?;
@@ -78,6 +114,17 @@ fn validate(report: &Value) -> Result<(), String> {
         let egfr_docking = &row["docking"]["EGFR_WT_KINASE"];
         let score = egfr_docking["median_vina_score_kcal_mol"].as_f64()
             .filter(|n| n.is_finite()).ok_or_else(|| format!("{id} is missing a finite EGFR median Vina score"))?;
+        if egfr_docking["conformer_count"].as_u64() != Some(4)
+            || required(egfr_docking, "aggregation", "EGFR docking")?
+                != "MEDIAN_ACROSS_ALL_EXPLICIT_ALTLOC_MODELS" {
+            return Err(format!("{id} EGFR docking must use four-model median aggregation"));
+        }
+        let primary_score = egfr_docking["vina_score_kcal_mol"].as_f64()
+            .filter(|number| number.is_finite())
+            .ok_or_else(|| format!("{id} is missing its primary EGFR docking score"))?;
+        if (primary_score - score).abs() > 0.00011 {
+            return Err(format!("{id} primary EGFR score does not equal the conformer median"));
+        }
         let min_score = egfr_docking["minimum_vina_score_kcal_mol"].as_f64()
             .filter(|n| n.is_finite()).ok_or_else(|| format!("{id} is missing its minimum conformer score"))?;
         let max_score = egfr_docking["maximum_vina_score_kcal_mol"].as_f64()
@@ -268,13 +315,15 @@ mod tests {
                     "pdb":"1M17","mutation_status":"NO_MUTATIONS_REPORTED","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
                     "altloc_policy":"ENUMERATE_ALL_OBSERVED_CHAIN_CONFORMATIONS","altloc_model_count":4,
                     "altloc_conformers":[
-                        {"model_id":"751A_831A"},{"model_id":"751A_831B"},
-                        {"model_id":"751B_831A"},{"model_id":"751B_831B"}
+                        {"model_id":"751A_831A","choices":{"A:751":"A","A:831":"A"},"mean_occupancies":{"A:751":0.5,"A:831":0.5},"receptor_sha256":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"},
+                        {"model_id":"751A_831B","choices":{"A:751":"A","A:831":"B"},"mean_occupancies":{"A:751":0.5,"A:831":0.5},"receptor_sha256":"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"},
+                        {"model_id":"751B_831A","choices":{"A:751":"B","A:831":"A"},"mean_occupancies":{"A:751":0.5,"A:831":0.5},"receptor_sha256":"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"},
+                        {"model_id":"751B_831B","choices":{"A:751":"B","A:831":"B"},"mean_occupancies":{"A:751":0.5,"A:831":0.5},"receptor_sha256":"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"}
                     ]
                 },
                 "HER2_COUNTERSCREEN":{
                     "pdb":"3PP0","sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-                    "altloc_model_count":1,"altloc_conformers":[{"model_id":"single"}]
+                    "altloc_model_count":1,"altloc_conformers":[{"model_id":"single","choices":{},"mean_occupancies":{},"receptor_sha256":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"}]
                 }
             },
             "ranked_by_egfr_wt_kinase_vina_score":[{
@@ -323,5 +372,10 @@ mod tests {
         scores.remove("751B_831B");
         scores.insert("wrong_model".into(), json!(-6.7));
         assert!(build_research_dossier(&report).unwrap_err().contains("score IDs"));
+    }
+    #[test] fn rejects_altloc_model_without_receptor_digest(){
+        let mut report=fixture();
+        report["structures"]["EGFR_WT_KINASE"]["altloc_conformers"][0]["receptor_sha256"]=json!("bad");
+        assert!(build_research_dossier(&report).unwrap_err().contains("receptor SHA-256"));
     }
 }
