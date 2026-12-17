@@ -332,6 +332,7 @@ mod tests {
                 "docking":{"EGFR_WT_KINASE":{
                     "vina_score_kcal_mol":-7.0,"median_vina_score_kcal_mol":-7.0,
                     "minimum_vina_score_kcal_mol":-7.3,"maximum_vina_score_kcal_mol":-6.7,
+                    "conformer_count":4,"aggregation":"MEDIAN_ACROSS_ALL_EXPLICIT_ALTLOC_MODELS",
                     "conformer_scores":{"751A_831A":-7.1,"751A_831B":-7.3,"751B_831A":-6.9,"751B_831B":-6.7}
                 },"HER2_COUNTERSCREEN":{"vina_score_kcal_mol":-6.2,"conformer_count":1,"conformer_scores":{"single":-6.2}}}
             }],
