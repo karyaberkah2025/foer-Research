@@ -363,6 +363,7 @@ mod tests {
     }
     #[test] fn rejects_unreconciled_altloc_score_summary(){
         let mut report=fixture();
+        report["ranked_by_egfr_wt_kinase_vina_score"][0]["docking"]["EGFR_WT_KINASE"]["vina_score_kcal_mol"]=json!(-8.0);
         report["ranked_by_egfr_wt_kinase_vina_score"][0]["docking"]["EGFR_WT_KINASE"]["median_vina_score_kcal_mol"]=json!(-8.0);
         assert!(build_research_dossier(&report).unwrap_err().contains("do not reconcile"));
     }
