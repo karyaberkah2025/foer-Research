@@ -1,0 +1,113 @@
+{
+  "schema_id": "MIZAN-RARE-DISEASE-RESEARCH-DOSSIER-v1",
+  "schema_version": 1,
+  "generated_at_utc": "2026-12-18T08:00:00+00:00",
+  "disease": {
+    "disease_id": "dravet-syndrome",
+    "disease_name": "Dravet syndrome (SCN1A)",
+    "primary_target": "SCN1A / NaV1.1 (haploinsufficiency correction)",
+    "modality_focus": ["ASO up-regulation", "AAV gene-regulation", "symptomatic antiseizure"],
+    "unmet_need": "Seizure medicines exist but many patients retain substantial seizure and developmental burden; no approved disease-modifying therapy as of package date."
+  },
+  "epistemic_status": {
+    "status": "CONJECTURE",
+    "stage": "TARGET_CONCEPT",
+    "human_authority": "PENDING_HUMAN_REVIEW",
+    "use_boundary": "NOT_FOR_HUMAN_USE",
+    "experimental_status": "NO_WET_LAB_OR_ANIMAL_EXPERIMENTS_RECORDED",
+    "claim_boundary": "This dossier organises research hypotheses and experimental pathway planning. It does not claim discovery, efficacy, safety, dose, or regulatory approval of any medicine."
+  },
+  "methodology_trace": {
+    "TARTEEB": {
+      "description": "Problem normalisation into genetic target, molecular species, cellular compartment, delivery route, allele/selectivity claims, and endpoint hierarchy.",
+      "actions": [
+        "Partition Dravet syndrome (SCN1A) by molecular target (SCN1A / NaV1.1 (haploinsufficiency correction))",
+        "Separate biomarker endpoints from clinical/functional endpoints",
+        "Record delivery modality constraints explicitly"
+      ]
+    },
+    "ISTIDLAL": {
+      "description": "Abductive generation of alternative explanatory models and competing hypotheses.",
+      "hypotheses": [
+        {
+          "id": "SCN1A-UPREGULATION",
+          "statement": "Increasing functional NaV1.1 expression in inhibitory interneurons reduces seizure frequency and may improve developmental trajectories.",
+          "status": "CONJECTURE"
+        },
+        {
+          "id": "CELL-SELECTIVE-DELIVERY",
+          "statement": "Restricting effect to inhibitory interneurons improves therapeutic index versus broad neuronal expression.",
+          "status": "CONJECTURE"
+        },
+        {
+          "id": "EARLY-INTERVENTION",
+          "statement": "Treatment initiated in infancy/early childhood produces larger functional gains than later intervention.",
+          "status": "CONJECTURE"
+        }
+      ]
+    },
+    "TAHAQQIQ": {
+      "description": "Adversarial / falsification tests required before any claim elevation.",
+      "required_falsifiers": [
+        "Seizure reduction without developmental benefit",
+        "Loss of efficacy or rebound after initial response",
+        "Off-target effects on other sodium-channel isoforms",
+        "Age-dependent ceilings on cognitive recovery"
+      ]
+    },
+    "UMRAN": {
+      "description": "Contextualisation against natural history, patient heterogeneity, and regulatory precedent.",
+      "notes": [
+        "Zorevunersen (Stoke/Biogen) Phase 3 EMPEROR ongoing; potential 2027 regulatory path",
+        "ETX101 (Encoded) Phase 1/2 shows deepening seizure reduction and developmental signals",
+        "No disease-modifying therapy fully approved for Dravet as of package date"
+      ]
+    }
+  },
+  "key_hypotheses": [
+    {
+      "id": "SCN1A-UPREGULATION",
+      "statement": "Increasing functional NaV1.1 expression in inhibitory interneurons reduces seizure frequency and may improve developmental trajectories.",
+      "status": "CONJECTURE"
+    },
+    {
+      "id": "CELL-SELECTIVE-DELIVERY",
+      "statement": "Restricting effect to inhibitory interneurons improves therapeutic index versus broad neuronal expression.",
+      "status": "CONJECTURE"
+    },
+    {
+      "id": "EARLY-INTERVENTION",
+      "statement": "Treatment initiated in infancy/early childhood produces larger functional gains than later intervention.",
+      "status": "CONJECTURE"
+    }
+  ],
+  "failure_modes": [
+    "Seizure reduction without developmental benefit",
+    "Loss of efficacy or rebound after initial response",
+    "Off-target effects on other sodium-channel isoforms",
+    "Age-dependent ceilings on cognitive recovery"
+  ],
+  "public_pipeline_notes": [
+    "Zorevunersen (Stoke/Biogen) Phase 3 EMPEROR ongoing; potential 2027 regulatory path",
+    "ETX101 (Encoded) Phase 1/2 shows deepening seizure reduction and developmental signals",
+    "No disease-modifying therapy fully approved for Dravet as of package date"
+  ],
+  "package_reference": "docs/DRAVET_SCN1A_RESEARCH_PACKAGE_v1.md",
+  "translational_stages_required": [
+    "TARGET_VALIDATION",
+    "ASSAY_QUALIFICATION",
+    "SCREENING_AND_HIT_CONFIRMATION",
+    "IN_VITRO_EFFICACY_AND_SELECTIVITY",
+    "ADME_PK_PD",
+    "ANIMAL_PRECLINICAL",
+    "GLP_TOXICOLOGY_AND_SAFETY_PHARMACOLOGY",
+    "FORMULATION_AND_CMC",
+    "INDEPENDENT_REPLICATION",
+    "CLINICAL_TRIAL_AUTHORIZATION",
+    "HUMAN_CLINICAL_TRIALS",
+    "REGULATORY_REVIEW",
+    "POST_MARKET_PHARMACOVIGILANCE"
+  ],
+  "mizan_execution_status": "DOSSIER_GENERATED_ONLY_NO_EXPERIMENT_RUN",
+  "dossier_sha256": "placeholder-will-be-overwritten-by-script-run"
+}

@@ -1,0 +1,113 @@
+{
+  "schema_id": "MIZAN-RARE-DISEASE-RESEARCH-DOSSIER-v1",
+  "schema_version": 1,
+  "generated_at_utc": "2026-12-18T08:00:00+00:00",
+  "disease": {
+    "disease_id": "huntington-disease",
+    "disease_name": "Huntington disease",
+    "primary_target": "HTT (mHTT lowering / allele-selective)",
+    "modality_focus": ["ASO", "siRNA", "AAV gene therapy", "oral HTT-lowering small molecule"],
+    "unmet_need": "No approved therapy currently stops or reverses progression; care remains largely symptomatic."
+  },
+  "epistemic_status": {
+    "status": "CONJECTURE",
+    "stage": "TARGET_CONCEPT",
+    "human_authority": "PENDING_HUMAN_REVIEW",
+    "use_boundary": "NOT_FOR_HUMAN_USE",
+    "experimental_status": "NO_WET_LAB_OR_ANIMAL_EXPERIMENTS_RECORDED",
+    "claim_boundary": "This dossier organises research hypotheses and experimental pathway planning. It does not claim discovery, efficacy, safety, dose, or regulatory approval of any medicine."
+  },
+  "methodology_trace": {
+    "TARTEEB": {
+      "description": "Problem normalisation into genetic target, molecular species, cellular compartment, delivery route, allele/selectivity claims, and endpoint hierarchy.",
+      "actions": [
+        "Partition Huntington disease by molecular target (HTT (mHTT lowering / allele-selective))",
+        "Separate biomarker endpoints from clinical/functional endpoints",
+        "Record delivery modality constraints explicitly"
+      ]
+    },
+    "ISTIDLAL": {
+      "description": "Abductive generation of alternative explanatory models and competing hypotheses.",
+      "hypotheses": [
+        {
+          "id": "HTT-LOWERING-NONSELECTIVE",
+          "statement": "Reducing total or mutant huntingtin below a pathogenic threshold in striatal neurons slows clinical progression.",
+          "status": "CONJECTURE"
+        },
+        {
+          "id": "HTT-LOWERING-ALLELE-SELECTIVE",
+          "statement": "Preferential reduction of the mutant allele while preserving wild-type HTT improves therapeutic index.",
+          "status": "CONJECTURE"
+        },
+        {
+          "id": "DELIVERY-DISTRIBUTION",
+          "statement": "Adequate, durable striatal (caudate/putamen) exposure is rate-limiting for functional benefit.",
+          "status": "CONJECTURE"
+        }
+      ]
+    },
+    "TAHAQQIQ": {
+      "description": "Adversarial / falsification tests required before any claim elevation.",
+      "required_falsifiers": [
+        "Biomarker (CSF mHTT / NfL) success without clinical benefit",
+        "Excessive wild-type HTT lowering producing new toxicity",
+        "Inadequate or non-uniform striatal distribution",
+        "Allele-selective agents limited to SNP-eligible minority"
+      ]
+    },
+    "UMRAN": {
+      "description": "Contextualisation against natural history, patient heterogeneity, and regulatory precedent.",
+      "notes": [
+        "AMT-130 (uniQure AAV) 36-month data reported substantial slowing; BLA Priority Review, PDUFA May 2027",
+        "Several allele-selective ASO programmes discontinued or on hold for safety/partner reasons",
+        "Oral HTT-lowering (votoplam) in Phase 3"
+      ]
+    }
+  },
+  "key_hypotheses": [
+    {
+      "id": "HTT-LOWERING-NONSELECTIVE",
+      "statement": "Reducing total or mutant huntingtin below a pathogenic threshold in striatal neurons slows clinical progression.",
+      "status": "CONJECTURE"
+    },
+    {
+      "id": "HTT-LOWERING-ALLELE-SELECTIVE",
+      "statement": "Preferential reduction of the mutant allele while preserving wild-type HTT improves therapeutic index.",
+      "status": "CONJECTURE"
+    },
+    {
+      "id": "DELIVERY-DISTRIBUTION",
+      "statement": "Adequate, durable striatal (caudate/putamen) exposure is rate-limiting for functional benefit.",
+      "status": "CONJECTURE"
+    }
+  ],
+  "failure_modes": [
+    "Biomarker (CSF mHTT / NfL) success without clinical benefit",
+    "Excessive wild-type HTT lowering producing new toxicity",
+    "Inadequate or non-uniform striatal distribution",
+    "Allele-selective agents limited to SNP-eligible minority"
+  ],
+  "public_pipeline_notes": [
+    "AMT-130 (uniQure AAV) 36-month data reported substantial slowing; BLA Priority Review, PDUFA May 2027",
+    "Several allele-selective ASO programmes discontinued or on hold for safety/partner reasons",
+    "Oral HTT-lowering (votoplam) in Phase 3"
+  ],
+  "package_reference": "docs/HUNTINGTON_HTT_LOWERING_RESEARCH_PACKAGE_v1.md",
+  "translational_stages_required": [
+    "TARGET_VALIDATION",
+    "ASSAY_QUALIFICATION",
+    "SCREENING_AND_HIT_CONFIRMATION",
+    "IN_VITRO_EFFICACY_AND_SELECTIVITY",
+    "ADME_PK_PD",
+    "ANIMAL_PRECLINICAL",
+    "GLP_TOXICOLOGY_AND_SAFETY_PHARMACOLOGY",
+    "FORMULATION_AND_CMC",
+    "INDEPENDENT_REPLICATION",
+    "CLINICAL_TRIAL_AUTHORIZATION",
+    "HUMAN_CLINICAL_TRIALS",
+    "REGULATORY_REVIEW",
+    "POST_MARKET_PHARMACOVIGILANCE"
+  ],
+  "mizan_execution_status": "DOSSIER_GENERATED_ONLY_NO_EXPERIMENT_RUN",
+  "dossier_sha256": "placeholder-will-be-overwritten-by-script-run"
+}

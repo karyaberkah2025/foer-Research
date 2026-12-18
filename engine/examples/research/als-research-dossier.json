@@ -1,0 +1,113 @@
+{
+  "schema_id": "MIZAN-RARE-DISEASE-RESEARCH-DOSSIER-v1",
+  "schema_version": 1,
+  "generated_at_utc": "2026-12-18T08:00:00+00:00",
+  "disease": {
+    "disease_id": "amyotrophic-lateral-sclerosis",
+    "disease_name": "Amyotrophic lateral sclerosis (genetic subgroups)",
+    "primary_target": "SOD1 / FUS / C9orf72 (subgroup-specific)",
+    "modality_focus": ["ASO", "siRNA", "small molecule (exploratory for C9orf72)"],
+    "unmet_need": "No cure; existing therapies modest or subgroup-specific; most ALS remains without actionable genotype-directed option."
+  },
+  "epistemic_status": {
+    "status": "CONJECTURE",
+    "stage": "TARGET_CONCEPT",
+    "human_authority": "PENDING_HUMAN_REVIEW",
+    "use_boundary": "NOT_FOR_HUMAN_USE",
+    "experimental_status": "NO_WET_LAB_OR_ANIMAL_EXPERIMENTS_RECORDED",
+    "claim_boundary": "This dossier organises research hypotheses and experimental pathway planning. It does not claim discovery, efficacy, safety, dose, or regulatory approval of any medicine."
+  },
+  "methodology_trace": {
+    "TARTEEB": {
+      "description": "Problem normalisation into genetic target, molecular species, cellular compartment, delivery route, allele/selectivity claims, and endpoint hierarchy.",
+      "actions": [
+        "Partition Amyotrophic lateral sclerosis (genetic subgroups) by molecular target (SOD1 / FUS / C9orf72 (subgroup-specific))",
+        "Separate biomarker endpoints from clinical/functional endpoints",
+        "Record delivery modality constraints explicitly"
+      ]
+    },
+    "ISTIDLAL": {
+      "description": "Abductive generation of alternative explanatory models and competing hypotheses.",
+      "hypotheses": [
+        {
+          "id": "SOD1-LOWERING",
+          "statement": "Reduction of toxic SOD1 species slows progression in SOD1-ALS; earlier intervention may improve outcomes.",
+          "status": "CONJECTURE"
+        },
+        {
+          "id": "FUS-LOWERING",
+          "statement": "Reduction of FUS protein (including mutant forms) produces clinically meaningful slowing on composite function-and-survival endpoints in FUS-ALS.",
+          "status": "CONJECTURE"
+        },
+        {
+          "id": "C9ORF72-MECHANISM-FAMILY",
+          "statement": "Multiple non-exclusive mechanisms (DPR toxicity, RNA foci, haploinsufficiency) may contribute; each therapeutic strategy must specify the molecular species targeted.",
+          "status": "CONJECTURE"
+        }
+      ]
+    },
+    "TAHAQQIQ": {
+      "description": "Adversarial / falsification tests required before any claim elevation.",
+      "required_falsifiers": [
+        "NfL reduction without functional or survival benefit",
+        "Over-generalisation from rare genetic subgroup to all ALS",
+        "Inadequate spinal-cord exposure after intrathecal delivery",
+        "Off-target or excessive wild-type protein lowering"
+      ]
+    },
+    "UMRAN": {
+      "description": "Contextualisation against natural history, patient heterogeneity, and regulatory precedent.",
+      "notes": [
+        "Tofersen approved for SOD1-ALS (US/EU)",
+        "Ulefnersen (FUS-ALS) positive Phase 3 + Breakthrough Therapy Designation (Dec 2026)",
+        "C9orf72 still lacks an approved disease-modifying therapy"
+      ]
+    }
+  },
+  "key_hypotheses": [
+    {
+      "id": "SOD1-LOWERING",
+      "statement": "Reduction of toxic SOD1 species slows progression in SOD1-ALS; earlier intervention may improve outcomes.",
+      "status": "CONJECTURE"
+    },
+    {
+      "id": "FUS-LOWERING",
+      "statement": "Reduction of FUS protein (including mutant forms) produces clinically meaningful slowing on composite function-and-survival endpoints in FUS-ALS.",
+      "status": "CONJECTURE"
+    },
+    {
+      "id": "C9ORF72-MECHANISM-FAMILY",
+      "statement": "Multiple non-exclusive mechanisms (DPR toxicity, RNA foci, haploinsufficiency) may contribute; each therapeutic strategy must specify the molecular species targeted.",
+      "status": "CONJECTURE"
+    }
+  ],
+  "failure_modes": [
+    "NfL reduction without functional or survival benefit",
+    "Over-generalisation from rare genetic subgroup to all ALS",
+    "Inadequate spinal-cord exposure after intrathecal delivery",
+    "Off-target or excessive wild-type protein lowering"
+  ],
+  "public_pipeline_notes": [
+    "Tofersen approved for SOD1-ALS (US/EU)",
+    "Ulefnersen (FUS-ALS) positive Phase 3 + Breakthrough Therapy Designation (Dec 2026)",
+    "C9orf72 still lacks an approved disease-modifying therapy"
+  ],
+  "package_reference": "docs/ALS_GENETIC_SUBGROUP_RESEARCH_PACKAGE_v1.md",
+  "translational_stages_required": [
+    "TARGET_VALIDATION",
+    "ASSAY_QUALIFICATION",
+    "SCREENING_AND_HIT_CONFIRMATION",
+    "IN_VITRO_EFFICACY_AND_SELECTIVITY",
+    "ADME_PK_PD",
+    "ANIMAL_PRECLINICAL",
+    "GLP_TOXICOLOGY_AND_SAFETY_PHARMACOLOGY",
+    "FORMULATION_AND_CMC",
+    "INDEPENDENT_REPLICATION",
+    "CLINICAL_TRIAL_AUTHORIZATION",
+    "HUMAN_CLINICAL_TRIALS",
+    "REGULATORY_REVIEW",
+    "POST_MARKET_PHARMACOVIGILANCE"
+  ],
+  "mizan_execution_status": "DOSSIER_GENERATED_ONLY_NO_EXPERIMENT_RUN",
+  "dossier_sha256": "placeholder-will-be-overwritten-by-script-run"
+}
