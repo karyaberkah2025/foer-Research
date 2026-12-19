@@ -130,6 +130,92 @@ pub fn run_pipeline_json(bundle_raw: &str, registry_raw: &str, reports_raw: &str
     Ok(result)
 }
 
+/// SHA-256 over the exact UTF-8 bytes supplied to the pipeline.
+fn input_digest(raw: &str) -> String {
+    format!("{:x}", Sha256::digest(raw.as_bytes()))
+}
+
+/// Build a deterministic provenance manifest for the exact inputs and validated
+/// stage outputs. It deliberately contains no wall-clock timestamp so replay
+/// manifests remain byte-identical. A build revision is reported only when the
+/// build system explicitly embeds MIZAN_GIT_COMMIT.
+pub fn reproducibility_manifest_json(
+    bundle_raw: &str,
+    registry_raw: &str,
+    reports_raw: &str,
+    artifact: &Value,
+) -> Result<Value, String> {
+    let artifact_bytes = serde_json::to_vec(artifact)
+        .map_err(|e| format!("cannot serialize pipeline artifact for manifest: {e}"))?;
+    let stage_digest = |key: &str| -> Result<Value, String> {
+        match artifact.get(key) {
+            Some(value) if !value.is_null() => {
+                let bytes = serde_json::to_vec(value)
+                    .map_err(|e| format!("cannot serialize {key} for manifest: {e}"))?;
+                Ok(json!({
+                    "status":"PRESENT",
+                    "sha256":format!("{:x}", Sha256::digest(&bytes)),
+                    "serialized_bytes":bytes.len()
+                }))
+            }
+            _ => Ok(json!({"status":"NOT_RUN","sha256":null,"serialized_bytes":0}))
+        }
+    };
+    Ok(json!({
+        "schema_id":"MIZAN-REPRODUCIBILITY-MANIFEST-v1",
+        "schema_version":1,
+        "digest_algorithm":"SHA-256",
+        "digest_scope":"Exact UTF-8 input bytes and serde_json serialized validated stage outputs; no normalization of input files is performed.",
+        "engine":{
+            "package":"foer-research-engine",
+            "version":env!("CARGO_PKG_VERSION"),
+            "git_revision":option_env!("MIZAN_GIT_COMMIT").unwrap_or("UNDECLARED_BUILD_REVISION")
+        },
+        "inputs":{
+            "pipeline_bundle":{"sha256":input_digest(bundle_raw),"bytes":bundle_raw.as_bytes().len()},
+            "disease_target_registry":{"sha256":input_digest(registry_raw),"bytes":registry_raw.as_bytes().len()},
+            "verified_source_reports":{"sha256":input_digest(reports_raw),"bytes":reports_raw.as_bytes().len()}
+        },
+        "validated_stages":{
+            "screening_reconciliation":stage_digest("screening_reconciliation")?,
+            "dual_reviewer_extraction":stage_digest("dual_reviewer_extraction")?,
+            "clinical_research_workspace":stage_digest("clinical_research_workspace")?,
+            "evidence_to_decision":stage_digest("evidence_to_decision")?
+        },
+        "pipeline_artifact":{
+            "sha256":format!("{:x}",Sha256::digest(&artifact_bytes)),
+            "serialized_bytes":artifact_bytes.len()
+        },
+        "replay_contract":{
+            "status":"REQUIRES_IDENTICAL_SERIALIZED_OUTPUT",
+            "runs":2,
+            "scope":"Deterministic software replay only; not independent replication of a clinical study."
+        },
+        "authority":{
+            "human_disposition":"PENDING",
+            "machine_acceptance":"NOT_AUTHORIZED",
+            "scientific_truth_claim":"NOT_ESTABLISHED_BY_HASHES"
+        },
+        "limitations":[
+            "SHA-256 establishes byte identity relative to the retained inputs, not publisher authenticity or scientific truth.",
+            "A declared source report is only as trustworthy as its upstream verification and authentication controls.",
+            "Dependency lockfile, operating system, CPU architecture, compiler binary digest, and external service state are not captured by this v1 manifest.",
+            "Build revision is UNDECLARED_BUILD_REVISION unless the build system embeds MIZAN_GIT_COMMIT."
+        ]
+    }))
+}
+
+/// Validate the pipeline and return its deterministic provenance manifest.
+pub fn run_pipeline_with_manifest_json(
+    bundle_raw: &str,
+    registry_raw: &str,
+    reports_raw: &str,
+) -> Result<Value, String> {
+    let artifact = run_pipeline_json(bundle_raw, registry_raw, reports_raw)?;
+    let manifest = reproducibility_manifest_json(bundle_raw, registry_raw, reports_raw, &artifact)?;
+    Ok(json!({"pipeline_artifact":artifact,"reproducibility_manifest":manifest}))
+}
+
 /// Build a fail-closed technical claim. Clinical formal proof and runtime enforcement
 /// are explicitly UNKNOWN; human disposition remains PENDING.
 pub fn assurance_claim(artifact_sha256: &str) -> CapabilityClaim {
@@ -177,6 +263,35 @@ mod tests {
     fn rejects_wrong_pipeline_schema_before_processing_inputs() {
         let error = run_pipeline_json(r#"{"schema_id":"wrong","schema_version":1}"#, "{}", "{}").unwrap_err();
         assert!(error.contains("unsupported pipeline bundle"));
+    }
+
+    #[test]
+    fn reproducibility_manifest_binds_exact_inputs_and_pipeline_artifact() {
+        let bundle = r#"{ "schema_id":"MIZAN-CLINICAL-RESEARCH-PIPELINE-v1", "schema_version":1 }"#;
+        let registry = r#"{"registry_id":"test-registry"}"#;
+        let reports = r#"{"reports":[]}"#;
+        let artifact = json!({
+            "screening_reconciliation":{"review_id":"review-1"},
+            "dual_reviewer_extraction":{"studies":[{"study_id":"study-1"}]},
+            "clinical_research_workspace":{"workspace_id":"workspace-1"},
+            "evidence_to_decision":null
+        });
+        let manifest = reproducibility_manifest_json(bundle, registry, reports, &artifact).unwrap();
+        assert_eq!(
+            manifest["inputs"]["pipeline_bundle"]["sha256"],
+            format!("{:x}", Sha256::digest(bundle.as_bytes()))
+        );
+        assert_eq!(manifest["validated_stages"]["evidence_to_decision"]["status"], "NOT_RUN");
+        assert_eq!(manifest["engine"]["git_revision"], "UNDECLARED_BUILD_REVISION");
+        assert_eq!(manifest["authority"]["human_disposition"], "PENDING");
+        assert_eq!(manifest["replay_contract"]["runs"], 2);
+        let changed = reproducibility_manifest_json(
+            &format!("{bundle} "), registry, reports, &artifact
+        ).unwrap();
+        assert_ne!(
+            manifest["inputs"]["pipeline_bundle"]["sha256"],
+            changed["inputs"]["pipeline_bundle"]["sha256"]
+        );
     }
 
     #[test]
