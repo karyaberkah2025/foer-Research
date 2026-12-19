@@ -297,7 +297,6 @@ def acquire_source(
         "disease_id": disease_id,
         "target_id": target_id,
         "source_url": source_url,
-        "full_text_url": source.get("full_text_url") or f"https://europepmc.org/articles/{pmcid}",
         "doi": source["doi"],
         "pmid": source["pmid"],
         "pmcid": pmcid,
@@ -311,6 +310,9 @@ def acquire_source(
         "license_text": license_info["license_text"],
         "excerpts": excerpts,
     }
+    if isinstance(source.get("full_text_url"), str) and source["full_text_url"].startswith("https://"):
+        packet["full_text_url"] = source["full_text_url"]
+
     xml_sha = sha256(raw_xml)
     text_sha = sha256(extracted_text.encode("utf-8"))
     packet_raw = (json.dumps(packet, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
