@@ -22,6 +22,18 @@ pub struct ResearchDossierInput {
     pub context: ResearchContext,
     #[serde(default)]
     pub drug_development: Option<DrugDevelopmentPlan>,
+    #[serde(default)]
+    pub accuracy_profile: Option<ResearchAccuracyProfile>,
+    #[serde(default)]
+    pub source_package: Option<String>,
+    #[serde(default)]
+    pub source_report_sha256: Option<String>,
+    #[serde(default)]
+    pub bridge_sha256: Option<String>,
+    #[serde(default)]
+    pub bridge_generated_at_utc: Option<String>,
+    #[serde(default)]
+    pub candidate_count: Option<usize>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -176,6 +188,18 @@ pub struct ResearchContext {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ResearchAccuracyProfile {
+    pub structure_or_identity: String,
+    pub descriptors_or_calculations: String,
+    pub biological_activity: String,
+    pub human_dose: String,
+    pub clinical_efficacy_safety: String,
+    pub human_authority: String,
+    pub use_boundary: String,
+    pub researcher_note: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct HypothesisAssessment {
     pub hypothesis_id: String,
     pub supporting_evidence: usize,
@@ -207,6 +231,18 @@ pub struct ResearchDossier {
     pub context: ResearchContext,
     #[serde(default)]
     pub drug_development: Option<DrugDevelopmentPlan>,
+    #[serde(default)]
+    pub accuracy_profile: Option<ResearchAccuracyProfile>,
+    #[serde(default)]
+    pub source_package: Option<String>,
+    #[serde(default)]
+    pub source_report_sha256: Option<String>,
+    #[serde(default)]
+    pub bridge_sha256: Option<String>,
+    #[serde(default)]
+    pub bridge_generated_at_utc: Option<String>,
+    #[serde(default)]
+    pub candidate_count: Option<usize>,
     pub analysis: ResearchAnalysis,
     pub human_review_status: String,
 }
@@ -247,6 +283,12 @@ impl ResearchDossier {
             evidence: normalized.evidence,
             context: normalized.context,
             drug_development: normalized.drug_development,
+            accuracy_profile: normalized.accuracy_profile,
+            source_package: normalized.source_package,
+            source_report_sha256: normalized.source_report_sha256,
+            bridge_sha256: normalized.bridge_sha256,
+            bridge_generated_at_utc: normalized.bridge_generated_at_utc,
+            candidate_count: normalized.candidate_count,
             analysis,
             human_review_status: "PENDING_HUMAN_REVIEW".into(),
         })
@@ -381,7 +423,108 @@ fn normalize(mut input: ResearchDossierInput) -> Result<ResearchDossierInput, St
     input.context.generalization_boundary = input.context.generalization_boundary.trim().to_string();
     input.context.confounders = input.context.confounders.iter()
         .map(|value| value.trim().to_string()).filter(|value| !value.is_empty()).collect();
+
+    let has_bridge_metadata = input.source_package.is_some()
+        || input.source_report_sha256.is_some()
+        || input.bridge_sha256.is_some()
+        || input.bridge_generated_at_utc.is_some()
+        || input.candidate_count.is_some();
+    if let Some(profile) = &mut input.accuracy_profile {
+        profile.structure_or_identity = profile.structure_or_identity.trim().to_ascii_uppercase();
+        profile.descriptors_or_calculations = profile.descriptors_or_calculations.trim().to_ascii_uppercase();
+        profile.biological_activity = profile.biological_activity.trim().to_ascii_uppercase();
+        profile.human_dose = profile.human_dose.trim().to_ascii_uppercase();
+        profile.clinical_efficacy_safety = profile.clinical_efficacy_safety.trim().to_ascii_uppercase();
+        profile.human_authority = profile.human_authority.trim().to_ascii_uppercase();
+        profile.use_boundary = profile.use_boundary.trim().to_ascii_uppercase();
+        profile.researcher_note = profile.researcher_note.trim().to_string();
+        if [
+            &profile.structure_or_identity,
+            &profile.descriptors_or_calculations,
+            &profile.biological_activity,
+            &profile.human_dose,
+            &profile.clinical_efficacy_safety,
+            &profile.human_authority,
+            &profile.use_boundary,
+            &profile.researcher_note,
+        ].iter().any(|value| value.is_empty()) {
+            return Err("medical accuracy profile requires every field to be explicit".into());
+        }
+        if profile.human_authority != "PENDING_HUMAN_REVIEW" {
+            return Err("a newly ingested dossier must remain PENDING_HUMAN_REVIEW".into());
+        }
+        if profile.use_boundary != "NOT_FOR_HUMAN_USE" {
+            return Err("medical package bridge inputs must remain NOT_FOR_HUMAN_USE".into());
+        }
+    }
+    if has_bridge_metadata {
+        if input.accuracy_profile.is_none() {
+            return Err("medical bridge provenance requires a persisted accuracy_profile".into());
+        }
+        let source_package = input.source_package.as_mut()
+            .ok_or_else(|| "medical bridge provenance requires source_package".to_string())?;
+        *source_package = source_package.trim().to_string();
+        if source_package.is_empty() {
+            return Err("medical bridge source_package must not be empty".into());
+        }
+        let source_digest = input.source_report_sha256.as_mut()
+            .ok_or_else(|| "medical bridge provenance requires source_report_sha256".to_string())?;
+        *source_digest = source_digest.trim().to_ascii_lowercase();
+        if !is_sha256_hex(source_digest) {
+            return Err("source_report_sha256 must be a 64-character SHA-256 hex digest".into());
+        }
+        let bridge_digest = input.bridge_sha256.as_mut()
+            .ok_or_else(|| "medical bridge provenance requires bridge_sha256".to_string())?;
+        *bridge_digest = bridge_digest.trim().to_ascii_lowercase();
+        if !is_sha256_hex(bridge_digest) {
+            return Err("bridge_sha256 must be a 64-character SHA-256 hex digest".into());
+        }
+        let generated_at = input.bridge_generated_at_utc.as_mut()
+            .ok_or_else(|| "medical bridge provenance requires bridge_generated_at_utc".to_string())?;
+        *generated_at = generated_at.trim().to_string();
+        if generated_at.is_empty() {
+            return Err("bridge_generated_at_utc must not be empty".into());
+        }
+        if input.candidate_count == Some(0) {
+            return Err("candidate_count must be greater than zero when present".into());
+        }
+    }
     Ok(input)
+}
+
+/// Verify the canonical digest of a bridge-generated JSON envelope.
+/// Legacy research input without bridge metadata remains backward-compatible.
+pub fn verify_bridge_envelope_json(raw: &[u8]) -> Result<(), String> {
+    let mut value: serde_json::Value = serde_json::from_slice(raw)
+        .map_err(|error| format!("invalid bridge JSON envelope: {error}"))?;
+    let object = value.as_object_mut()
+        .ok_or_else(|| "bridge JSON envelope must be an object".to_string())?;
+    let has_bridge_fields = [
+        "source_package",
+        "source_report_sha256",
+        "bridge_sha256",
+        "bridge_generated_at_utc",
+        "candidate_count",
+    ].iter().any(|field| object.contains_key(*field));
+    if !has_bridge_fields {
+        return Ok(());
+    }
+    let claimed = object.get("bridge_sha256")
+        .and_then(serde_json::Value::as_str)
+        .ok_or_else(|| "bridge provenance is incomplete: bridge_sha256 is required".to_string())?
+        .to_ascii_lowercase();
+    if !is_sha256_hex(&claimed) {
+        return Err("bridge_sha256 must be a 64-character SHA-256 hex digest".into());
+    }
+    object.remove("bridge_sha256");
+    object.remove("bridge_generated_at_utc");
+    let canonical = serde_json::to_vec(&value)
+        .map_err(|error| format!("cannot canonicalize bridge JSON envelope: {error}"))?;
+    let actual = format!("{:x}", Sha256::digest(&canonical));
+    if actual != claimed {
+        return Err("bridge SHA-256 mismatch: bridge output was modified after generation".into());
+    }
+    Ok(())
 }
 
 fn validate_drug_development_plan(
@@ -760,6 +903,12 @@ mod tests {
             ],
             context: ResearchContext { population: "P".into(), time_period: "2025".into(), geography: "Region A".into(), causal_mechanism: "Mechanism M".into(), confounders: vec!["C".into()], generalization_boundary: "Population P only".into() },
             drug_development: None,
+            accuracy_profile: None,
+            source_package: None,
+            source_report_sha256: None,
+            bridge_sha256: None,
+            bridge_generated_at_utc: None,
+            candidate_count: None,
         }
     }
 
@@ -1061,6 +1210,69 @@ mod tests {
         let dossier = ResearchDossier::build(value).unwrap();
         assert_eq!(dossier.analysis.methodology_trace[2].status, "FALSIFICATION_NOT_PERFORMED");
         assert_eq!(dossier.analysis.overall_status, "HYPOTHESES_RECORDED_NO_EVIDENCE");
+    }
+
+    #[test]
+    fn medical_accuracy_and_bridge_provenance_survive_dossier_build() {
+        let mut value = input();
+        let source_digest = "a".repeat(64);
+        let bridge_digest = "b".repeat(64);
+        value.accuracy_profile = Some(ResearchAccuracyProfile {
+            structure_or_identity: "DETERMINISTIC".into(),
+            descriptors_or_calculations: "NOT_APPLICABLE".into(),
+            biological_activity: "NOT_CLAIMED".into(),
+            human_dose: "NOT_PROVIDED".into(),
+            clinical_efficacy_safety: "NOT_CLAIMED".into(),
+            human_authority: "PENDING_HUMAN_REVIEW".into(),
+            use_boundary: "NOT_FOR_HUMAN_USE".into(),
+            researcher_note: "Research organisation only; no clinical claim.".into(),
+        });
+        value.source_package = Some("MIZAN-RARE-DISEASE-RESEARCH-DOSSIER-v1".into());
+        value.source_report_sha256 = Some(source_digest.clone());
+        value.bridge_sha256 = Some(bridge_digest.clone());
+        value.bridge_generated_at_utc = Some("2026-12-19T15:00:00+00:00".into());
+        value.evidence.clear();
+        let dossier = ResearchDossier::build(value).unwrap();
+        let profile = dossier.accuracy_profile.as_ref().unwrap();
+        assert_eq!(profile.biological_activity, "NOT_CLAIMED");
+        assert_eq!(profile.human_authority, "PENDING_HUMAN_REVIEW");
+        assert_eq!(profile.use_boundary, "NOT_FOR_HUMAN_USE");
+        assert_eq!(dossier.source_package.as_deref(), Some("MIZAN-RARE-DISEASE-RESEARCH-DOSSIER-v1"));
+        assert_eq!(dossier.source_report_sha256.as_deref(), Some(source_digest.as_str()));
+        assert_eq!(dossier.bridge_sha256.as_deref(), Some(bridge_digest.as_str()));
+        assert_eq!(dossier.analysis.overall_status, "HYPOTHESES_RECORDED_NO_EVIDENCE");
+    }
+
+    #[test]
+    fn medical_bridge_provenance_without_accuracy_profile_is_rejected() {
+        let mut value = input();
+        value.source_package = Some("package.json".into());
+        value.source_report_sha256 = Some("a".repeat(64));
+        value.bridge_sha256 = Some("b".repeat(64));
+        value.bridge_generated_at_utc = Some("2026-12-19T15:00:00+00:00".into());
+        let error = ResearchDossier::build(value).unwrap_err();
+        assert!(error.contains("requires a persisted accuracy_profile"));
+    }
+
+    #[test]
+    fn bridge_envelope_digest_is_verified_and_tampering_is_rejected() {
+        let mut envelope = serde_json::json!({
+            "question": "A traceable test question",
+            "domain": ["medicine"],
+            "source_package": "test-package",
+            "source_report_sha256": "a".repeat(64),
+            "bridge_generated_at_utc": "2026-12-19T15:00:00+00:00"
+        });
+        let mut digest_view = envelope.clone();
+        digest_view.as_object_mut().unwrap().remove("bridge_generated_at_utc");
+        let canonical = serde_json::to_vec(&digest_view).unwrap();
+        let digest = format!("{:x}", Sha256::digest(&canonical));
+        envelope["bridge_sha256"] = serde_json::Value::String(digest);
+        let raw = serde_json::to_vec(&envelope).unwrap();
+        assert!(verify_bridge_envelope_json(&raw).is_ok());
+        envelope["question"] = serde_json::Value::String("tampered".into());
+        let tampered = serde_json::to_vec(&envelope).unwrap();
+        assert!(verify_bridge_envelope_json(&tampered).unwrap_err().contains("bridge SHA-256 mismatch"));
     }
 
     #[test]
