@@ -297,6 +297,12 @@ pub fn build_research_dossier(report: &Value) -> Result<ResearchDossier, String>
                 evidence_status:"NOT_ASSESSED".into(),source_id:None
             }],
         }),
+        accuracy_profile: None,
+        source_package: None,
+        source_report_sha256: None,
+        bridge_sha256: None,
+        bridge_generated_at_utc: None,
+        candidate_count: None,
     };
     ResearchDossier::build(input)
 }
