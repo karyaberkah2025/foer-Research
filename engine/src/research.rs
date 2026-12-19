@@ -1,3 +1,4 @@
+// Medical provenance enforcement is versioned with the dossier schema below.
 use crate::{authority, methodology::MethodologyStep};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
