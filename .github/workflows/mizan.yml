@@ -16,6 +16,9 @@ on:
 permissions:
   contents: read
 
+env:
+  MIZAN_GIT_COMMIT: ${{ github.sha }}
+
 concurrency:
   # Each triggering commit gets its own group; newer pushes never cancel or replace prior verification runs.
   group: mizan-${{ github.sha }}
