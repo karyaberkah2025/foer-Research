@@ -124,7 +124,7 @@ def check_source(registry: dict[str, Any], source_id: str) -> dict[str, Any]:
     source = load_registered_source(registry, source_id)
     doi = source["doi"].strip()
     pmid = str(source["pmid"])
-    crossref_url = CROSSREF_API + urllib.parse.quote(doi, safe="")
+    crossref_url = CROSSREF_API + urllib.parse.quote(doi, safe="/")
     pubmed_url = PUBMED_EFETCH + "?" + urllib.parse.urlencode({
         "db": "pubmed", "id": pmid, "retmode": "xml"
     })
