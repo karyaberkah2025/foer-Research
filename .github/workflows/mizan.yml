@@ -187,7 +187,6 @@ jobs:
           grep -q "bridge SHA-256 mismatch" .mizan/medical-tamper-err.log
 
       - name: Discover and formally prove candidates across three mathematical domains
-      - name: Discover and formally prove candidates across three mathematical domains
         shell: bash
         run: |
           set -euo pipefail
