@@ -139,8 +139,52 @@ jobs:
           lake build Mizan
         working-directory: engine/lean
 
-      - name: Unit-test mathematical discovery and cross-domain campaign validators
+      - name: Unit-test discovery and medical bridge provenance validators
         run: python3 -m unittest discover -s scripts -p 'test_mizan_*.py' -v
+
+      - name: Verify medical bridge provenance and accuracy survive Rust dossier persistence
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p .mizan/medical-package
+          python3 scripts/mizan-rare-disease-dossier.py huntington --output-dir .mizan/medical-package
+          source_report=".mizan/medical-package/huntington-research-dossier.json"
+          bridge_report=".mizan/medical-bridge.json"
+          dossier_report=".mizan/medical-dossier-created.json"
+          python3 scripts/mizan-medical-dossier-bridge.py "$source_report" --kind rare-disease --output "$bridge_report"
+          cargo run --locked -- research-create "$bridge_report" "$source_report" > "$dossier_report"
+          python3 - <<'PY'
+          import hashlib, json, pathlib
+          root = pathlib.Path(".mizan")
+          source_path = root / "medical-package/huntington-research-dossier.json"
+          bridge = json.loads((root / "medical-bridge.json").read_text(encoding="utf-8"))
+          created = json.loads((root / "medical-dossier-created.json").read_text(encoding="utf-8"))
+          dossier = created["dossier"]
+          assert bridge["source_report_sha256"] == hashlib.sha256(source_path.read_bytes()).hexdigest()
+          assert created["source_report_integrity"] == "SOURCE_ARTIFACT_SHA256_MATCHED"
+          assert dossier["accuracy_profile"]["human_authority"] == "PENDING_HUMAN_REVIEW"
+          assert dossier["accuracy_profile"]["use_boundary"] == "NOT_FOR_HUMAN_USE"
+          assert dossier["accuracy_profile"]["biological_activity"] == "NOT_CLAIMED"
+          assert dossier["source_package"] == "docs/HUNTINGTON_HTT_LOWERING_RESEARCH_PACKAGE_v1.md"
+          assert dossier["source_report_sha256"] == bridge["source_report_sha256"]
+          assert dossier["bridge_sha256"] == bridge["bridge_sha256"]
+          assert dossier["human_review_status"] == "PENDING_HUMAN_REVIEW"
+          assert dossier["sources"] == [] and dossier["evidence"] == []
+          assert dossier["analysis"]["overall_status"] == "HYPOTHESES_RECORDED_NO_EVIDENCE"
+          print("medical source byte digest, bridge digest, accuracy profile, and honest no-evidence status persisted")
+          PY
+          python3 - <<'PY'
+          import json, pathlib
+          path = pathlib.Path(".mizan/medical-bridge.json")
+          payload = json.loads(path.read_text(encoding="utf-8"))
+          payload["question"] += " [tampered]"
+          pathlib.Path(".mizan/medical-bridge-tampered.json").write_text(json.dumps(payload), encoding="utf-8")
+          PY
+          if cargo run --locked -- research-create .mizan/medical-bridge-tampered.json .mizan/medical-package/huntington-research-dossier.json > .mizan/medical-tamper-out.json 2> .mizan/medical-tamper-err.log; then
+            echo "tampered medical bridge output unexpectedly passed integrity verification" >&2
+            exit 1
+          fi
+          grep -q "bridge SHA-256 mismatch" .mizan/medical-tamper-err.log
 
       - name: Discover and formally prove candidates across three mathematical domains
         shell: bash

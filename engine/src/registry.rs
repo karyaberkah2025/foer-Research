@@ -349,6 +349,12 @@ pub fn build_disease_research_input(raw: &str, disease_id: &str) -> Result<Resea
         evidence: Vec::new(),
         context,
         drug_development: None,
+        accuracy_profile: None,
+        source_package: None,
+        source_report_sha256: None,
+        bridge_sha256: None,
+        bridge_generated_at_utc: None,
+        candidate_count: None,
     })
 }
 

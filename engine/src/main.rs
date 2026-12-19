@@ -1033,17 +1033,43 @@ fn run_cli() -> i32 {
             }
         }
         "research-create" => {
-            if args.len() != 2 {
-                eprintln!("research-create syntax: research-create <dossier-input.json>");
+            if args.len() != 2 && args.len() != 3 {
+                eprintln!("research-create syntax: research-create <dossier-input.json> [source-report.json]");
                 return 2;
             }
             let raw = match std::fs::read(&args[1]) {
                 Ok(value) => value,
                 Err(error) => { eprintln!("cannot read research dossier input: {error}"); return 2; }
             };
+            if let Err(error) = research::verify_bridge_envelope_json(&raw) {
+                eprintln!("research bridge envelope rejected: {error}");
+                return 1;
+            }
             let input: ResearchDossierInput = match serde_json::from_slice(&raw) {
                 Ok(value) => value,
                 Err(error) => { eprintln!("invalid research dossier input: {error}"); return 2; }
+            };
+            let source_report_verified = if let Some(expected_digest) = input.source_report_sha256.as_deref() {
+                if args.len() != 3 {
+                    eprintln!("bridge-generated research input requires the original source report as the third argument");
+                    return 1;
+                }
+                let source_raw = match std::fs::read(&args[2]) {
+                    Ok(value) => value,
+                    Err(error) => { eprintln!("cannot read original source report {}: {error}", args[2]); return 2; }
+                };
+                let actual_digest = format!("{:x}", Sha256::digest(&source_raw));
+                if actual_digest != expected_digest {
+                    eprintln!("original source report SHA-256 mismatch; provenance verification failed");
+                    return 1;
+                }
+                true
+            } else {
+                if args.len() == 3 {
+                    eprintln!("source-report.json was supplied but the dossier input contains no source_report_sha256");
+                    return 2;
+                }
+                false
             };
             let dossier = match ResearchDossier::build(input) {
                 Ok(value) => value,
@@ -1057,6 +1083,7 @@ fn run_cli() -> i32 {
                 "dossier": dossier,
                 "record_sha256": record_sha256,
                 "integrity_domain": "APPEND_ONLY_SHA256_CHAIN_NOT_OWNER_SIGNED",
+                "source_report_integrity": if source_report_verified { "SOURCE_ARTIFACT_SHA256_MATCHED" } else { "NOT_APPLICABLE" },
                 "human_review_required": true
             })).expect("serialize research dossier result"));
             0

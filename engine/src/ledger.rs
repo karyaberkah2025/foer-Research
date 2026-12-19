@@ -1583,6 +1583,12 @@ mod tests {
                 }],
                 context: ResearchContext::default(),
                 drug_development: None,
+            accuracy_profile: None,
+            source_package: None,
+            source_report_sha256: None,
+            bridge_sha256: None,
+            bridge_generated_at_utc: None,
+            candidate_count: None,
             }).unwrap()
         };
 
@@ -1805,6 +1811,12 @@ mod tests {
             variables: vec![], assumptions: vec![], sources: vec![],
             hypotheses: vec![ResearchHypothesis { hypothesis_id: "h1".into(), statement: "X affects Y".into(), premises: vec![] }],
             evidence: vec![], context: ResearchContext::default(), drug_development: None,
+            accuracy_profile: None,
+            source_package: None,
+            source_report_sha256: None,
+            bridge_sha256: None,
+            bridge_generated_at_utc: None,
+            candidate_count: None,
         };
         let dossier = ResearchDossier::build(input).unwrap();
         let mut ledger = Ledger::open(&path).unwrap();
@@ -1852,6 +1864,12 @@ mod tests {
             variables: vec![], assumptions: vec![], sources: vec![],
             hypotheses: vec![ResearchHypothesis { hypothesis_id: "h1".into(), statement: "Claim".into(), premises: vec![] }],
             evidence: vec![], context: ResearchContext::default(), drug_development: None,
+            accuracy_profile: None,
+            source_package: None,
+            source_report_sha256: None,
+            bridge_sha256: None,
+            bridge_generated_at_utc: None,
+            candidate_count: None,
         };
         let dossier = ResearchDossier::build(input).unwrap();
         let mut ledger = Ledger::open(&path).unwrap();
