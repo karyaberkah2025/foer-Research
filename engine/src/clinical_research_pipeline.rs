@@ -282,7 +282,10 @@ mod tests {
             format!("{:x}", Sha256::digest(bundle.as_bytes()))
         );
         assert_eq!(manifest["validated_stages"]["evidence_to_decision"]["status"], "NOT_RUN");
-        assert_eq!(manifest["engine"]["git_revision"], "UNDECLARED_BUILD_REVISION");
+        assert_eq!(
+            manifest["engine"]["git_revision"],
+            option_env!("MIZAN_GIT_COMMIT").unwrap_or("UNDECLARED_BUILD_REVISION")
+        );
         assert_eq!(manifest["authority"]["human_disposition"], "PENDING");
         assert_eq!(manifest["replay_contract"]["runs"], 2);
         let changed = reproducibility_manifest_json(
