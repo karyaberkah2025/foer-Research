@@ -28,6 +28,7 @@ jobs:
     timeout-minutes: 30
     env:
       MIZAN_REQUIRE_CHECKER_SANDBOX: "1"
+      MIZAN_GIT_COMMIT: ${{ github.sha }}
     defaults:
       run:
         working-directory: engine
@@ -486,6 +487,12 @@ jobs:
         run: cargo test --locked systematic_review_reconciliation::tests -- --test-threads=1
       - name: Validate dual-reviewer clinical study data extraction and source provenance
         run: cargo test --locked clinical_data_extraction::tests -- --test-threads=1
+      - name: Verify deterministic reproducibility manifest input and stage digests
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --locked clinical_research_pipeline::tests::reproducibility_manifest_binds_exact_inputs_and_pipeline_artifact -- --exact --test-threads=1
+
       - name: Exercise clinical research pipeline CLI fail-closed schema contract
         shell: bash
         run: |
