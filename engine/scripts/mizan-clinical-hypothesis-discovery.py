@@ -78,8 +78,10 @@ def build_dossier_input(registry_raw: bytes, disease_id: str,
         raise DiscoveryError(f"disease_id must resolve to exactly one registry entry: {disease_id}")
     disease = disease_rows[0]
     disease_sources = disease.get("source_ids")
-    if not isinstance(disease_sources, list) or not disease_sources:
-        raise DiscoveryError("disease entry has no source_ids; refusing unsupported hypothesis generation")
+    if (not isinstance(disease_sources, list) or not disease_sources
+            or not all(isinstance(item, str) and item.strip() for item in disease_sources)
+            or len(set(disease_sources)) != len(disease_sources)):
+        raise DiscoveryError("disease entry must have unique, non-empty string source_ids; refusing unsupported hypothesis generation")
 
     source_index: dict[str, dict[str, Any]] = {}
     for source in sources:
@@ -104,8 +106,10 @@ def build_dossier_input(registry_raw: bytes, disease_id: str,
             raise DiscoveryError("target_id is missing or unsafe")
         if not all(isinstance(x, str) and x.strip() for x in (symbol, rationale, role)):
             raise DiscoveryError(f"target {target_id} is missing symbol, role, or rationale")
-        if not isinstance(source_ids, list) or not source_ids:
-            raise DiscoveryError(f"target {target_id} has no source_ids")
+        if (not isinstance(source_ids, list) or not source_ids
+                or not all(isinstance(item, str) and item.strip() for item in source_ids)
+                or len(set(source_ids)) != len(source_ids)):
+            raise DiscoveryError(f"target {target_id} must have unique, non-empty string source_ids")
         if not set(source_ids).issubset(set(disease_sources)):
             raise DiscoveryError(f"target {target_id} cites sources outside its disease entry")
         missing = [sid for sid in source_ids if sid not in source_index]
