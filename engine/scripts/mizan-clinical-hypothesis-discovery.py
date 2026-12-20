@@ -152,7 +152,7 @@ def build_dossier_input(registry_raw: bytes, disease_id: str,
             "source_id": source_id,
             "citation": f"{title}. {publisher}. {published}.",
             "url": url,
-            "license": str(source.get("license", "NOT_STATED_IN_REGISTRY")),
+            "license": str(source.get("license") or "NOT_STATED_IN_REGISTRY"),
             "source_class": source_class(source_type),
             "epistemic_status": (
                 f"REGISTRY_RECORDED:{source_type}; publisher authenticity and source content "
