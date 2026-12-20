@@ -687,10 +687,23 @@ fn run_cli() -> i32 {
                 return 1;
             }
             let digest = format!("{:x}", Sha256::digest(&first_bytes));
+            let manifest = match clinical_research_pipeline::reproducibility_manifest_json(
+                &bundle_raw, &registry_raw, &reports_raw, &first
+            ) {
+                Ok(value) => value,
+                Err(error) => { eprintln!("cannot build reproducibility manifest: {error}"); return 2; }
+            };
+            let manifest_bytes = match serde_json::to_vec(&manifest) {
+                Ok(value) => value,
+                Err(error) => { eprintln!("cannot serialize reproducibility manifest: {error}"); return 2; }
+            };
+            let manifest_digest = format!("{:x}", Sha256::digest(&manifest_bytes));
             let claim = clinical_research_pipeline::assurance_claim(&digest);
             let output = serde_json::json!({
                 "pipeline_artifact": first,
                 "artifact_sha256": digest,
+                "reproducibility_manifest": manifest,
+                "reproducibility_manifest_sha256": manifest_digest,
                 "replay": {"status":"IDENTICAL_OUTPUT", "runs":2},
                 "human_disposition":"PENDING",
                 "authority_boundary":"Technical validation and replay do not constitute human acceptance."
