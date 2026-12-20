@@ -138,8 +138,9 @@ pub fn sequence_research_report(
     match status_label.as_str() {
         "FORMALLY_PROVEN" => {
             out.push_str("Hasil ini telah melewati pemeriksa formal Lean.\n");
-            out.push_str("Langkah berikutnya: review manusia (Human Authority) sebelum menerima\n");
-            out.push_str("klaim ini sebagai pengetahuan yang disetujui.\n");
+            out.push_str("Anda dapat melanjutkan eksplorasi tanpa menunggu persetujuan manusia.\n");
+            out.push_str("Jika ingin menetapkan klaim ini sebagai pengetahuan yang diterima atau menggunakannya\n");
+            out.push_str("dalam tindakan yang memerlukan akuntabilitas manusia, gunakan proses otorisasi yang sesuai.\n");
         }
         "UNPROVEN_CONJECTURE" | "EMPIRICALLY_SUPPORTED" => {
             out.push_str("Ini masih dugaan / dukungan empiris terbatas.\n");
@@ -245,20 +246,22 @@ pub fn research_dossier_report(dossier: &ResearchDossier) -> String {
     }
 
     out.push_str("5. KONTEKS DAN BATAS GENERALISASI\n");
-    out.push_str(&format!("Populasi: {} | Periode: {} | Geografi: {}\n",
-        if dossier.context.population.is_empty() { "NOT_RECORDED" } else { &dossier.context.population },
-        if dossier.context.time_period.is_empty() { "NOT_RECORDED" } else { &dossier.context.time_period },
-        if dossier.context.geography.is_empty() { "NOT_RECORDED" } else { &dossier.context.geography }));
+    let population = if dossier.context.population.is_empty() { "NOT_RECORDED" } else { dossier.context.population.as_str() };
+    let period = if dossier.context.time_period.is_empty() { "NOT_RECORDED" } else { dossier.context.time_period.as_str() };
+    let geography = if dossier.context.geography.is_empty() { "NOT_RECORDED" } else { dossier.context.geography.as_str() };
+    let mechanism = if dossier.context.causal_mechanism.is_empty() { "NOT_RECORDED" } else { dossier.context.causal_mechanism.as_str() };
+    let generalization = if dossier.context.generalization_boundary.is_empty() { "NOT_RECORDED" } else { dossier.context.generalization_boundary.as_str() };
+    let confounders = if dossier.context.confounders.is_empty() { "NOT_RECORDED".to_string() } else { dossier.context.confounders.join(", ") };
+    out.push_str(&format!("Populasi: {} | Periode: {} | Geografi: {}\n", population, period, geography));
     out.push_str(&format!("Mekanisme kausal: {}\nPerancu: {}\nBatas generalisasi: {}\n\n",
-        if dossier.context.causal_mechanism.is_empty() { "NOT_RECORDED" } else { &dossier.context.causal_mechanism },
-        if dossier.context.confounders.is_empty() { "NOT_RECORDED" } else { &dossier.context.confounders.join(", ") },
-        if dossier.context.generalization_boundary.is_empty() { "NOT_RECORDED" } else { &dossier.context.generalization_boundary }));
+        mechanism, confounders, generalization));
 
     if let Some(profile) = dossier.accuracy_profile.as_ref() {
         out.push_str("6. PROFIL AKURASI DAN BATAS PENGGUNAAN\n");
         out.push_str(&format!("Identitas/struktur: {}\nPerhitungan/deskriptor: {}\nAktivitas biologis: {}\nDosis manusia: {}\nEfikasi/keamanan klinis: {}\n",
             profile.structure_or_identity, profile.descriptors_or_calculations, profile.biological_activity,
             profile.human_dose, profile.clinical_efficacy_safety));
+        out.push_str(&format!("Metadata otoritas manusia (legacy): {} (bukan gerbang eksplorasi).\n", profile.human_authority));
         out.push_str("Skor akurasi 0–100%: NOT_ESTIMABLE dari profil ini saja; skor memerlukan data validasi independen dan kalibrasi yang sesuai.\n");
         out.push_str(&format!("Batas penggunaan: {}\nCatatan: {}\n\n", profile.use_boundary, profile.researcher_note));
     } else {
