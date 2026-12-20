@@ -11,6 +11,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
+#[cfg(test)]
 use std::path::PathBuf;
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -51,6 +52,7 @@ struct EtDContext {
     decision_sha256: String,
     workspace_sha256: String,
     verified_source_reports_sha256: String,
+    disease_registry_sha256: String,
     validated_report_sha256: String,
 }
 
@@ -334,6 +336,7 @@ fn validate_etd_inputs(
         decision_sha256: digest(decision_raw.as_bytes()),
         workspace_sha256: digest(workspace_raw.as_bytes()),
         verified_source_reports_sha256: digest(verified_source_reports_raw.as_bytes()),
+        disease_registry_sha256: digest(disease_registry_raw.as_bytes()),
         validated_report_sha256: digest(&report_bytes),
     })
 }
@@ -420,6 +423,7 @@ fn member_payload_bytes(
         "decision_sha256": context.decision_sha256,
         "workspace_sha256": context.workspace_sha256,
         "verified_source_reports_sha256": context.verified_source_reports_sha256,
+        "disease_registry_sha256": context.disease_registry_sha256,
         "validated_etd_report_sha256": context.validated_report_sha256,
         "credential_registry_id": registry.registry_id,
         "credential_registry_epoch": registry.epoch,
@@ -466,6 +470,7 @@ fn verify_signature_bundle(
         ("decision_sha256", context.decision_sha256.as_str()),
         ("workspace_sha256", context.workspace_sha256.as_str()),
         ("verified_source_reports_sha256", context.verified_source_reports_sha256.as_str()),
+        ("disease_registry_sha256", context.disease_registry_sha256.as_str()),
         ("validated_etd_report_sha256", context.validated_report_sha256.as_str()),
         ("credential_registry_sha256", registry.registry_sha256.as_str()),
     ] {
@@ -518,14 +523,18 @@ fn verify_signature_bundle(
         let payload = member_payload_bytes(context, registry, credential, signed_at)?;
         crate::authority::verify_signature_with_key(&payload, signature_hex, &credential.public_key_pem)
             .map_err(|error| format!("EtD member signature rejected for {member_id}: {error}"))?;
+        let panel_members = context.report.get("panel").and_then(|panel| panel.get("panel_members"))
+            .and_then(Value::as_array)
+            .ok_or_else(|| "validated EtD report is missing panel_members".to_string())?;
+        let panel_member = panel_members.iter()
+            .find(|member| member.get("member_id").and_then(Value::as_str) == Some(member_id.as_str()))
+            .ok_or_else(|| format!("validated EtD report is missing signed member {member_id}"))?;
         verified_signers.push(json!({
             "member_id": member_id,
             "credential_id": credential.credential_id,
             "key_fingerprint_sha256": credential.key_fingerprint_sha256,
-            "role": context.report["panel"]["panel_members"].as_array().unwrap().iter()
-                .find(|member| member["member_id"].as_str() == Some(member_id.as_str())).unwrap()["role"],
-            "vote": context.report["panel"]["panel_members"].as_array().unwrap().iter()
-                .find(|member| member["member_id"].as_str() == Some(member_id.as_str())).unwrap()["vote"],
+            "role": panel_member["role"],
+            "vote": panel_member["vote"],
             "signed_at_unix_ms": signed_at,
             "signature_sha256": digest(&decode_hex(signature_hex)?),
             "signature_status": "ED25519_SIGNATURE_VALID"
@@ -571,14 +580,18 @@ pub fn create_signing_challenge_json(
             return Err(format!("eligible panel member {member_id} has a revoked/inactive credential"));
         }
         let payload = member_payload_bytes(&context, &registry, credential, signed_at_unix_ms)?;
+        let panel_members = context.report.get("panel").and_then(|panel| panel.get("panel_members"))
+            .and_then(Value::as_array)
+            .ok_or_else(|| "validated EtD report is missing panel_members".to_string())?;
+        let panel_member = panel_members.iter()
+            .find(|member| member.get("member_id").and_then(Value::as_str) == Some(member_id.as_str()))
+            .ok_or_else(|| format!("validated EtD report is missing signed member {member_id}"))?;
         signature_payloads.push(json!({
             "member_id": member_id,
             "credential_id": credential.credential_id,
             "key_fingerprint_sha256": credential.key_fingerprint_sha256,
-            "role": context.report["panel"]["panel_members"].as_array().unwrap().iter()
-                .find(|member| member["member_id"].as_str() == Some(member_id.as_str())).unwrap()["role"],
-            "vote": context.report["panel"]["panel_members"].as_array().unwrap().iter()
-                .find(|member| member["member_id"].as_str() == Some(member_id.as_str())).unwrap()["vote"],
+            "role": panel_member["role"],
+            "vote": panel_member["vote"],
             "signed_at_unix_ms": signed_at_unix_ms,
             "payload_sha256": digest(&payload),
             "payload_hex": crate::authority::hex_encode(&payload)
@@ -592,6 +605,7 @@ pub fn create_signing_challenge_json(
         "decision_sha256": context.decision_sha256,
         "workspace_sha256": context.workspace_sha256,
         "verified_source_reports_sha256": context.verified_source_reports_sha256,
+        "disease_registry_sha256": context.disease_registry_sha256,
         "validated_etd_report_sha256": context.validated_report_sha256,
         "credential_registry_sha256": registry.registry_sha256,
         "signatures": []
@@ -608,6 +622,7 @@ pub fn create_signing_challenge_json(
             "decision_sha256": context.decision_sha256,
             "workspace_sha256": context.workspace_sha256,
             "verified_source_reports_sha256": context.verified_source_reports_sha256,
+            "disease_registry_sha256": context.disease_registry_sha256,
             "validated_etd_report_sha256": context.validated_report_sha256
         },
         "credential_registry": {
@@ -653,7 +668,14 @@ pub fn verify_signed_etd_decision_json(
             "decision_sha256": context.decision_sha256,
             "workspace_sha256": context.workspace_sha256,
             "verified_source_reports_sha256": context.verified_source_reports_sha256,
+            "disease_registry_sha256": context.disease_registry_sha256,
             "validated_etd_report_sha256": context.validated_report_sha256
+        },
+        "exact_source_inputs": {
+            "decision_json_utf8": decision_raw,
+            "workspace_json_utf8": workspace_raw,
+            "verified_source_reports_json_utf8": verified_source_reports_raw,
+            "disease_registry_json_utf8": disease_registry_raw
         },
         "validated_etd_report": context.report,
         "credential_registry_envelope": registry.envelope,
@@ -985,12 +1007,13 @@ mod tests {
             &serde_json::to_vec(&payload).unwrap(), &directory.join("organization-root-private.pem")
         ).unwrap());
         let revoked_envelope = value.to_string();
-        let fresh_bundle = signed_bundle(
+        let mut revoked_bundle = signed_bundle(
             &decision, &workspace, &reports, &disease, &envelope, &member_keys, &root_public
         );
+        revoked_bundle["credential_registry_sha256"] = json!(registry_sha256);
         assert!(verify_signed_etd_decision_json(
             &decision, &workspace, &reports, &disease, &revoked_envelope,
-            &fresh_bundle.to_string(), &root_public, true
+            &revoked_bundle.to_string(), &root_public, true
         ).unwrap_err().contains("REVOKED"));
 
         let _ = std::fs::remove_dir_all(directory);
