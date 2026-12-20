@@ -597,7 +597,7 @@ fn verify_signature_bundle(
         if decode_hex(signature_hex)?.len() != 64 {
             return Err(format!("member {member_id} signature is not a 64-byte Ed25519 signature"));
         }
-        let payload = member_payload_bytes(context, registry, credential, signed_at)?;
+        let payload = member_payload_bytes(context, registry, credential, challenge_issued_at)?;
         crate::authority::verify_signature_with_key(&payload, signature_hex, &credential.public_key_pem)
             .map_err(|error| format!("EtD member signature rejected for {member_id}: {error}"))?;
         let panel_members = context.report.get("panel").and_then(|panel| panel.get("panel_members"))
