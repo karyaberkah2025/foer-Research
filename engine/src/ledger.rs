@@ -2221,6 +2221,39 @@ mod tests {
         let _ = std::fs::remove_file(path);
     }
     #[test]
+    fn etd_worm_checkpoint_rejects_malformed_or_future_payloads() {
+        let path = db();
+        let (_record, organization_public_key, _key_dir) =
+            crate::clinical_etd_authority::tests::make_signed_test_record_for_ledger();
+        let ledger = Ledger::open(&path).unwrap();
+        let genesis = ledger.clinical_etd_panel_approval_checkpoint(
+            &organization_public_key, true
+        ).unwrap();
+
+        let mut unknown = genesis.clone();
+        unknown["unexpected"] = serde_json::json!(true);
+        assert!(ledger.matches_clinical_etd_panel_approval_checkpoint_prefix(
+            &unknown, &organization_public_key, true
+        ).is_err());
+
+        let mut malformed_head = genesis.clone();
+        malformed_head["chain_head_sha256"] = serde_json::json!("not-a-digest");
+        assert!(ledger.matches_clinical_etd_panel_approval_checkpoint_prefix(
+            &malformed_head, &organization_public_key, true
+        ).is_err());
+
+        let mut future = genesis;
+        future["created_at_unix_ms"] =
+            serde_json::json!(authority::now_unix_ms().saturating_add(10 * 60 * 1000));
+        assert!(ledger.matches_clinical_etd_panel_approval_checkpoint_prefix(
+            &future, &organization_public_key, true
+        ).unwrap_err().contains("future"));
+
+        drop(ledger);
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
     fn signed_etd_panel_decisions_replay_idempotently_and_remain_append_only() {
         let path = db();
         let (record, organization_public_key, key_dir) =
