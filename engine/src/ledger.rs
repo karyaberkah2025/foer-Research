@@ -864,9 +864,12 @@ impl Ledger {
     ) -> Result<String, String> {
         let record_raw = serde_json::to_string(record)
             .map_err(|error| format!("cannot serialize signed EtD panel record: {error}"))?;
-        crate::clinical_etd_authority::verify_stored_signed_record_json(
+        let verified_record = crate::clinical_etd_authority::verify_stored_signed_record_json(
             &record_raw, organization_public_key_pem, allow_synthetic
         )?;
+        if verified_record.get("record_sha256").and_then(Value::as_str) != Some(record_sha256.as_str()) {
+            return Err("signed EtD panel record digest differs from independent verification".into());
+        }
         // A new append requires a currently valid registry and a fresh
         // challenge. Historical verification intentionally does not apply
         // these freshness gates after a record is already stored.
