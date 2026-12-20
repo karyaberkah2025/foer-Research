@@ -361,6 +361,9 @@ def run(output, count):
             "governance": {
                 "clinical_efficacy": "NOT_ESTABLISHED", "clinical_safety": "NOT_ESTABLISHED",
                 "patient_benefit": "NOT_ESTABLISHED", "human_review_status": "PENDING_HUMAN_REVIEW",
+                "human_disposition_status": "PENDING_OPTIONAL_HUMAN_DISPOSITION",
+                "exploration_authorization_required": False,
+                "high_consequence_action_authorization_required": True,
                 "human_use_status": "NOT_FOR_HUMAN_USE", "treatment_or_experiment_execution_authorized": False,
             },
             "provenance": {
