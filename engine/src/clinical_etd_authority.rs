@@ -1156,6 +1156,48 @@ pub(crate) mod tests {
             &revoked_bundle.to_string(), &root_public, true
         ).unwrap_err().contains("REVOKED"));
 
+        // An organization-signed registry may not authorize a credential
+        // for a different member role.
+        let mut role_value: Value = serde_json::from_str(&envelope).unwrap();
+        role_value["registry"]["members"][0]["allowed_roles"] = json!(["PATIENT_REPRESENTATIVE"]);
+        let role_registry = role_value["registry"].clone();
+        let (role_payload, role_registry_sha256) =
+            registry_signing_payload_value(&role_registry, crate::authority::AUTHORITY_KEY_ID).unwrap();
+        role_value["registry_sha256"] = json!(role_registry_sha256);
+        role_value["signature_hex"] = json!(crate::authority::sign_payload_with_private_key(
+            &serde_json::to_vec(&role_payload).unwrap(),
+            &directory.join("organization-root-private.pem")
+        ).unwrap());
+        let role_envelope = role_value.to_string();
+        assert!(create_signing_challenge_json(
+            &decision, &workspace, &reports, &disease, &role_envelope, &root_public, true
+        ).unwrap_err().contains("does not authorize EtD role"));
+
+        // A syntactically valid-length but corrupted member signature must not
+        // be accepted by the organization verifier.
+        let mut corrupted_bundle = signed_bundle(
+            &decision, &workspace, &reports, &disease, &envelope, &member_keys, &root_public
+        );
+        let original_signature = corrupted_bundle["signatures"][0]["signature_hex"].as_str().unwrap().to_string();
+        let mut signature_bytes = decode_hex(&original_signature).unwrap();
+        signature_bytes[0] ^= 0x01;
+        corrupted_bundle["signatures"][0]["signature_hex"] = json!(crate::authority::hex_encode(&signature_bytes));
+        assert!(verify_signed_etd_decision_json(
+            &decision, &workspace, &reports, &disease, &envelope,
+            &corrupted_bundle.to_string(), &root_public, true
+        ).unwrap_err().contains("signature rejected"));
+
+        // Root-signed credential envelope mutation is rejected independently
+        // from the member-signature bundle.
+        let mut invalid_root_envelope: Value = serde_json::from_str(&envelope).unwrap();
+        let mut root_signature = decode_hex(invalid_root_envelope["signature_hex"].as_str().unwrap()).unwrap();
+        root_signature[0] ^= 0x01;
+        invalid_root_envelope["signature_hex"] = json!(crate::authority::hex_encode(&root_signature));
+        assert!(create_signing_challenge_json(
+            &decision, &workspace, &reports, &disease,
+            &invalid_root_envelope.to_string(), &root_public, true
+        ).unwrap_err().contains("organization-signed panel credential registry rejected"));
+
         let _ = std::fs::remove_dir_all(directory);
     }
 
