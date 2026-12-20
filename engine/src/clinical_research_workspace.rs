@@ -225,6 +225,18 @@ fn validate_registry_extension(base: &Value, extension: &Value) -> Result<Value,
     }))
 }
 
+// Two-sided 95% Student-t critical values for df=1..30. For df>30,
+// 2.10 is a conservative fallback for df>30.
+fn hartung_knapp_t_critical(df: usize) -> f64 {
+    const VALUES: [f64; 30] = [
+        12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228,
+        2.201, 2.179, 2.160, 2.145, 2.131, 2.120, 2.110, 2.101, 2.093, 2.086,
+        2.080, 2.074, 2.069, 2.064, 2.060, 2.056, 2.052, 2.048, 2.045, 2.042,
+    ];
+    if df == 0 { return f64::NAN; }
+    if df <= VALUES.len() { VALUES[df - 1] } else { 2.10 }
+}
+
 fn meta_analysis(input: &Value, grade_assessment: &Value) -> Result<Value, String> {
     let analysis = input.get("meta_analysis")
         .ok_or_else(|| "workspace requires meta_analysis object".to_string())?;
@@ -400,10 +412,19 @@ fn meta_analysis(input: &Value, grade_assessment: &Value) -> Result<Value, Strin
     }
     let pooled = parsed.iter().zip(&random_weights).map(|(row, weight)| row.3 * weight).sum::<f64>() / random_sum;
     let standard_error = (1.0 / random_sum).sqrt();
-    let lower = pooled - 1.96 * standard_error;
-    let upper = pooled + 1.96 * standard_error;
-    if !pooled.is_finite() || !standard_error.is_finite() || !lower.is_finite() || !upper.is_finite() {
-        return Err("meta-analysis produced a non-finite pooled estimate; inspect effect estimates and standard errors".into());
+    // Modified Hartung-Knapp uses the random-effects weighted residual
+    // statistic, bounded below by 1 to avoid an artificially narrower interval.
+    let q_random = parsed.iter().zip(&random_weights)
+        .map(|(row, weight)| weight * (row.3 - pooled).powi(2)).sum::<f64>();
+    let hk_scale = if df > 0 { (q_random / df as f64).max(1.0) } else { f64::NAN };
+    let hk_standard_error = (hk_scale / random_sum).sqrt();
+    let hk_critical_value = hartung_knapp_t_critical(df);
+    let lower = pooled - hk_critical_value * hk_standard_error;
+    let upper = pooled + hk_critical_value * hk_standard_error;
+    if !pooled.is_finite() || !standard_error.is_finite() || !hk_scale.is_finite()
+        || !hk_standard_error.is_finite() || !hk_critical_value.is_finite()
+        || !lower.is_finite() || !upper.is_finite() {
+        return Err("meta-analysis produced a non-finite pooled estimate or Hartung-Knapp interval; inspect effect estimates and standard errors".into());
     }
     let i_squared = if q > 0.0 && df > 0 { (100.0 * ((q - df as f64) / q)).max(0.0) } else { 0.0 };
     let sensitivity_analysis = leave_one_out_sensitivity(&parsed)?;
@@ -468,11 +489,21 @@ fn meta_analysis(input: &Value, grade_assessment: &Value) -> Result<Value, Strin
 
     Ok(json!({
         "status": "RANDOM_EFFECTS_META_ANALYSIS_COMPUTED",
-        "method": "DER_SIMONIAN_LAIRD_RANDOM_EFFECTS_INVERSE_VARIANCE",
+        "method": "DER_SIMONIAN_LAIRD_RANDOM_EFFECTS_INVERSE_VARIANCE_WITH_MODIFIED_HARTUNG_KNAPP_CI",
         "effect_measure": effect_measure,
         "study_count": parsed.len(),
         "pooled_effect_on_analysis_scale": pooled,
         "standard_error": standard_error,
+        "confidence_interval_method": "MODIFIED_HARTUNG_KNAPP_STUDENT_T_95_PERCENT",
+        "hartung_knapp": {
+            "degrees_of_freedom": df,
+            "residual_scale_q_over_df": if df > 0 { q_random / df as f64 } else { 0.0 },
+            "variance_scale_applied": hk_scale,
+            "standard_error": hk_standard_error,
+            "critical_value": hk_critical_value,
+            "residual_q_random_effects": q_random,
+            "small_sample_adjustment": "MAX_ONE_RANDOM_EFFECTS_RESIDUAL_SCALE"
+        },
         "confidence_interval_95_on_analysis_scale": {"lower": lower, "upper": upper},
         "display_effect": transformed,
         "prediction_interval_95": prediction_interval,
@@ -493,8 +524,8 @@ fn meta_analysis(input: &Value, grade_assessment: &Value) -> Result<Value, Strin
         "certainty_interpretation": "NOT_AUTOMATICALLY_UPDATED; GRADE judgement remains reviewer-entered",
         "limitations": [
             "Requires comparable populations, interventions, comparators, outcomes, timepoints, and effect scales; this engine checks declared scale and result linkage but cannot establish clinical comparability.",
-            "Uses DerSimonian-Laird random-effects inverse-variance estimation with a normal 1.96 confidence interval.",
-            "Does not implement prediction intervals, Hartung-Knapp adjustment, subgroup analysis, sensitivity analysis, small-study effects, or publication-bias testing.",
+            "Uses DerSimonian-Laird random-effects inverse-variance estimation with a modified Hartung-Knapp Student-t confidence interval; the variance scale is bounded below by one.",
+            "Prediction intervals remain an approximate normal-multiplier calculation; subgroup analysis, small-study effects, and publication-bias testing are not implemented.",
             "A pooled estimate is not proof of causality, clinical importance, safety, or treatment recommendation."
         ]
     }))
@@ -759,6 +790,34 @@ mod tests {
             {"study_id":"study-1","result_id":"missing","source_id":"s1","effect_estimate":0.2,"standard_error":0.1,"sample_size":40}
         ]}});
         assert!(meta_analysis(&dangling, &grade).unwrap_err().contains("absent from GRADE"));
+    }
+
+    #[test]
+    fn random_effects_confidence_interval_uses_modified_hartung_knapp_small_sample_t() {
+        let grade = json!({"effect_measure":"Mean difference","evidence_set":[
+            {"result_id":"r1","source_id":"s1","effect_estimate":2.0,"sample_size":100},
+            {"result_id":"r2","source_id":"s2","effect_estimate":4.0,"sample_size":100}
+        ]});
+        let input = json!({"meta_analysis":{"effect_measure":"MEAN_DIFFERENCE","studies":[
+            {"study_id":"study-1","result_id":"r1","source_id":"s1","effect_estimate":2.0,"standard_error":1.0,"sample_size":100},
+            {"study_id":"study-2","result_id":"r2","source_id":"s2","effect_estimate":4.0,"standard_error":1.0,"sample_size":100}
+        ]}});
+        let report = meta_analysis(&input, &grade).unwrap();
+        assert_eq!(report["confidence_interval_method"], "MODIFIED_HARTUNG_KNAPP_STUDENT_T_95_PERCENT");
+        assert_eq!(report["hartung_knapp"]["degrees_of_freedom"], 1);
+        assert!((report["hartung_knapp"]["critical_value"].as_f64().unwrap() - 12.706).abs() < 1e-12);
+        let lower = report["confidence_interval_95_on_analysis_scale"]["lower"].as_f64().unwrap();
+        let upper = report["confidence_interval_95_on_analysis_scale"]["upper"].as_f64().unwrap();
+        assert!(lower < 3.0 && upper > 3.0);
+        assert!(upper - lower > 2.0 * 1.96 * report["standard_error"].as_f64().unwrap());
+    }
+
+    #[test]
+    fn hartung_knapp_critical_values_are_finite_and_conservative_above_table() {
+        assert!((hartung_knapp_t_critical(1) - 12.706).abs() < 1e-12);
+        assert!((hartung_knapp_t_critical(30) - 2.042).abs() < 1e-12);
+        assert!((hartung_knapp_t_critical(31) - 2.10).abs() < 1e-12);
+        assert!(hartung_knapp_t_critical(0).is_nan());
     }
 
     #[test]
