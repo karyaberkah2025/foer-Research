@@ -535,7 +535,7 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           script = Path("scripts/mizan-etd-panel-worm-anchor.sh").read_text()
-          policy_validator_path = Path("scripts/mizan-etd-worm-policy.py")
+          policy_validator_path = Path("scripts/mizan_etd_worm_policy.py")
           assert policy_validator_path.is_file(), "resource-scoped WORM policy validator is missing"
           policy_validator = policy_validator_path.read_text()
           required = [
@@ -544,7 +544,7 @@ jobs:
               "ObjectLockRetainUntilDate", "DeleteObjectVersion",
               "clinical-etd-approval-checkpoint-prefix-verify",
               "chain changed during checkpoint signing", "xxd",
-              "mizan-etd-worm-policy.py"
+              "mizan_etd_worm_policy.py"
           ]
           missing = [item for item in required if item not in script]
           assert not missing, f"EtD WORM publisher is missing controls: {missing}"
