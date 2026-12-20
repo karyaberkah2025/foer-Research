@@ -666,7 +666,7 @@ pub fn create_signing_challenge_json(
         let credential = registry.credentials.get(member_id)
             .ok_or_else(|| format!("organization credential registry has no entry for eligible panel member {member_id}"))?;
         if credential.status != "ACTIVE" {
-            return Err(format!("eligible panel member {member_id} has a revoked/inactive credential"));
+            return Err(format!("eligible panel member {member_id} credential is REVOKED or inactive"));
         }
         let payload = member_payload_bytes(&context, &registry, credential, challenge_issued_at_unix_ms)?;
         let panel_members = context.report.get("panel").and_then(|panel| panel.get("panel_members"))
@@ -750,7 +750,7 @@ pub fn verify_signed_etd_decision_json(
         let credential = registry.credentials.get(&member_id)
             .ok_or_else(|| format!("organization credential registry has no entry for eligible panel member {member_id}"))?;
         if credential.status != "ACTIVE" {
-            return Err(format!("eligible panel member {member_id} has a revoked/inactive credential"));
+            return Err(format!("eligible panel member {member_id} credential is REVOKED or inactive"));
         }
     }
     let bundle: Value = serde_json::from_str(signature_bundle_raw)
