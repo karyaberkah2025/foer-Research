@@ -202,6 +202,9 @@ jobs:
           grep -q "Otorisasi manusia untuk eksplorasi : TIDAK DIPERLUKAN" .mizan/research-dossier-report.txt
           grep -q "PENDING_OPTIONAL_HUMAN_DISPOSITION" .mizan/research-dossier-report.txt
           grep -q "NOT_ESTIMABLE" .mizan/research-dossier-report.txt
+          grep -q "Prediction confidence : NOT_ESTIMABLE" .mizan/research-dossier-report.txt
+          grep -q "Evidence strength     : NOT_GRADED_BY_GENERAL_DOSSIER" .mizan/research-dossier-report.txt
+          grep -q "Calibration           : NOT_CALIBRATED" .mizan/research-dossier-report.txt
           grep -q "Independent verification menentukan" .mizan/research-dossier-report.txt
           echo "Research dossier can be reported without human approval; unsupported accuracy is explicitly NOT_ESTIMABLE."
 
