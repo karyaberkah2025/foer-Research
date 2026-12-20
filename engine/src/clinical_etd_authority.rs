@@ -1089,6 +1089,13 @@ pub(crate) mod tests {
         let bundle = signed_bundle(
             &decision, &workspace, &reports, &disease, &envelope, &member_keys, &root_public
         );
+        let mut mismatched_timestamps = bundle.clone();
+        let timestamp = mismatched_timestamps["signatures"][1]["challenge_issued_at_unix_ms"].as_u64().unwrap();
+        mismatched_timestamps["signatures"][1]["challenge_issued_at_unix_ms"] = json!(timestamp + 1);
+        assert!(verify_signed_etd_decision_json(
+            &decision, &workspace, &reports, &disease, &envelope,
+            &mismatched_timestamps.to_string(), &root_public, true
+        ).unwrap_err().contains("same challenge timestamp"));
         let record = verify_signed_etd_decision_json(
             &decision, &workspace, &reports, &disease, &envelope,
             &bundle.to_string(), &root_public, true
@@ -1108,6 +1115,38 @@ pub(crate) mod tests {
             .unwrap_err().contains("future"));
         assert!(validate_new_challenge_freshness(NOW, NOW - 1, NOW)
             .unwrap_err().contains("registry expired"));
+    }
+
+    #[test]
+    fn expired_signed_registry_remains_verifiable_as_history_but_not_for_new_approval() {
+        let directory = std::env::temp_dir().join(format!(
+            "mizan-etd-expired-registry-{}-{}", std::process::id(), now_unix_ms()
+        ));
+        let (_decision, _workspace, _reports, _disease, envelope, _member_keys, root_public) =
+            signed_test_inputs(&directory);
+        let mut value: Value = serde_json::from_str(&envelope).unwrap();
+        let now = now_unix_ms();
+        let issued = now.saturating_sub(30 * 24 * 60 * 60 * 1000);
+        let expires = now.saturating_sub(1);
+        value["registry"]["issued_at_unix_ms"] = json!(issued);
+        value["registry"]["expires_at_unix_ms"] = json!(expires);
+        for member in value["registry"]["members"].as_array_mut().unwrap() {
+            member["valid_from_unix_ms"] = json!(issued);
+            member["valid_until_unix_ms"] = json!(expires);
+        }
+        let registry = value["registry"].clone();
+        let (payload, registry_sha256) =
+            registry_signing_payload_value(&registry, crate::authority::AUTHORITY_KEY_ID).unwrap();
+        value["registry_sha256"] = json!(registry_sha256);
+        value["signature_hex"] = json!(crate::authority::sign_payload_with_private_key(
+            &serde_json::to_vec(&payload).unwrap(),
+            &directory.join("organization-root-private.pem")
+        ).unwrap());
+        let expired_envelope = value.to_string();
+        assert!(verify_registry_envelope(&expired_envelope, &root_public, None).is_ok());
+        assert!(verify_registry_envelope(&expired_envelope, &root_public, Some(now))
+            .unwrap_err().contains("not currently within its signed validity window"));
+        let _ = std::fs::remove_dir_all(directory);
     }
 
     #[test]
