@@ -1379,7 +1379,7 @@ jobs:
           assert ledger_verification["status"] == "RESEARCH_DOSSIER_CHAIN_VALID"
           assert ledger_verification["verified_records"] == ledger_history["count"]
           assert any(item["dossier_id"] == integrated["dossier"]["dossier_id"] for item in ledger_history["dossiers"])
-          print("392 structures, explicit four-model EGFR altloc docking, dual-receptor Vina screen, ADMET unknowns, adversarial evidence, Human Authority gate, and dossier ledger persistence verified")
+          print("392 structures, explicit four-model EGFR altloc docking, dual-receptor Vina screen, ADMET unknowns, adversarial evidence, open exploration, separate high-consequence authority, and dossier ledger persistence verified")
           PY
 
       - name: Verify integrated mathematics and GBM research campaign
