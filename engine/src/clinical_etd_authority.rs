@@ -1022,7 +1022,6 @@ pub(crate) mod tests {
             "expires_at_unix_ms": expires,
             "members": members
         });
-        let registry_raw = registry.to_string();
         let (payload, registry_sha256) = registry_signing_payload_value(
             &registry, crate::authority::AUTHORITY_KEY_ID
         ).unwrap();
@@ -1210,7 +1209,7 @@ pub(crate) mod tests {
         let (decision, workspace, reports, disease, envelope, member_keys, root_public) =
             signed_test_inputs(&directory);
 
-        let mut duplicate_key_registry: Value = serde_json::from_str(&envelope).unwrap()["registry"].clone();
+        let mut duplicate_key_registry: Value = serde_json::from_str::<Value>(&envelope).unwrap()["registry"].clone();
         duplicate_key_registry["members"][1]["public_key_pem"] =
             duplicate_key_registry["members"][0]["public_key_pem"].clone();
         duplicate_key_registry["members"][1]["key_fingerprint_sha256"] =
