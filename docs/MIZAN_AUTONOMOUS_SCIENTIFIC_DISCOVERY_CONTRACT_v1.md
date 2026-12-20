@@ -56,7 +56,7 @@ MIZAN must not collapse distinct epistemic quantities into one invented percenta
 - reproducibility;
 - formal verification status.
 
-A percentage from 0–100 is allowed only when its definition, denominator, ground truth, validation set, evaluation protocol, and calibration method are recorded. If these are absent, report NOT_ESTIMABLE or UNKNOWN. Prediction confidence is not a measured accuracy rate.
+A percentage from 0–100 is allowed only when its definition, denominator, ground truth, validation set, evaluation protocol, and calibration method are recorded. The sequence predictor may report an empirical rolling-origin hit rate only from evaluable held-out predictions, with its denominator and Wilson 95% interval; this is not a calibrated future probability. If these are absent, report NOT_ESTIMABLE or UNKNOWN. Prediction confidence is not a measured accuracy rate.
 
 ## Medical and botanical research boundary
 
