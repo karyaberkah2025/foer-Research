@@ -1028,7 +1028,7 @@ jobs:
           assert plant["sources"][0]["url"] == "https://www.cancer.gov/research/progress/discovery/taxol"
           assert plant["sources"][1]["url"] == "https://www.accessdata.fda.gov/drugsatfda_docs/label/2023/216338s001lbl.pdf"
           assert {item["hypothesis_id"]: item["disposition"] for item in plant["analysis"]["hypothesis_assessments"]}["h-crude-extract-equivalence"] == "INCONCLUSIVE_EVIDENCE_ONLY"
-          assert {item["hypothesis_id"]: item["disposition"] for item in plant["analysis"]["hypothesis_assessments"]}["h-raw-bark-sustainable-supply"] == "REFUTING_EVIDENCE_RECORDED_REQUIRES_HUMAN_REVIEW"
+          assert {item["hypothesis_id"]: item["disposition"] for item in plant["analysis"]["hypothesis_assessments"]}["h-raw-bark-sustainable-supply"] == "REFUTING_EVIDENCE_RECORDED"
           assert [step["module_id"] for step in plant["analysis"]["methodology_trace"]] == ["TARTEEB", "ISTIDLAL", "TAHAQQIQ", "UMRAN"]
           formulation = plant["drug_development"]
           assert formulation["candidate_id"] == "paclitaxel-albumin-bound-reference"
@@ -1048,8 +1048,8 @@ jobs:
           assert traditional["sources"][1]["epistemic_status"] == "PROPHETIC_HADITH_TEXT_NOT_QURAN_AND_NOT_BIOMEDICAL_TRIAL"
           assert traditional["sources"][2]["url"] == "https://pmc.ncbi.nlm.nih.gov/articles/PMC11314015/"
           assert traditional["sources"][3]["url"] == "https://pubmed.ncbi.nlm.nih.gov/37859312/"
-          assert {item["hypothesis_id"]: item["disposition"] for item in traditional["analysis"]["hypothesis_assessments"]}["h-honey-chronic-wound-outcomes"] == "MIXED_SUPPORTING_AND_REFUTING_EVIDENCE_REQUIRES_HUMAN_REVIEW"
-          assert {item["hypothesis_id"]: item["disposition"] for item in traditional["analysis"]["hypothesis_assessments"]}["h-nigella-high-certainty-generalized-efficacy"] == "REFUTING_EVIDENCE_RECORDED_REQUIRES_HUMAN_REVIEW"
+          assert {item["hypothesis_id"]: item["disposition"] for item in traditional["analysis"]["hypothesis_assessments"]}["h-honey-chronic-wound-outcomes"] == "MIXED_SUPPORTING_AND_REFUTING_EVIDENCE_RECORDED"
+          assert {item["hypothesis_id"]: item["disposition"] for item in traditional["analysis"]["hypothesis_assessments"]}["h-nigella-high-certainty-generalized-efficacy"] == "REFUTING_EVIDENCE_RECORDED"
           assert [step["module_id"] for step in traditional["analysis"]["methodology_trace"]] == ["TARTEEB", "ISTIDLAL", "TAHAQQIQ", "UMRAN"]
           historical = ibn_zuhr["dossier"]
           assert historical["human_review_status"] == "PENDING_HUMAN_REVIEW"
