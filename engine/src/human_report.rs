@@ -377,7 +377,7 @@ fn format_methodology_step(step: &MethodologyStep) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::research::{HypothesisAssessment, ResearchAnalysis, ResearchContext, ResearchDossier, ResearchHypothesis};
+    use crate::research::{HypothesisAssessment, ResearchAnalysis, ResearchContext, ResearchHypothesis};
 
     #[test]
     fn dossier_report_explains_optional_human_disposition_and_unknown_accuracy() {
