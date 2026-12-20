@@ -584,7 +584,7 @@ fn verify_signature_bundle(
         let credential = registry.credentials.get(member_id)
             .ok_or_else(|| format!("organization credential registry has no entry for eligible panel member {member_id}"))?;
         if credential.status != "ACTIVE" {
-            return Err(format!("eligible panel member {member_id} has a revoked/inactive credential"));
+            return Err(format!("eligible panel member {member_id} credential is REVOKED or inactive"));
         }
         let row = signatures.get(member_id)
             .ok_or_else(|| format!("missing signature from eligible panel member {member_id}"))?;
