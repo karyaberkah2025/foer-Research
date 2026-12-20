@@ -34,7 +34,11 @@ mod number_theory;
 mod verifier;
 
 use crate::{authority::{AUTHORITY_KEY_ID, hex_encode, now_unix_ms, payload_bytes, report_sha256},
-    config::MizanConfig, discovery::discover_sequence, formalization::{prove_sequence_candidate, SequenceProofReport}, human_report::sequence_research_report, ledger::{CorpusChunk, CorpusManifest, Ledger, LedgerCheckpoint}, model::HumanDecision, research::{ResearchDossier, ResearchDossierInput, ResearchHumanDecision}, verifier::{artifact_digest, verify}};
+    config::MizanConfig, discovery::discover_sequence, formalization::{prove_sequence_candidate, SequenceProofReport},
+    human_report::{research_dossier_report, sequence_research_report},
+    ledger::{CorpusChunk, CorpusManifest, Ledger, LedgerCheckpoint},
+    model::HumanDecision, research::{ResearchDossier, ResearchDossierInput, ResearchHumanDecision},
+    verifier::{artifact_digest, verify}};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::{env, path::PathBuf, process};
@@ -1098,8 +1102,37 @@ fn run_cli() -> i32 {
                 "record_sha256": record_sha256,
                 "integrity_domain": "APPEND_ONLY_SHA256_CHAIN_NOT_OWNER_SIGNED",
                 "source_report_integrity": if source_report_verified { "SOURCE_ARTIFACT_SHA256_MATCHED" } else { "NOT_APPLICABLE" },
-                "human_review_required": true
+                "human_review_required": false,
+                "human_review_required_for_exploration": false,
+                "human_disposition_status": "PENDING_OPTIONAL_HUMAN_DISPOSITION",
+                "external_action_authorization_required": true,
+                "authority_boundary": "Human disposition is optional for continued local research; separate authorization applies only to external actions that require human responsibility or authorization."
             })).expect("serialize research dossier result"));
+            0
+        }
+        "research-report" => {
+            if args.len() != 2 {
+                eprintln!("research-report syntax: research-report <dossier.json|research-create-output.json>");
+                return 2;
+            }
+            let raw = match std::fs::read(&args[1]) {
+                Ok(value) => value,
+                Err(error) => { eprintln!("cannot read research dossier report input: {error}"); return 2; }
+            };
+            let value: serde_json::Value = match serde_json::from_slice(&raw) {
+                Ok(value) => value,
+                Err(error) => { eprintln!("invalid research dossier report JSON: {error}"); return 2; }
+            };
+            let dossier_value = value.get("dossier").cloned().unwrap_or(value);
+            let dossier: ResearchDossier = match serde_json::from_value(dossier_value) {
+                Ok(value) => value,
+                Err(error) => { eprintln!("research dossier report input does not match the dossier schema: {error}"); return 2; }
+            };
+            if dossier.schema_version != 1 || dossier.dossier_id.trim().is_empty() {
+                eprintln!("unsupported research dossier schema or empty dossier_id");
+                return 2;
+            }
+            print!("{}", research_dossier_report(&dossier));
             0
         }
         "research-list" => {
@@ -1111,7 +1144,10 @@ fn run_cli() -> i32 {
                 Ok(dossiers) => {
                     println!("{}", serde_json::to_string_pretty(&serde_json::json!({
                         "count": dossiers.len(), "dossiers": dossiers,
-                        "human_review_required": true
+                        "human_review_required": false,
+                        "human_review_required_for_exploration": false,
+                        "human_disposition_status": "OPTIONAL_AND_SEPARATE_FROM_TECHNICAL_VERIFICATION",
+                        "authority_boundary": "Pending human disposition does not block discovery, testing, report generation, or local research recording."
                     })).expect("serialize research dossier history"));
                     0
                 }
@@ -1493,7 +1529,8 @@ fn print_usage() {
         mizan explain-sequence CSV\n\
         mizan candidates [1..100]\n\
         mizan proofs [1..100]\n\
-        mizan research-create DOSSIER_INPUT_JSON\n\
+        mizan research-create DOSSIER_INPUT_JSON [SOURCE_REPORT_JSON]\n\
+        mizan research-report DOSSIER_JSON|RESEARCH_CREATE_OUTPUT_JSON\n\
         mizan research-list [1..100]\n\
         mizan research-verify\n\
         mizan checkpoint-payload\n\
