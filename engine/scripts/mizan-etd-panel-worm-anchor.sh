@@ -69,7 +69,7 @@ PY
     || die "cannot read WORM bucket policy"
   policy_file="$TMP/bucket-policy.json"
   printf '%s' "$policy" > "$policy_file"
-  python3 "$ROOT/scripts/mizan-etd-worm-policy.py" "$policy_file" "$BUCKET" "$PREFIX" \
+  python3 "$ROOT/scripts/mizan_etd_worm_policy.py" "$policy_file" "$BUCKET" "$PREFIX" \
     || die "bucket policy does not protect the configured EtD checkpoint bucket and object prefix"
 }
 
