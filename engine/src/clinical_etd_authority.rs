@@ -62,6 +62,23 @@ fn now_unix_ms() -> u64 {
         .unwrap_or_default().as_millis() as u64
 }
 
+pub(crate) fn validate_new_challenge_freshness(
+    challenge_issued_at_unix_ms: u64,
+    registry_expires_at_unix_ms: u64,
+    now_unix_ms: u64,
+) -> Result<(), String> {
+    if challenge_issued_at_unix_ms > now_unix_ms.saturating_add(5 * 60 * 1000) {
+        return Err("EtD panel challenge timestamp is more than five minutes in the future".into());
+    }
+    if now_unix_ms.saturating_sub(challenge_issued_at_unix_ms) > MAX_CHALLENGE_AGE_MS {
+        return Err("EtD panel signing challenge has expired; issue fresh member signing payloads".into());
+    }
+    if now_unix_ms > registry_expires_at_unix_ms {
+        return Err("EtD panel credential registry expired before approval".into());
+    }
+    Ok(())
+}
+
 fn digest(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
@@ -725,9 +742,10 @@ pub fn verify_signed_etd_decision_json(
     let challenge_issued_at_unix_ms = signature_verification.get("common_challenge_issued_at_unix_ms")
         .and_then(Value::as_u64)
         .ok_or_else(|| "verified EtD panel signatures do not expose a common challenge timestamp".to_string())?;
-    if verified_at_unix_ms.saturating_sub(challenge_issued_at_unix_ms) > MAX_CHALLENGE_AGE_MS {
-        return Err("EtD panel signing challenge has expired; issue fresh member signing payloads".into());
-    }
+    let registry_expires_at_unix_ms = registry.expires_at_unix_ms;
+    validate_new_challenge_freshness(
+        challenge_issued_at_unix_ms, registry_expires_at_unix_ms, verified_at_unix_ms
+    )?;
     let created_at_unix_ms = verified_at_unix_ms;
     let mut artifact = json!({
         "schema_id": RECORD_SCHEMA,
@@ -1069,6 +1087,20 @@ pub(crate) mod tests {
             &bundle.to_string(), &root_public, true
         ).unwrap();
         (record, root_public, directory)
+    }
+
+    #[test]
+    fn new_panel_challenge_freshness_enforces_age_clock_skew_and_registry_expiry() {
+        const NOW: u64 = 2_000_000_000_000;
+        const DAY: u64 = 24 * 60 * 60 * 1000;
+        assert!(validate_new_challenge_freshness(NOW, NOW + DAY, NOW).is_ok());
+        assert!(validate_new_challenge_freshness(NOW - DAY, NOW + DAY, NOW).is_ok());
+        assert!(validate_new_challenge_freshness(NOW - DAY - 1, NOW + DAY, NOW)
+            .unwrap_err().contains("expired"));
+        assert!(validate_new_challenge_freshness(NOW + 5 * 60 * 1000 + 1, NOW + DAY, NOW)
+            .unwrap_err().contains("future"));
+        assert!(validate_new_challenge_freshness(NOW, NOW - 1, NOW)
+            .unwrap_err().contains("registry expired"));
     }
 
     #[test]
