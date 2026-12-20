@@ -623,7 +623,7 @@ fn begg_tau_b(parsed:&[ParsedStudy])->Value{
         .map(|(row,w)|row.3*w).sum::<f64>()/weight_sum;
     let mut standardized=Vec::with_capacity(n);
     let mut variances=Vec::with_capacity(n);
-    for (row,weight) in parsed.iter().zip(&weights){
+    for row in parsed {
         let variance_star=row.4.powi(2)-1.0/weight_sum;
         if !variance_star.is_finite()||variance_star<=0.0{
             return json!({"status":"NOT_ESTIMABLE_STANDARDIZED_EFFECT_VARIANCE","study_id":row.0});
@@ -872,7 +872,7 @@ pub(crate) fn publication_bias_assessment(studies:&[Value],parsed:&[ParsedStudy]
     // analysis scale), not the pooled estimate. The pooled estimate is
     // reported separately as a reference marker for the reviewer.
     let null_effect=0.0_f64;
-    let mut contours=if funnel_center.is_some(){
+    let mut contours=if funnel_center.as_f64().is_some(){
         parsed.iter().map(|row|{
             let se=row.4;
             json!({
