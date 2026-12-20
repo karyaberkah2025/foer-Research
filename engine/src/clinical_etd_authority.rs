@@ -98,6 +98,15 @@ fn required_u64(value: &Value, key: &str, context: &str) -> Result<u64, String> 
         .ok_or_else(|| format!("{context} requires unsigned integer {key}"))
 }
 
+/// Return source bytes exactly as represented by the JSON string. Unlike
+/// required_text, this must never trim: trailing newlines and whitespace are
+/// part of the signed/provenance-bound input digest.
+fn required_exact_text<'a>(value: &'a Value, key: &str, context: &str) -> Result<&'a str, String> {
+    value.get(key).and_then(Value::as_str)
+        .filter(|text| !text.is_empty())
+        .ok_or_else(|| format!("{context} requires non-empty exact string {key}"))
+}
+
 fn require_exact_keys(
     value: &Value,
     required: &[&str],
@@ -735,6 +744,15 @@ pub fn verify_signed_etd_decision_json(
     let registry = verify_registry_envelope(
         credential_envelope_raw, authority_public_key_pem, Some(verified_at_unix_ms)
     )?;
+    // Revocation is an authority decision and must fail closed before any
+    // bundle-binding diagnostic can mask the revoked credential state.
+    for member_id in required_member_ids(&context.report)? {
+        let credential = registry.credentials.get(&member_id)
+            .ok_or_else(|| format!("organization credential registry has no entry for eligible panel member {member_id}"))?;
+        if credential.status != "ACTIVE" {
+            return Err(format!("eligible panel member {member_id} has a revoked/inactive credential"));
+        }
+    }
     let bundle: Value = serde_json::from_str(signature_bundle_raw)
         .map_err(|error| format!("invalid EtD panel signature bundle JSON: {error}"))?;
     let signature_verification = verify_signature_bundle(&context, &registry, &bundle)?;
@@ -830,10 +848,10 @@ pub fn verify_stored_signed_record_json(
         &["decision_json_utf8", "workspace_json_utf8", "verified_source_reports_json_utf8", "disease_registry_json_utf8"],
         "stored EtD exact_source_inputs"
     )?;
-    let decision_raw = required_text(exact_inputs, "decision_json_utf8", "stored EtD exact_source_inputs")?;
-    let workspace_raw = required_text(exact_inputs, "workspace_json_utf8", "stored EtD exact_source_inputs")?;
-    let source_reports_raw = required_text(exact_inputs, "verified_source_reports_json_utf8", "stored EtD exact_source_inputs")?;
-    let disease_registry_raw = required_text(exact_inputs, "disease_registry_json_utf8", "stored EtD exact_source_inputs")?;
+    let decision_raw = required_exact_text(exact_inputs, "decision_json_utf8", "stored EtD exact_source_inputs")?;
+    let workspace_raw = required_exact_text(exact_inputs, "workspace_json_utf8", "stored EtD exact_source_inputs")?;
+    let source_reports_raw = required_exact_text(exact_inputs, "verified_source_reports_json_utf8", "stored EtD exact_source_inputs")?;
+    let disease_registry_raw = required_exact_text(exact_inputs, "disease_registry_json_utf8", "stored EtD exact_source_inputs")?;
     for (field, raw) in [
         ("decision_sha256", decision_raw),
         ("workspace_sha256", workspace_raw),
