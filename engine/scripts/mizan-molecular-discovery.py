@@ -93,16 +93,21 @@ def download_pdb(url, path, cache_dir=None, offline=False):
     cache_file = cache_dir / cache_name
     if cache_file.is_file():
         cached = cache_file.read_bytes()
+        sidecar = cache_file.with_name(cache_file.name + ".sha256")
         try:
             _validate_pdb_bytes(cached, f"local cache {cache_file}")
-        except RuntimeError:
+            expected_digest = sidecar.read_text(encoding="ascii").strip()
+            actual_digest = hashlib.sha256(cached).hexdigest()
+            if len(expected_digest) != 64 or expected_digest != actual_digest:
+                raise RuntimeError(f"local PDB cache digest mismatch: {cache_file}")
+        except (OSError, RuntimeError):
             if offline:
                 raise
         else:
             path.write_bytes(cached)
-            return hashlib.sha256(cached).hexdigest(), "LOCAL_CACHE"
+            return actual_digest, "LOCAL_CACHE"
     if offline:
-        raise RuntimeError(f"offline mode requires a valid cached PDB: {cache_file}")
+        raise RuntimeError(f"offline mode requires a valid cached PDB and SHA-256 sidecar: {cache_file}")
     request = urllib.request.Request(url, headers={"User-Agent": "MIZAN-Research/1.0"})
     with urllib.request.urlopen(request, timeout=45) as response:
         raw = response.read()
@@ -111,8 +116,13 @@ def download_pdb(url, path, cache_dir=None, offline=False):
     temporary = cache_file.with_name(cache_file.name + ".tmp")
     temporary.write_bytes(raw)
     temporary.replace(cache_file)
+    digest = hashlib.sha256(raw).hexdigest()
+    sidecar = cache_file.with_name(cache_file.name + ".sha256")
+    sidecar_temporary = sidecar.with_name(sidecar.name + ".tmp")
+    sidecar_temporary.write_text(digest + "\\n", encoding="ascii")
+    sidecar_temporary.replace(sidecar)
     path.write_bytes(raw)
-    return hashlib.sha256(raw).hexdigest(), "DOWNLOADED_AND_CACHED"
+    return digest, "DOWNLOADED_AND_CACHED"
 
 def run_meeko(command, label, timeout):
     try:
@@ -421,6 +431,9 @@ def self_test():
         cache_dir.mkdir()
         cached_pdb = b"HEADER    MIZAN OFFLINE CACHE FIXTURE\\n" + (b" " * 1200)
         (cache_dir / "1M17.pdb").write_bytes(cached_pdb)
+        (cache_dir / "1M17.pdb.sha256").write_text(
+            hashlib.sha256(cached_pdb).hexdigest() + "\\n", encoding="ascii"
+        )
         copied_pdb = Path(tmp) / "copied-1M17.pdb"
         digest, source_mode = download_pdb(
             "https://files.rcsb.org/download/1M17.pdb",
