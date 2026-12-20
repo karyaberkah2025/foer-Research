@@ -255,7 +255,24 @@ impl Ledger {
              CREATE TRIGGER IF NOT EXISTS immutable_capability_assurance_decisions_update
              BEFORE UPDATE ON capability_assurance_decisions BEGIN SELECT RAISE(ABORT, 'capability assurance decisions are append-only'); END;
              CREATE TRIGGER IF NOT EXISTS immutable_capability_assurance_decisions_delete
-             BEFORE DELETE ON capability_assurance_decisions BEGIN SELECT RAISE(ABORT, 'capability assurance decisions are append-only'); END;"
+             BEFORE DELETE ON capability_assurance_decisions BEGIN SELECT RAISE(ABORT, 'capability assurance decisions are append-only'); END;
+             CREATE TABLE IF NOT EXISTS clinical_etd_panel_decisions (
+                decision_row_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                decision_id TEXT NOT NULL UNIQUE,
+                workspace_id TEXT NOT NULL,
+                registry_epoch INTEGER NOT NULL CHECK(registry_epoch > 0),
+                registry_sha256 TEXT NOT NULL,
+                created_at_unix_ms INTEGER NOT NULL,
+                previous_sha256 TEXT NOT NULL,
+                record_sha256 TEXT NOT NULL UNIQUE,
+                record_json TEXT NOT NULL
+             );
+             CREATE INDEX IF NOT EXISTS idx_clinical_etd_panel_decisions_created
+             ON clinical_etd_panel_decisions(created_at_unix_ms DESC);
+             CREATE TRIGGER IF NOT EXISTS immutable_clinical_etd_panel_decisions_update
+             BEFORE UPDATE ON clinical_etd_panel_decisions BEGIN SELECT RAISE(ABORT, 'signed EtD panel decisions are append-only'); END;
+             CREATE TRIGGER IF NOT EXISTS immutable_clinical_etd_panel_decisions_delete
+             BEFORE DELETE ON clinical_etd_panel_decisions BEGIN SELECT RAISE(ABORT, 'signed EtD panel decisions are append-only'); END;"
         ).map_err(|e| format!("cannot initialize MIZAN ledger: {e}"))?;
         ensure_column(&connection, "human_decisions", "source_sha256", "TEXT NOT NULL DEFAULT ''")?;
         ensure_column(&connection, "human_decisions", "statement_sha256", "TEXT NOT NULL DEFAULT ''")?;
@@ -836,6 +853,186 @@ impl Ledger {
         Ok(record_sha256)
     }
 
+    /// Append a fully validated, root-authorized and individually signed EtD decision.
+    /// Exact source inputs are retained in the signed artifact for offline replay.
+    pub fn record_clinical_etd_panel_decision(
+        &mut self,
+        record: &Value,
+        organization_public_key_pem: &str,
+    ) -> Result<String, String> {
+        let record_raw = serde_json::to_string(record)
+            .map_err(|error| format!("cannot serialize signed EtD panel record: {error}"))?;
+        crate::clinical_etd_authority::verify_stored_signed_record_json(
+            &record_raw, organization_public_key_pem, false
+        )?;
+        let decision_id = record.get("decision_id").and_then(Value::as_str)
+            .map(str::trim).filter(|value| !value.is_empty())
+            .ok_or_else(|| "signed EtD panel record requires decision_id".to_string())?;
+        let workspace_id = record.get("workspace_id").and_then(Value::as_str)
+            .map(str::trim).filter(|value| !value.is_empty())
+            .ok_or_else(|| "signed EtD panel record requires workspace_id".to_string())?;
+        let registry = record.get("signature_verification")
+            .ok_or_else(|| "signed EtD panel record requires signature_verification".to_string())?;
+        let registry_epoch = registry.get("credential_registry_epoch").and_then(Value::as_u64)
+            .filter(|epoch| *epoch > 0)
+            .ok_or_else(|| "signed EtD panel record requires a positive credential_registry_epoch".to_string())?;
+        let registry_sha256 = registry.get("credential_registry_sha256").and_then(Value::as_str)
+            .filter(|digest| is_sha256_hex(digest))
+            .ok_or_else(|| "signed EtD panel record requires credential_registry_sha256".to_string())?;
+        let created_at_unix_ms = record.get("created_at_unix_ms").and_then(Value::as_u64)
+            .filter(|timestamp| *timestamp > 0 && *timestamp <= i64::MAX as u64)
+            .ok_or_else(|| "signed EtD panel record requires a valid created_at_unix_ms".to_string())?;
+        let record_sha256 = record.get("record_sha256").and_then(Value::as_str)
+            .filter(|digest| is_sha256_hex(digest))
+            .ok_or_else(|| "signed EtD panel record requires record_sha256".to_string())?
+            .to_string();
+
+        let tx = self.connection.transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|error| format!("cannot begin EtD panel decision append transaction: {error}"))?;
+        let existing: Option<(String, String)> = tx.query_row(
+            "SELECT record_sha256, record_json FROM clinical_etd_panel_decisions WHERE decision_id=?1",
+            [decision_id],
+            |row| Ok((row.get(0)?, row.get(1)?))
+        ).optional().map_err(|error| format!("cannot check prior EtD decision identity: {error}"))?;
+        if let Some((existing_digest, existing_json)) = existing {
+            if existing_digest == record_sha256 && existing_json == record_raw {
+                return Ok(existing_digest);
+            }
+            return Err(format!("EtD decision_id {decision_id} is already recorded with different signed content"));
+        }
+
+        let latest_registry: Option<(i64, String)> = tx.query_row(
+            "SELECT registry_epoch, registry_sha256 FROM clinical_etd_panel_decisions ORDER BY decision_row_id DESC LIMIT 1",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?))
+        ).optional().map_err(|error| format!("cannot read EtD credential registry chain head: {error}"))?;
+        if let Some((latest_epoch, latest_digest)) = latest_registry {
+            let latest_epoch = u64::try_from(latest_epoch)
+                .map_err(|_| "stored EtD credential registry epoch is negative".to_string())?;
+            if registry_epoch < latest_epoch {
+                return Err(format!("EtD credential registry epoch rollback: {registry_epoch} is older than {latest_epoch}"));
+            }
+            if registry_epoch == latest_epoch && registry_sha256 != latest_digest {
+                return Err("EtD credential registry content changed without incrementing its epoch".into());
+            }
+        }
+
+        let previous_sha256: String = tx.query_row(
+            "SELECT record_sha256 FROM clinical_etd_panel_decisions ORDER BY decision_row_id DESC LIMIT 1",
+            [],
+            |row| row.get(0)
+        ).optional().map_err(|error| format!("cannot read EtD decision chain head: {error}"))?
+            .unwrap_or_else(|| "0".repeat(64));
+        let mut hasher = Sha256::new();
+        hasher.update(b"MIZAN-CLINICAL-ETD-APPROVAL-CHAIN-v1\0");
+        hasher.update(previous_sha256.as_bytes());
+        hasher.update([0]);
+        hasher.update(record_raw.as_bytes());
+        let chain_sha256 = format!("{:x}", hasher.finalize());
+        tx.execute(
+            "INSERT INTO clinical_etd_panel_decisions
+             (decision_id, workspace_id, registry_epoch, registry_sha256, created_at_unix_ms,
+              previous_sha256, record_sha256, record_json)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![
+                decision_id, workspace_id, registry_epoch as i64, registry_sha256,
+                created_at_unix_ms as i64, previous_sha256, chain_sha256, record_raw
+            ]
+        ).map_err(|error| format!("cannot append signed EtD panel decision: {error}"))?;
+        tx.commit().map_err(|error| format!("cannot commit signed EtD panel decision: {error}"))?;
+        Ok(chain_sha256)
+    }
+
+    pub fn clinical_etd_panel_decisions(&self, limit: usize) -> Result<Vec<Value>, String> {
+        if !(1..=100).contains(&limit) {
+            return Err("EtD panel decision history limit must be 1..=100".into());
+        }
+        let mut statement = self.connection.prepare(
+            "SELECT record_json FROM clinical_etd_panel_decisions ORDER BY decision_row_id DESC LIMIT ?1"
+        ).map_err(|error| format!("cannot prepare EtD panel decision history: {error}"))?;
+        let rows = statement.query_map([limit as i64], |row| row.get::<_, String>(0))
+            .map_err(|error| format!("cannot query EtD panel decision history: {error}"))?;
+        rows.map(|row| {
+            let raw = row.map_err(|error| error.to_string())?;
+            serde_json::from_str(&raw).map_err(|error| format!("stored EtD panel record is invalid: {error}"))
+        }).collect()
+    }
+
+    pub fn verify_clinical_etd_panel_decision_chain(
+        &self,
+        organization_public_key_pem: &str,
+    ) -> Result<u64, String> {
+        if organization_public_key_pem.trim().is_empty() {
+            return Err("EtD panel approval-chain verification is disabled without the organization trust anchor".into());
+        }
+        let mut statement = self.connection.prepare(
+            "SELECT decision_id, workspace_id, registry_epoch, registry_sha256,
+                    previous_sha256, record_sha256, record_json
+             FROM clinical_etd_panel_decisions ORDER BY decision_row_id"
+        ).map_err(|error| format!("cannot prepare EtD panel decision chain verification: {error}"))?;
+        let mut rows = statement.query([])
+            .map_err(|error| format!("cannot scan EtD panel decision chain: {error}"))?;
+        let mut expected_previous = "0".repeat(64);
+        let mut previous_epoch = 0_u64;
+        let mut previous_registry_digest = String::new();
+        let mut count = 0_u64;
+        while let Some(row) = rows.next()
+            .map_err(|error| format!("cannot read EtD panel decision chain: {error}"))? {
+            let decision_id: String = row.get(0).map_err(|error| error.to_string())?;
+            let workspace_id: String = row.get(1).map_err(|error| error.to_string())?;
+            let registry_epoch: i64 = row.get(2).map_err(|error| error.to_string())?;
+            let registry_sha256: String = row.get(3).map_err(|error| error.to_string())?;
+            let previous_sha256: String = row.get(4).map_err(|error| error.to_string())?;
+            let record_sha256: String = row.get(5).map_err(|error| error.to_string())?;
+            let record_json: String = row.get(6).map_err(|error| error.to_string())?;
+            if previous_sha256 != expected_previous {
+                return Err(format!("EtD panel approval chain predecessor mismatch at {decision_id}"));
+            }
+            let epoch = u64::try_from(registry_epoch)
+                .map_err(|_| format!("EtD panel credential registry epoch is negative at {decision_id}"))?;
+            if epoch == 0 || epoch < previous_epoch {
+                return Err(format!("EtD panel credential registry epoch rollback at {decision_id}"));
+            }
+            if epoch == previous_epoch && !previous_registry_digest.is_empty()
+                && registry_sha256 != previous_registry_digest {
+                return Err(format!("EtD panel credential registry changed without a new epoch at {decision_id}"));
+            }
+            let record: Value = serde_json::from_str(&record_json)
+                .map_err(|error| format!("EtD panel record {decision_id} cannot be decoded: {error}"))?;
+            let replay = crate::clinical_etd_authority::verify_stored_signed_record_json(
+                &record_json, organization_public_key_pem, false
+            ).map_err(|error| format!("EtD panel record {decision_id} signature/source replay failed: {error}"))?;
+            if record.get("decision_id").and_then(Value::as_str) != Some(decision_id.as_str())
+                || record.get("workspace_id").and_then(Value::as_str) != Some(workspace_id.as_str())
+                || record.get("signature_verification")
+                    .and_then(|value| value.get("credential_registry_epoch"))
+                    .and_then(Value::as_u64) != Some(epoch)
+                || record.get("signature_verification")
+                    .and_then(|value| value.get("credential_registry_sha256"))
+                    .and_then(Value::as_str) != Some(registry_sha256.as_str()) {
+                return Err(format!("EtD panel record metadata mismatch at {decision_id}"));
+            }
+            if replay.get("record_sha256").and_then(Value::as_str)
+                != record.get("record_sha256").and_then(Value::as_str) {
+                return Err(format!("EtD panel record replay digest mismatch at {decision_id}"));
+            }
+            let mut hasher = Sha256::new();
+            hasher.update(b"MIZAN-CLINICAL-ETD-APPROVAL-CHAIN-v1\0");
+            hasher.update(previous_sha256.as_bytes());
+            hasher.update([0]);
+            hasher.update(record_json.as_bytes());
+            let calculated = format!("{:x}", hasher.finalize());
+            if calculated != record_sha256 {
+                return Err(format!("EtD panel approval record chain digest mismatch at {decision_id}"));
+            }
+            expected_previous = record_sha256;
+            previous_epoch = epoch;
+            previous_registry_digest = registry_sha256;
+            count += 1;
+        }
+        Ok(count)
+    }
+
     pub fn research_dossiers(&self, limit: usize) -> Result<Vec<ResearchDossier>, String> {
         let mut statement = self.connection.prepare(
             "SELECT dossier_json FROM research_dossiers ORDER BY rowid DESC LIMIT ?1"
@@ -1165,7 +1362,7 @@ fn sha256_hex(value: &[u8]) -> String {
 
 fn checkpoint_queries() -> [(&'static str, &'static str); 7] {
     [
-        ("schema_objects", "SELECT type, name, tbl_name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND name NOT LIKE 'research_dossiers%' AND name NOT LIKE 'immutable_research_dossiers_%' AND name NOT LIKE 'research_dossier_decisions%' AND name NOT LIKE 'immutable_research_dossier_decisions_%' AND name NOT LIKE 'capability_assurance_records%' AND name NOT LIKE 'immutable_capability_assurance_%' AND type IN ('table', 'index', 'trigger') ORDER BY type, name"),
+        ("schema_objects", "SELECT type, name, tbl_name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND name NOT LIKE 'research_dossiers%' AND name NOT LIKE 'immutable_research_dossiers_%' AND name NOT LIKE 'research_dossier_decisions%' AND name NOT LIKE 'immutable_research_dossier_decisions_%' AND name NOT LIKE 'capability_assurance_records%' AND name NOT LIKE 'immutable_capability_assurance_%' AND name NOT LIKE 'clinical_etd_panel_decisions%' AND name NOT LIKE 'idx_clinical_etd_panel_decisions_%' AND name NOT LIKE 'immutable_clinical_etd_panel_decisions_%' AND type IN ('table', 'index', 'trigger') ORDER BY type, name"),
         ("verification_runs", "SELECT run_id, created_at_unix_ms, project, module_name, theorem_name, status, source_sha256, report_json FROM verification_runs ORDER BY rowid"),
         ("sequence_conjectures", "SELECT conjecture_id, created_at_unix_ms, status, method, conjecture_json FROM sequence_conjectures ORDER BY rowid"),
         ("sequence_proof_reports", "SELECT proof_id, conjecture_id, created_at_unix_ms, status, report_json FROM sequence_proof_reports ORDER BY rowid"),
