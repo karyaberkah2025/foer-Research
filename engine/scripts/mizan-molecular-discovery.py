@@ -119,7 +119,7 @@ def download_pdb(url, path, cache_dir=None, offline=False):
     digest = hashlib.sha256(raw).hexdigest()
     sidecar = cache_file.with_name(cache_file.name + ".sha256")
     sidecar_temporary = sidecar.with_name(sidecar.name + ".tmp")
-    sidecar_temporary.write_text(digest + "\\n", encoding="ascii")
+    sidecar_temporary.write_text(digest + "\n", encoding="ascii")
     sidecar_temporary.replace(sidecar)
     path.write_bytes(raw)
     return digest, "DOWNLOADED_AND_CACHED"
@@ -429,10 +429,10 @@ def self_test():
     with tempfile.TemporaryDirectory(prefix="mizan-altloc-selftest-") as tmp:
         cache_dir = Path(tmp) / "pdb-cache"
         cache_dir.mkdir()
-        cached_pdb = b"HEADER    MIZAN OFFLINE CACHE FIXTURE\\n" + (b" " * 1200)
+        cached_pdb = b"HEADER    MIZAN OFFLINE CACHE FIXTURE\n" + (b" " * 1200)
         (cache_dir / "1M17.pdb").write_bytes(cached_pdb)
         (cache_dir / "1M17.pdb.sha256").write_text(
-            hashlib.sha256(cached_pdb).hexdigest() + "\\n", encoding="ascii"
+            hashlib.sha256(cached_pdb).hexdigest() + "\n", encoding="ascii"
         )
         copied_pdb = Path(tmp) / "copied-1M17.pdb"
         digest, source_mode = download_pdb(
