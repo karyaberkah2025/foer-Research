@@ -252,16 +252,16 @@ pub struct ResearchDossier {
     /// Human disposition is optional for continued research and separate from technical verification.
     #[serde(default = "default_human_disposition_status")]
     pub human_disposition_status: String,
-    /// Separate authorization may be required for external high-consequence actions.
-    #[serde(default = "default_external_action_authorization_required")]
-    pub external_action_authorization_required: bool,
+    /// Separate authorization may be required for high-consequence high-consequence external actions.
+    #[serde(default = "default_high_consequence_action_authorization_required")]
+    pub high_consequence_action_authorization_required: bool,
 }
 
 fn default_human_disposition_status() -> String {
     "PENDING_OPTIONAL_HUMAN_DISPOSITION".into()
 }
 
-fn default_external_action_authorization_required() -> bool {
+fn default_high_consequence_action_authorization_required() -> bool {
     true
 }
 
@@ -312,7 +312,7 @@ impl ResearchDossier {
             human_review_status: "PENDING_HUMAN_REVIEW".into(),
             exploration_authorization_required: false,
             human_disposition_status: default_human_disposition_status(),
-            external_action_authorization_required: true,
+            high_consequence_action_authorization_required: true,
         })
     }
 
@@ -900,7 +900,7 @@ fn analyze(input: &ResearchDossierInput) -> ResearchAnalysis {
         hypothesis_assessments: assessments,
         methodology_trace,
         overall_status: overall_status.into(),
-        epistemic_limit: "This dossier records research exploration and evidence-linked hypothesis assessment; it is not an autonomous declaration of scientific truth. Human authorization is not required to continue exploration or record findings. Independent verification remains separate, and human authority applies to external actions that require human responsibility or authorization.".into(),
+        epistemic_limit: "This dossier records research exploration and evidence-linked hypothesis assessment; it is not an autonomous declaration of scientific truth. Human authorization is not required to continue exploration or record findings. Independent verification remains separate, and human authority applies to high-consequence external actions that require human responsibility or authorization.".into(),
     }
 }
 
@@ -1060,7 +1060,7 @@ mod tests {
         assert_eq!(dossier.human_review_status, "PENDING_HUMAN_REVIEW");
         assert!(!dossier.exploration_authorization_required);
         assert_eq!(dossier.human_disposition_status, "PENDING_OPTIONAL_HUMAN_DISPOSITION");
-        assert!(dossier.external_action_authorization_required);
+        assert!(dossier.high_consequence_action_authorization_required);
         assert_eq!(dossier.analysis.methodology_trace.iter().map(|step| step.module_id.as_str()).collect::<Vec<_>>(),
             vec!["TARTEEB", "ISTIDLAL", "TAHAQQIQ", "UMRAN"]);
         assert_eq!(dossier.analysis.methodology_trace[0].status, "NORMALIZED_AND_VALIDATED");
