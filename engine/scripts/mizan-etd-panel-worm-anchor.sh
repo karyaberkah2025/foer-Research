@@ -47,7 +47,7 @@ REMOTE_PAYLOAD="$TMP/remote-checkpoint.json"
 die() { echo "MIZAN EtD WORM anchor: $*" >&2; exit 1; }
 
 assert_bucket_lock() {
-  local lock version policy
+  local lock version policy policy_file
   lock="$("$AWS_BIN" s3api get-object-lock-configuration --bucket "$BUCKET" --output json)" \
     || die "cannot read S3 Object Lock configuration"
   python3 - "$ACTION" "$RETENTION_DAYS" "$lock" <<'PY'
@@ -67,14 +67,10 @@ PY
     || die "bucket versioning must be Enabled"
   policy="$("$AWS_BIN" s3api get-bucket-policy --bucket "$BUCKET" --query Policy --output text)" \
     || die "cannot read WORM bucket policy"
-  python3 - "$policy" <<'PY'
-import json,sys
-policy=json.loads(sys.argv[1])
-statements=policy.get("Statement",[])
-assert any(s.get("Effect")=="Deny" and set(s.get("Action",[])) >= {"s3:DeleteObject","s3:DeleteObjectVersion"} for s in statements)
-assert any(s.get("Effect")=="Deny" and s.get("Condition",{}).get("Bool",{}).get("aws:SecureTransport")=="false" for s in statements)
-PY
-  [[ $? -eq 0 ]] || die "bucket policy must deny object/version deletion and insecure transport"
+  policy_file="$TMP/bucket-policy.json"
+  printf '%s' "$policy" > "$policy_file"
+  python3 "$ROOT/scripts/mizan-etd-worm-policy.py" "$policy_file" "$BUCKET" "$PREFIX" \
+    || die "bucket policy does not protect the configured EtD checkpoint bucket and object prefix"
 }
 
 latest_anchor() {
