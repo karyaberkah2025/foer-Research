@@ -1177,17 +1177,17 @@ pub(crate) mod tests {
             duplicate_key_registry["members"][0]["public_key_pem"].clone();
         duplicate_key_registry["members"][1]["key_fingerprint_sha256"] =
             duplicate_key_registry["members"][0]["key_fingerprint_sha256"].clone();
-        assert!(validate_registry_structure(&duplicate_key_registry).unwrap_err()
+        assert!(validate_registry_structure(&duplicate_key_registry).err().unwrap()
             .contains("same Ed25519 public key"));
 
         let mut bad_fingerprint_registry: Value = serde_json::from_str(&envelope).unwrap()["registry"].clone();
         bad_fingerprint_registry["members"][0]["key_fingerprint_sha256"] = json!("0".repeat(64));
-        assert!(validate_registry_structure(&bad_fingerprint_registry).unwrap_err()
+        assert!(validate_registry_structure(&bad_fingerprint_registry).err().unwrap()
             .contains("public-key fingerprint mismatch"));
 
         let mut unknown_field_registry: Value = serde_json::from_str(&envelope).unwrap()["registry"].clone();
         unknown_field_registry["unreviewed_policy"] = json!("silently ignored?");
-        assert!(validate_registry_structure(&unknown_field_registry).unwrap_err()
+        assert!(validate_registry_structure(&unknown_field_registry).err().unwrap()
             .contains("unsupported field"));
 
         let mut bundle = signed_bundle(
