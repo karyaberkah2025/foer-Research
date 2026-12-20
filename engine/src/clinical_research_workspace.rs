@@ -686,6 +686,8 @@ pub fn build_clinical_research_workspace_json(
     let bias_status = synthesis["publication_bias"]["tests"]["status"].as_str().unwrap_or("UNKNOWN");
     let bias_summary = match bias_status {
         "SMALL_STUDY_EFFECTS_ASSESSMENT_COMPLETED" => "small-study effects diagnostics computed, not a publication-bias verdict",
+        "SMALL_STUDY_EFFECTS_PARTIALLY_ASSESSED" => "small-study effects assessment is partial because one or more effect-specific tests lack required study data",
+        "SMALL_STUDY_EFFECTS_EFFECT_SPECIFIC_TESTS_NOT_ESTIMABLE" => "effect-specific small-study effects tests could not be estimated from the supplied data",
         "NOT_COMPUTED_FEWER_THAN_TEN_STUDIES" => "small-study effects tests withheld below ten studies",
         "NOT_APPLICABLE_SIMILAR_STUDY_PRECISION" => "small-study effects tests withheld because study precision is too similar",
         _ => "small-study effects assessment requires review"
