@@ -585,13 +585,13 @@ fn verify_signature_bundle(
         if required_text(row, "key_fingerprint_sha256", member_id)? != credential.key_fingerprint_sha256 {
             return Err(format!("member {member_id} signature public-key fingerprint mismatch"));
         }
-        let signed_at = required_u64(row, "challenge_issued_at_unix_ms", member_id)?;
-        if let Some(first_signed_at) = common_challenge_issued_at_unix_ms {
-            if signed_at != first_signed_at {
+        let challenge_issued_at = required_u64(row, "challenge_issued_at_unix_ms", member_id)?;
+        if let Some(first_challenge_time) = common_challenge_issued_at_unix_ms {
+            if challenge_issued_at != first_challenge_time {
                 return Err("all required EtD panel members must sign the same challenge timestamp".into());
             }
         } else {
-            common_challenge_issued_at_unix_ms = Some(signed_at);
+            common_challenge_issued_at_unix_ms = Some(challenge_issued_at);
         }
         let signature_hex = required_text(row, "signature_hex", member_id)?;
         if decode_hex(signature_hex)?.len() != 64 {
@@ -612,7 +612,7 @@ fn verify_signature_bundle(
             "key_fingerprint_sha256": credential.key_fingerprint_sha256,
             "role": panel_member["role"],
             "vote": panel_member["vote"],
-            "challenge_issued_at_unix_ms": signed_at,
+            "challenge_issued_at_unix_ms": challenge_issued_at,
             "signature_sha256": digest(&decode_hex(signature_hex)?),
             "signature_status": "ED25519_SIGNATURE_VALID"
         }));
