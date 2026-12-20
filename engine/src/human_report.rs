@@ -184,8 +184,8 @@ pub fn research_dossier_report(dossier: &ResearchDossier) -> String {
         if dossier.exploration_authorization_required { "DIPERLUKAN" } else { "TIDAK DIPERLUKAN" }));
     out.push_str(&format!("Disposition manusia               : {}\n",
         dossier.human_disposition_status));
-    out.push_str(&format!("Otorisasi tindakan eksternal       : {}\n\n",
-        if dossier.external_action_authorization_required { "DIPERLUKAN JIKA BERLAKU" } else { "TIDAK DINYATAKAN DIPERLUKAN" }));
+    out.push_str(&format!("Otorisasi tindakan berkonsekuensi tinggi       : {}\n\n",
+        if dossier.high_consequence_action_authorization_required { "DIPERLUKAN JIKA BERLAKU" } else { "TIDAK DINYATAKAN DIPERLUKAN" }));
 
     out.push_str("2. HIPOTESIS DAN BUKTI\n");
     if dossier.hypotheses.is_empty() {
@@ -419,7 +419,7 @@ mod tests {
             human_review_status: "PENDING_HUMAN_REVIEW".into(),
             exploration_authorization_required: false,
             human_disposition_status: "PENDING_OPTIONAL_HUMAN_DISPOSITION".into(),
-            external_action_authorization_required: true,
+            high_consequence_action_authorization_required: true,
         };
         let report = research_dossier_report(&dossier);
         assert!(report.contains("Otorisasi manusia untuk eksplorasi : TIDAK DIPERLUKAN"));
