@@ -1062,6 +1062,112 @@ impl Ledger {
         Ok(count)
     }
 
+    /// Produce an independent WORM checkpoint for the EtD approval chain.
+    /// It deliberately does not modify the legacy MIZAN-LEDGER-CHECKPOINT-v3.
+    pub fn clinical_etd_panel_approval_checkpoint(
+        &self,
+        organization_public_key_pem: &str,
+    ) -> Result<Value, String> {
+        let count = self.verify_clinical_etd_panel_decision_chain(
+            organization_public_key_pem, false
+        )?;
+        let latest: Option<(String, i64, String, String)> = self.connection.query_row(
+            "SELECT decision_id, registry_epoch, registry_sha256, chain_sha256
+             FROM clinical_etd_panel_decisions ORDER BY decision_row_id DESC LIMIT 1",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        ).optional().map_err(|error| format!("cannot read EtD approval WORM checkpoint head: {error}"))?;
+        let (head, latest_decision_id, latest_registry_epoch, latest_registry_sha256) =
+            if let Some((decision_id, epoch, registry_digest, chain_digest)) = latest {
+                let epoch = u64::try_from(epoch)
+                    .map_err(|_| "EtD approval WORM checkpoint registry epoch is negative".to_string())?;
+                (chain_digest, Value::String(decision_id), epoch, Value::String(registry_digest))
+            } else {
+                ("0".repeat(64), Value::Null, 0, Value::Null)
+            };
+        Ok(serde_json::json!({
+            "domain": "MIZAN-ETD-PANEL-APPROVAL-WORM-CHECKPOINT-v1",
+            "schema_version": 1,
+            "created_at_unix_ms": authority::now_unix_ms(),
+            "decision_count": count,
+            "chain_head_sha256": head,
+            "latest_decision_id": latest_decision_id,
+            "latest_registry_epoch": latest_registry_epoch,
+            "latest_registry_sha256": latest_registry_sha256
+        }))
+    }
+
+    /// Verify that the local EtD approval chain is an append-only extension
+    /// of an externally signed WORM checkpoint.
+    pub fn matches_clinical_etd_panel_approval_checkpoint_prefix(
+        &self,
+        checkpoint: &Value,
+        organization_public_key_pem: &str,
+    ) -> Result<bool, String> {
+        let object = checkpoint.as_object()
+            .ok_or_else(|| "EtD approval WORM checkpoint must be a JSON object".to_string())?;
+        let expected_keys = [
+            "domain", "schema_version", "created_at_unix_ms", "decision_count",
+            "chain_head_sha256", "latest_decision_id", "latest_registry_epoch",
+            "latest_registry_sha256"
+        ];
+        if object.len() != expected_keys.len()
+            || object.keys().any(|key| !expected_keys.contains(&key.as_str())) {
+            return Err("EtD approval WORM checkpoint has missing or unsupported fields".into());
+        }
+        if checkpoint.get("domain").and_then(Value::as_str)
+            != Some("MIZAN-ETD-PANEL-APPROVAL-WORM-CHECKPOINT-v1")
+            || checkpoint.get("schema_version").and_then(Value::as_u64) != Some(1) {
+            return Err("unsupported EtD approval WORM checkpoint domain or schema version".into());
+        }
+        let checkpoint_created = checkpoint.get("created_at_unix_ms").and_then(Value::as_u64)
+            .filter(|value| *value > 0)
+            .ok_or_else(|| "EtD approval WORM checkpoint requires created_at_unix_ms".to_string())?;
+        if checkpoint_created > authority::now_unix_ms().saturating_add(5 * 60 * 1000) {
+            return Err("EtD approval WORM checkpoint timestamp is more than five minutes in the future".into());
+        }
+        let expected_count = checkpoint.get("decision_count").and_then(Value::as_u64)
+            .ok_or_else(|| "EtD approval WORM checkpoint requires decision_count".to_string())?;
+        let expected_head = checkpoint.get("chain_head_sha256").and_then(Value::as_str)
+            .filter(|value| is_sha256_hex(value))
+            .ok_or_else(|| "EtD approval WORM checkpoint requires a SHA-256 chain head".to_string())?;
+        let expected_decision = checkpoint.get("latest_decision_id").cloned()
+            .ok_or_else(|| "EtD approval WORM checkpoint requires latest_decision_id".to_string())?;
+        let expected_epoch = checkpoint.get("latest_registry_epoch").and_then(Value::as_u64)
+            .ok_or_else(|| "EtD approval WORM checkpoint requires latest_registry_epoch".to_string())?;
+        let expected_registry_digest = checkpoint.get("latest_registry_sha256").cloned()
+            .ok_or_else(|| "EtD approval WORM checkpoint requires latest_registry_sha256".to_string())?;
+
+        let current_count = self.verify_clinical_etd_panel_decision_chain(
+            organization_public_key_pem, false
+        )?;
+        if current_count < expected_count {
+            return Ok(false);
+        }
+        if expected_count == 0 {
+            return Ok(expected_head == "0".repeat(64)
+                && expected_decision.is_null()
+                && expected_epoch == 0
+                && expected_registry_digest.is_null());
+        }
+        let row: Option<(String, i64, String, String)> = self.connection.query_row(
+            "SELECT decision_id, registry_epoch, registry_sha256, chain_sha256
+             FROM clinical_etd_panel_decisions ORDER BY decision_row_id LIMIT 1 OFFSET ?1",
+            [i64::try_from(expected_count - 1)
+                .map_err(|_| "EtD approval WORM checkpoint count exceeds SQLite range".to_string())?],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        ).optional().map_err(|error| format!("cannot read EtD approval WORM checkpoint prefix: {error}"))?;
+        let Some((decision_id, epoch, registry_digest, chain_digest)) = row else {
+            return Ok(false);
+        };
+        let epoch = u64::try_from(epoch)
+            .map_err(|_| "EtD approval WORM checkpoint prefix has a negative registry epoch".to_string())?;
+        Ok(chain_digest == expected_head
+            && Value::String(decision_id) == expected_decision
+            && epoch == expected_epoch
+            && Value::String(registry_digest) == expected_registry_digest)
+    }
+
     pub fn research_dossiers(&self, limit: usize) -> Result<Vec<ResearchDossier>, String> {
         let mut statement = self.connection.prepare(
             "SELECT dossier_json FROM research_dossiers ORDER BY rowid DESC LIMIT ?1"
