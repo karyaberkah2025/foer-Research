@@ -264,15 +264,15 @@ jobs:
           } for item in d["results"]], indent=2))
           assert d["schema_id"] == "MIZAN-GENERAL-MATHEMATICAL-DISCOVERY-v1"
           assert d["status"] == "MATHEMATICAL_DISCOVERY_COMPLETED"
-          assert d["input_problem_count"] == 3
-          assert d["formally_proven_count"] == 3
+          assert d["input_problem_count"] == 4
+          assert d["formally_proven_count"] == 4
           assert d["unknown_count"] == 0
-          assert {item["domain"] for item in d["results"]} == {"number_theory", "algebra", "combinatorics"}
+          assert {item["domain"] for item in d["results"]} == {"number_theory", "algebra", "combinatorics", "general"}
           assert all(item["status"] == "FORMALLY_PROVEN" for item in d["results"])
           assert all(len(item["generated_lean_sha256"]) == 64 for item in d["results"])
           assert all(len(item["import_closure"]["source_sha256"]) == 64 and len(item["import_closure"]["olean_sha256"]) == 64 for item in d["results"])
           assert all(item["source_artifact_path"] and (p.parent / item["source_artifact_path"]).is_file() for item in d["results"])
-          print("three-domain Lean proof search, axiom audits, source retention, and import-closure hashes verified")
+          print("four-domain Lean proof search including a general proposition portfolio, axiom audits, source retention, and import-closure hashes verified")
           PY
 
       - name: Upload mathematical proof-search diagnostics
