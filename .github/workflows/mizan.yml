@@ -224,7 +224,7 @@ jobs:
           dossier = created["dossier"]
           assert bridge["source_report_sha256"] == hashlib.sha256(source_path.read_bytes()).hexdigest()
           assert created["source_report_integrity"] == "SOURCE_ARTIFACT_SHA256_MATCHED"
-          assert dossier["accuracy_profile"]["human_authority"] == "PENDING_HUMAN_REVIEW"
+          assert dossier["accuracy_profile"]["human_authority"] == "PENDING_OPTIONAL_HUMAN_DISPOSITION"
           assert dossier["accuracy_profile"]["use_boundary"] == "NOT_FOR_HUMAN_USE"
           assert dossier["accuracy_profile"]["biological_activity"] == "NOT_CLAIMED"
           assert dossier["source_package"] == "docs/HUNTINGTON_HTT_LOWERING_RESEARCH_PACKAGE_v1.md"
