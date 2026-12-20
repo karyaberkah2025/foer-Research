@@ -856,9 +856,8 @@ pub fn verify_stored_signed_record_json(
         .and_then(Value::as_u64)
         .ok_or_else(|| "stored EtD signature verification has no common challenge timestamp".to_string())?;
     let created_at_unix_ms = required_u64(&record, "created_at_unix_ms", "stored signed EtD record")?;
-    if created_at_unix_ms < challenge_issued_at_unix_ms
-        || created_at_unix_ms > now_unix_ms().saturating_add(5 * 60 * 1000) {
-        return Err("stored EtD record creation timestamp is inconsistent with its signed challenge".into());
+    if created_at_unix_ms < challenge_issued_at_unix_ms {
+        return Err("stored EtD record creation timestamp predates its signed challenge".into());
     }
     if record.get("outcome_id") != Some(&context.report["outcome_id"]) {
         return Err("stored EtD record outcome_id does not match the replayed EtD validation report".into());
