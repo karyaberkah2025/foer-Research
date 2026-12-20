@@ -33,6 +33,7 @@ fi
 command -v "$AWS_BIN" >/dev/null 2>&1 || { echo "AWS CLI not found: $AWS_BIN" >&2; exit 2; }
 command -v "$OPENSSL_BIN" >/dev/null 2>&1 || { echo "OpenSSL not found: $OPENSSL_BIN" >&2; exit 2; }
 command -v python3 >/dev/null 2>&1 || { echo "python3 is required" >&2; exit 2; }
+command -v xxd >/dev/null 2>&1 || { echo "xxd is required to encode Ed25519 signatures" >&2; exit 2; }
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
