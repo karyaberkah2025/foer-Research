@@ -154,3 +154,15 @@
 | MA-19 | End-to-end workspace/report integration | Build a workspace with optional subgroup and moderator records. | Workspace JSON and researcher report contain the same analysis statuses, study trace and human-governance boundaries. | Module unit tests pass while workspace omits results. |
 | MA-20 | Deterministic replay | Run identical source-bound workspace twice. | Same numerical output and canonical report digest, excluding explicitly time-dependent envelope fields. | Non-deterministic ordering/rounding. |
 | MA-21 | Publication-bias precision eligibility | Supply ten studies with similar and then sufficiently dispersed SEs. | Tests are withheld when largest/smallest variance ratio is at most four; status and ratio are explicit. | Forced asymmetry p-value when test is not suitable. |
+
+## Autonomous exploration and Human Sovereignty boundary (v1)
+
+| ID | Acceptance property | Test procedure | Expected result | Adversarial case |
+|---|---|---|---|---|
+| AUTO-01 | Exploration does not require human approval | Build and persist a valid general research dossier with no trust anchor or signed human decision. | Dossier records successfully; `exploration_authorization_required=false`. | Empty authority key incorrectly blocks research creation. |
+| AUTO-02 | Pending disposition is not an exploration gate | Create a dossier whose legacy `human_review_status` is pending; render and verify it. | Human disposition is `PENDING_OPTIONAL_HUMAN_DISPOSITION`; exploration/reporting remain available. | Pending human disposition blocks report generation or local persistence. |
+| AUTO-03 | External actions remain separately governed | Inspect the dossier governance boundary. | `external_action_authorization_required=true`; no clinical treatment or experiment authorization is inferred. | Treat local discovery as permission to act on patients or run experiments. |
+| AUTO-04 | Refuting and mixed evidence remain research results | Build dossiers with refuting-only and mixed evidence. | Results are reported as refuting/mixed evidence without requiring human review to continue exploration. | Automatically suppress or block findings because evidence is mixed. |
+| AUTO-05 | Plain-language report is available | Run `research-report` on a dossier and on a `research-create` envelope. | Report explains question, hypotheses, evidence, source links, methodology, context, and governance boundary without Lean source. | Require users to inspect raw JSON or Lean code to understand the result. |
+| AUTO-06 | Unsupported accuracy percentages are withheld | Render a dossier without an independent validation dataset and calibration record. | Accuracy is `NOT_ESTIMABLE`, not an invented percentage. | Emit 0–100 confidence/accuracy without ground truth or calibration. |
+| AUTO-07 | Technical verification and human disposition are orthogonal | Verify dossier chain while human disposition remains pending. | Integrity verification succeeds without changing human disposition or claiming `HUMAN_ACCEPTED`. | Convert a valid hash chain or formal proof into human acceptance. |
