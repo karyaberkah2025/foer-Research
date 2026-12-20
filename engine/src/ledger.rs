@@ -876,18 +876,11 @@ impl Ledger {
             .and_then(|value| value.get("common_challenge_issued_at_unix_ms"))
             .and_then(Value::as_u64)
             .ok_or_else(|| "signed EtD record requires common_challenge_issued_at_unix_ms".to_string())?;
-        if append_time.saturating_sub(challenge_time) > MAX_CHALLENGE_AGE_MS
-            || challenge_time > append_time.saturating_add(5 * 60 * 1000) {
-            return Err("EtD panel signing challenge is expired or has a future timestamp; obtain fresh member signatures".into());
-        }
         let registry_expiry = record.get("credential_registry_envelope")
             .and_then(|value| value.get("registry"))
             .and_then(|value| value.get("expires_at_unix_ms"))
             .and_then(Value::as_u64)
             .ok_or_else(|| "signed EtD record requires credential registry expiry".to_string())?;
-        if append_time > registry_expiry {
-            return Err("EtD panel credential registry expired before ledger append".into());
-        }
         let decision_id = record.get("decision_id").and_then(Value::as_str)
             .map(str::trim).filter(|value| !value.is_empty())
             .ok_or_else(|| "signed EtD panel record requires decision_id".to_string())?;
@@ -911,11 +904,6 @@ impl Ledger {
             .to_string();
         let challenge_issued_at = registry.get("common_challenge_issued_at_unix_ms").and_then(Value::as_u64)
             .ok_or_else(|| "signed EtD panel record requires common challenge issuance timestamp".to_string())?;
-        if created_at_unix_ms < challenge_issued_at
-            || created_at_unix_ms > append_time.saturating_add(5 * 60 * 1000) {
-            return Err("signed EtD record creation time is inconsistent with the signed challenge or local clock".into());
-        }
-
         let tx = self.connection.transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|error| format!("cannot begin EtD panel decision append transaction: {error}"))?;
         let existing: Option<(String, String)> = tx.query_row(
@@ -928,6 +916,20 @@ impl Ledger {
                 return Ok(existing_chain_digest);
             }
             return Err(format!("EtD decision_id {decision_id} is already recorded with different signed content"));
+        }
+        // Freshness is enforced only for a new append. An exact repeat is a
+        // read-only idempotent result even after the historical challenge or
+        // credential registry has expired.
+        if append_time.saturating_sub(challenge_time) > MAX_CHALLENGE_AGE_MS
+            || challenge_time > append_time.saturating_add(5 * 60 * 1000) {
+            return Err("EtD panel signing challenge is expired or has a future timestamp; obtain fresh member signatures".into());
+        }
+        if append_time > registry_expiry {
+            return Err("EtD panel credential registry expired before ledger append".into());
+        }
+        if created_at_unix_ms < challenge_issued_at
+            || created_at_unix_ms > append_time.saturating_add(5 * 60 * 1000) {
+            return Err("signed EtD record creation time is inconsistent with the signed challenge or local clock".into());
         }
 
         let latest_registry: Option<(i64, String)> = tx.query_row(
