@@ -204,10 +204,26 @@ pub fn research_dossier_report(dossier: &ResearchDossier) -> String {
     out.push_str("================================================================================\n");
     out.push_str("MIZAN — LAPORAN PENELITIAN (Human-Readable)\n");
     out.push_str("================================================================================\n\n");
-    out.push_str(&format!("ID dossier : {}\nPertanyaan : {}\nDomain     : {}\nWaktu      : {}\n\n",
+    out.push_str(&format!("ID dossier : {}\nPertanyaan : {}\nDomain     : {}\nWaktu      : {}\n",
         dossier.dossier_id, dossier.question, dossier.domain.join(", "), dossier.created_at_unix_ms));
+    if dossier.variables.is_empty() {
+        out.push_str("Variabel: NOT_RECORDED\n");
+    } else {
+        out.push_str("Variabel:\n");
+        for variable in &dossier.variables {
+            out.push_str(&format!("  - {}: {} | unit={}\n", variable.name, variable.definition,
+                variable.unit.as_deref().unwrap_or("NOT_SPECIFIED")));
+        }
+    }
+    if dossier.assumptions.is_empty() {
+        out.push_str("Asumsi: NOT_RECORDED\n\n");
+    } else {
+        out.push_str("Asumsi:\n");
+        for assumption in &dossier.assumptions { out.push_str(&format!("  - {}\n", assumption)); }
+        out.push('\n');
+    }
 
-    out.push_str("1. HASIL EKSPLORASI\n");
+    out.push_str("1. HASIL EKSPLORASI DAN NORMALISASI MASALAH (TARTEEB)\n");
     out.push_str(&format!("Status penelitian : {}\n", dossier.analysis.overall_status));
     out.push_str(&format!("Hipotesis         : {}\nBukti tercatat    : {}\nSumber tercatat   : {}\n",
         dossier.hypotheses.len(), dossier.evidence.len(), dossier.sources.len()));
@@ -248,6 +264,15 @@ pub fn research_dossier_report(dossier: &ResearchDossier) -> String {
                 },
                 evidence.description, evidence.method,
                 evidence.source_id.as_deref().unwrap_or("TIDAK_DITAUTKAN")));
+            if let Some(chunk_id) = evidence.source_chunk_id.as_deref() {
+                out.push_str(&format!("    Potongan sumber: {}\n", chunk_id));
+            }
+            if let Some(page) = evidence.source_page_or_folio.as_deref() {
+                out.push_str(&format!("    Halaman/folio bukti: {}\n", page));
+            }
+            if let Some(digest) = evidence.source_chunk_sha256.as_deref() {
+                out.push_str(&format!("    SHA-256 potongan: {}\n", digest));
+            }
         }
     }
     out.push('\n');
@@ -264,6 +289,11 @@ pub fn research_dossier_report(dossier: &ResearchDossier) -> String {
             out.push_str(&format!("  Halaman/folio: {}\n", page));
         }
     }
+    out.push_str(&format!("Paket sumber: {}\nSource report SHA-256: {}\nBridge SHA-256: {}\nBridge dibuat UTC: {}\n",
+        dossier.source_package.as_deref().unwrap_or("NOT_RECORDED"),
+        dossier.source_report_sha256.as_deref().unwrap_or("NOT_RECORDED"),
+        dossier.bridge_sha256.as_deref().unwrap_or("NOT_RECORDED"),
+        dossier.bridge_generated_at_utc.as_deref().unwrap_or("NOT_RECORDED")));
     out.push('\n');
 
     out.push_str("4. METODOLOGI TARTEEB — ISTIDLAL — TAHAQQIQ — UMRAN\n");
@@ -302,9 +332,12 @@ pub fn research_dossier_report(dossier: &ResearchDossier) -> String {
 
     if let Some(plan) = dossier.drug_development.as_ref() {
         out.push_str("7. RENCANA PENGEMBANGAN KANDIDAT\n");
-        out.push_str(&format!("Penyakit: {}\nKandidat: {} ({})\nTahap: {}\nStatus penggunaan manusia: {}\n",
-            plan.target_disease, plan.candidate_name, plan.candidate_id,
-            plan.development_stage, plan.human_use_status));
+        out.push_str(&format!("Penyakit: {}\nKebutuhan medis yang belum terpenuhi: {}\nKandidat: {} ({})\nIdentitas kandidat: {}\nTahap: {}\nStatus penggunaan manusia: {}\nJumlah kandidat dalam analisis: {}\n",
+            plan.target_disease, plan.unmet_medical_need, plan.candidate_name, plan.candidate_id,
+            plan.candidate_identity_status, plan.development_stage, plan.human_use_status,
+            dossier.candidate_count.map(|value| value.to_string()).unwrap_or_else(|| "NOT_RECORDED".into())));
+        out.push_str(&format!("Formulasi: {} | rute={} | status={}\n",
+            plan.formulation.dosage_form, plan.formulation.route, plan.formulation.formulation_status));
         out.push_str("Komposisi yang tercatat:\n");
         for component in &plan.formulation.components {
             out.push_str(&format!("- {} | peran={} | jumlah={} {} | basis={}\n",
@@ -319,6 +352,14 @@ pub fn research_dossier_report(dossier: &ResearchDossier) -> String {
                 dose.amount_value, dose.amount_unit, dose.population_or_model, dose.route,
                 dose.schedule, dose.duration, dose.evidence_status,
                 dose.source_id.as_deref().unwrap_or("NOT_LINKED")));
+        }
+        if !plan.formulation.quality_attributes.is_empty() {
+            out.push_str("Atribut mutu formulasi:\n");
+            for attribute in &plan.formulation.quality_attributes {
+                out.push_str(&format!("- {} | spesifikasi={} | metode={} | sumber={}\n",
+                    attribute.attribute_name, attribute.specification, attribute.test_method,
+                    attribute.source_id.as_deref().unwrap_or("NOT_LINKED")));
+            }
         }
         out.push_str("Bukti keamanan:\n");
         for safety in &plan.safety_evidence {
@@ -408,7 +449,7 @@ fn format_methodology_step(step: &MethodologyStep) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::research::{HypothesisAssessment, ResearchAnalysis, ResearchContext, ResearchHypothesis};
+    use crate::research::{HypothesisAssessment, ResearchAnalysis, ResearchContext, ResearchHypothesis, ResearchVariable};
 
     #[test]
     fn sequence_report_calculates_held_out_hit_rate_with_sample_size_and_interval() {
@@ -427,8 +468,8 @@ mod tests {
             created_at_unix_ms: 1,
             question: "Can hypothesis H be supported?".into(),
             domain: vec!["biology".into()],
-            variables: vec![],
-            assumptions: vec![],
+            variables: vec![ResearchVariable { name: "dose".into(), definition: "Reported experimental amount".into(), unit: Some("mg".into()) }],
+            assumptions: vec!["No human efficacy is inferred from the computational result.".into()],
             sources: vec![],
             hypotheses: vec![ResearchHypothesis {
                 hypothesis_id: "h1".into(),
@@ -463,6 +504,9 @@ mod tests {
         };
         let report = research_dossier_report(&dossier);
         assert!(report.contains("Otorisasi manusia untuk eksplorasi : TIDAK DIPERLUKAN"));
+        assert!(report.contains("Variabel:") || report.contains("Variabel:\\n"));
+        assert!(report.contains("Reported experimental amount"));
+        assert!(report.contains("No human efficacy is inferred"));
         assert!(report.contains("PENDING_OPTIONAL_HUMAN_DISPOSITION"));
         assert!(report.contains("Skor akurasi 0–100%: NOT_ESTIMABLE"));
         assert!(report.contains("Independent verification menentukan"));
