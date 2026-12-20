@@ -884,7 +884,7 @@ fn run_cli() -> i32 {
                 eprintln!("clinical-etd-approval-checkpoint-payload accepts no arguments");
                 return 2;
             }
-            match ledger.clinical_etd_panel_approval_checkpoint(&authority::trusted_public_key_pem()) {
+            match ledger.clinical_etd_panel_approval_checkpoint(&authority::trusted_public_key_pem(), false) {
                 Ok(payload) => {
                     match serde_json::to_string(&payload) {
                         Ok(canonical) => { println!("{canonical}"); 0 }
@@ -908,7 +908,7 @@ fn run_cli() -> i32 {
                 Err(error) => { eprintln!("invalid EtD WORM checkpoint JSON: {error}"); return 1; }
             };
             match ledger.matches_clinical_etd_panel_approval_checkpoint_prefix(
-                &checkpoint, &authority::trusted_public_key_pem()
+                &checkpoint, &authority::trusted_public_key_pem(), false
             ) {
                 Ok(true) => { println!("ETD_PANEL_APPROVAL_WORM_PREFIX_VALID"); 0 }
                 Ok(false) => { eprintln!("local EtD approval chain is not an append-only extension of the external WORM checkpoint; rollback or mutation detected"); 1 }
