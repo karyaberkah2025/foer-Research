@@ -11,12 +11,12 @@ from mizan_general_mathematical_discovery import (
 
 
 class GeneralMathematicalDiscoveryTests(unittest.TestCase):
-    def test_benchmark_set_covers_three_distinct_mathematical_domains(self):
+    def test_benchmark_set_covers_three_specialized_and_one_general_domain(self):
         domains = {validate_problem(problem)["domain"] for problem in DEFAULT_PROBLEMS}
-        self.assertEqual(domains, {"number_theory", "algebra", "combinatorics"})
+        self.assertEqual(domains, {"number_theory", "algebra", "combinatorics", "general"})
 
     def test_each_domain_has_a_nonempty_deterministic_tactic_portfolio(self):
-        for domain in ("number_theory", "algebra", "combinatorics"):
+        for domain in ("number_theory", "algebra", "combinatorics", "general"):
             portfolio = TACTIC_PORTFOLIOS[domain]
             self.assertTrue(portfolio)
             self.assertEqual(len(portfolio), len(set(portfolio)))
