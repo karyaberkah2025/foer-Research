@@ -449,7 +449,7 @@ fn format_methodology_step(step: &MethodologyStep) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::research::{HypothesisAssessment, ResearchAnalysis, ResearchContext, ResearchHypothesis, ResearchVariable};
+    use crate::research::{EvidenceOutcome, HypothesisAssessment, ResearchAnalysis, ResearchContext, ResearchEvidence, ResearchHypothesis, ResearchSource, ResearchVariable};
 
     #[test]
     fn sequence_report_calculates_held_out_hit_rate_with_sample_size_and_interval() {
@@ -470,13 +470,34 @@ mod tests {
             domain: vec!["biology".into()],
             variables: vec![ResearchVariable { name: "dose".into(), definition: "Reported experimental amount".into(), unit: Some("mg".into()) }],
             assumptions: vec!["No human efficacy is inferred from the computational result.".into()],
-            sources: vec![],
+            sources: vec![ResearchSource {
+                source_id: "source1".into(),
+                citation: "Example primary study".into(),
+                url: "https://example.org/source".into(),
+                license: "CC-BY".into(),
+                source_class: "PRIMARY_STUDY".into(),
+                epistemic_status: "SOURCE_RECORDED_NOT_AUTHENTICATED".into(),
+                witness_id: None,
+                page_or_folio: Some("p. 3".into()),
+                text_verification_status: None,
+                iiif_manifest_url: None,
+            }],
             hypotheses: vec![ResearchHypothesis {
                 hypothesis_id: "h1".into(),
                 statement: "H may be associated with outcome Y".into(),
                 premises: vec![],
             }],
-            evidence: vec![],
+            evidence: vec![ResearchEvidence {
+                evidence_id: "e1".into(),
+                hypothesis_id: "h1".into(),
+                description: "An inconclusive observation".into(),
+                method: "Independent replication".into(),
+                outcome: EvidenceOutcome::Inconclusive,
+                source_id: Some("source1".into()),
+                source_chunk_id: Some("chunk1".into()),
+                source_page_or_folio: Some("p. 3".into()),
+                source_chunk_sha256: Some("a".repeat(64)),
+            }],
             context: ResearchContext::default(),
             drug_development: None,
             accuracy_profile: None,
@@ -490,8 +511,8 @@ mod tests {
                     hypothesis_id: "h1".into(),
                     supporting_evidence: 0,
                     refuting_evidence: 0,
-                    inconclusive_evidence: 0,
-                    disposition: "INSUFFICIENT_EVIDENCE".into(),
+                    inconclusive_evidence: 1,
+                    disposition: "INCONCLUSIVE_EVIDENCE_RECORDED".into(),
                 }],
                 methodology_trace: vec![],
                 overall_status: "HYPOTHESES_RECORDED_NO_EVIDENCE".into(),
@@ -507,6 +528,10 @@ mod tests {
         assert!(report.contains("Variabel:") || report.contains("Variabel:\\n"));
         assert!(report.contains("Reported experimental amount"));
         assert!(report.contains("No human efficacy is inferred"));
+        assert!(report.contains("Example primary study"));
+        assert!(report.contains("chunk1"));
+        assert!(report.contains(&"a".repeat(64)));
+        assert!(report.contains("p. 3"));
         assert!(report.contains("PENDING_OPTIONAL_HUMAN_DISPOSITION"));
         assert!(report.contains("Skor akurasi 0–100%: NOT_ESTIMABLE"));
         assert!(report.contains("Independent verification menentukan"));
