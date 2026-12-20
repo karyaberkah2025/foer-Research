@@ -527,6 +527,8 @@ jobs:
         run: cargo test --locked clinical_etd_authority::tests -- --test-threads=1
       - name: Test append-only signed EtD panel approval ledger and checkpoint compatibility
         run: cargo test --locked ledger::tests::signed_etd_panel_decisions_replay_idempotently_and_remain_append_only -- --test-threads=1
+      - name: Validate EtD panel S3 WORM anchor script syntax
+        run: bash -n scripts/mizan-etd-panel-worm-anchor.sh
       - name: Test integrated clinical research workspace, meta-analysis, registry intake, and translational gates
         run: cargo test --locked clinical_research_workspace::tests -- --test-threads=1
       - name: Test subgroup analysis, meta-regression, publication-bias methods, and HKSJ prediction intervals
