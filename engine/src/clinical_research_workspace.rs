@@ -813,6 +813,14 @@ mod tests {
     }
 
     #[test]
+    fn hartung_knapp_critical_values_are_finite_and_conservative_above_table() {
+        assert!((hartung_knapp_t_critical(1) - 12.706).abs() < 1e-12);
+        assert!((hartung_knapp_t_critical(30) - 2.042).abs() < 1e-12);
+        assert!((hartung_knapp_t_critical(31) - 2.10).abs() < 1e-12);
+        assert!(hartung_knapp_t_critical(0).is_nan());
+    }
+
+    #[test]
     fn meta_analysis_reports_normal_prediction_interval_only_at_five_studies() {
         let mut evidence = Vec::new();
         let mut studies = Vec::new();
