@@ -2085,4 +2085,65 @@ mod tests {
         drop(ledger);
         let _ = std::fs::remove_file(path);
     }
+    #[test]
+    fn signed_etd_panel_decisions_replay_idempotently_and_remain_append_only() {
+        let path = db();
+        let (record, organization_public_key, key_dir) =
+            crate::clinical_etd_authority::tests::make_signed_test_record_for_ledger();
+        {
+            let mut ledger = Ledger::open(&path).unwrap();
+            let checkpoint = ledger.checkpoint().unwrap();
+
+            let disabled = ledger.record_clinical_etd_panel_decision(
+                &record, "", true
+            ).unwrap_err();
+            assert!(disabled.contains("disabled"));
+            assert_eq!(ledger.clinical_etd_panel_decisions(10).unwrap().len(), 0);
+
+            let production_rejection = ledger.record_clinical_etd_panel_decision(
+                &record, &organization_public_key, false
+            ).unwrap_err();
+            assert!(production_rejection.contains("synthetic"));
+
+            let record_digest = ledger.record_clinical_etd_panel_decision(
+                &record, &organization_public_key, true
+            ).unwrap();
+            assert_eq!(record_digest.len(), 64);
+            assert_eq!(ledger.record_clinical_etd_panel_decision(
+                &record, &organization_public_key, true
+            ).unwrap(), record_digest, "same exact signed decision must be idempotent");
+            assert_eq!(ledger.clinical_etd_panel_decisions(10).unwrap().len(), 1);
+            assert_eq!(ledger.verify_clinical_etd_panel_decision_chain(
+                &organization_public_key, true
+            ).unwrap(), 1);
+            assert!(ledger.matches_checkpoint(&checkpoint).unwrap(),
+                "EtD panel ledger must remain outside the existing v3 checkpoint digest domain");
+            assert!(ledger.connection.execute(
+                "UPDATE clinical_etd_panel_decisions SET record_json='{}' WHERE decision_id=?1",
+                [record["decision_id"].as_str().unwrap()]
+            ).is_err());
+            assert!(ledger.connection.execute(
+                "DELETE FROM clinical_etd_panel_decisions WHERE decision_id=?1",
+                [record["decision_id"].as_str().unwrap()]
+            ).is_err());
+
+            let mut tampered = record.clone();
+            tampered["exact_source_inputs"]["decision_json_utf8"] = serde_json::json!("{}");
+            assert!(ledger.record_clinical_etd_panel_decision(
+                &tampered, &organization_public_key, true
+            ).is_err(), "tampered source bytes must not reach the ledger");
+        }
+        {
+            let ledger = Ledger::open(&path).unwrap();
+            assert_eq!(ledger.clinical_etd_panel_decisions(10).unwrap().len(), 1);
+            assert_eq!(ledger.verify_clinical_etd_panel_decision_chain(
+                &organization_public_key, true
+            ).unwrap(), 1, "signature, source replay and chain must survive ledger reopen");
+        }
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(path.with_extension("sqlite3-wal"));
+        let _ = std::fs::remove_file(path.with_extension("sqlite3-shm"));
+        let _ = std::fs::remove_dir_all(key_dir);
+    }
+
 }
