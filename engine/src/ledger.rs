@@ -870,7 +870,6 @@ impl Ledger {
         // A new append requires a currently valid registry and a fresh
         // challenge. Historical verification intentionally does not apply
         // these freshness gates after a record is already stored.
-        const MAX_CHALLENGE_AGE_MS: u64 = 24 * 60 * 60 * 1000;
         let append_time = crate::authority::now_unix_ms();
         let challenge_time = record.get("signature_verification")
             .and_then(|value| value.get("common_challenge_issued_at_unix_ms"))
@@ -920,13 +919,9 @@ impl Ledger {
         // Freshness is enforced only for a new append. An exact repeat is a
         // read-only idempotent result even after the historical challenge or
         // credential registry has expired.
-        if append_time.saturating_sub(challenge_time) > MAX_CHALLENGE_AGE_MS
-            || challenge_time > append_time.saturating_add(5 * 60 * 1000) {
-            return Err("EtD panel signing challenge is expired or has a future timestamp; obtain fresh member signatures".into());
-        }
-        if append_time > registry_expiry {
-            return Err("EtD panel credential registry expired before ledger append".into());
-        }
+        crate::clinical_etd_authority::validate_new_challenge_freshness(
+            challenge_time, registry_expiry, append_time
+        )?;
         if created_at_unix_ms < challenge_issued_at
             || created_at_unix_ms > append_time.saturating_add(5 * 60 * 1000) {
             return Err("signed EtD record creation time is inconsistent with the signed challenge or local clock".into());
