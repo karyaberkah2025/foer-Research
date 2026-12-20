@@ -1154,7 +1154,6 @@ mod tests {
             let n1=40+30*i;let n2=45+28*i;
             let a=(n1 as f64*0.30).round() as usize;
             let c=(n2 as f64*0.20).round() as usize;
-            let b=n1-a;let d=n2-c;
             let effect=((a as f64/n1 as f64)/(c as f64/n2 as f64)).ln();
             let se=(1.0/a as f64-1.0/n1 as f64+1.0/c as f64-1.0/n2 as f64).sqrt();
             rr_rows.push((format!("s{i}"),format!("r{i}"),format!("src{i}"),effect,se,(n1+n2) as u64));
