@@ -261,7 +261,7 @@ pub fn research_dossier_report(dossier: &ResearchDossier) -> String {
         out.push_str(&format!("Identitas/struktur: {}\nPerhitungan/deskriptor: {}\nAktivitas biologis: {}\nDosis manusia: {}\nEfikasi/keamanan klinis: {}\n",
             profile.structure_or_identity, profile.descriptors_or_calculations, profile.biological_activity,
             profile.human_dose, profile.clinical_efficacy_safety));
-        out.push_str(&format!("Metadata otoritas manusia (legacy): {} (bukan gerbang eksplorasi).\n", profile.human_authority));
+        out.push_str(&format!("Disposition otoritas manusia: {} (bukan gerbang eksplorasi).\n", profile.human_authority));
         out.push_str("Skor akurasi 0–100%: NOT_ESTIMABLE dari profil ini saja; skor memerlukan data validasi independen dan kalibrasi yang sesuai.\n");
         out.push_str(&format!("Batas penggunaan: {}\nCatatan: {}\n\n", profile.use_boundary, profile.researcher_note));
     } else {
