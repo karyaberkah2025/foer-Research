@@ -151,6 +151,7 @@ jobs:
           set -euo pipefail
           cargo test --locked dossier_runs_all_four_methods_and_remains_pending_human_review -- --test-threads=1
           cargo test --locked dossier_report_explains_optional_human_disposition_and_unknown_accuracy -- --test-threads=1
+          cargo test --locked sequence_report_calculates_held_out_hit_rate_with_sample_size_and_interval -- --test-threads=1
           mkdir -p .mizan
           python3 - <<'PY'
           import json, pathlib
