@@ -319,7 +319,10 @@ fn run_cli() -> i32 {
                 "disease_id": args[1],
                 "dossier": dossier,
                 "record_sha256": record_sha256,
-                "human_review_required": true,
+                "human_review_required": false,
+                "human_review_required_for_exploration": false,
+                "human_disposition_status": "PENDING_OPTIONAL_HUMAN_DISPOSITION",
+                "high_consequence_action_authorization_required": true,
                 "no_clinical_recommendation": true
             })).expect("serialize disease research starter"));
             0
@@ -350,8 +353,10 @@ fn run_cli() -> i32 {
                 "triage_report": triage_report,
                 "dossier": dossier,
                 "dossier_record_sha256": dossier_record_sha256,
-                "human_review_required": true,
-                "human_disposition": "PENDING",
+                "human_review_required": false,
+                "human_review_required_for_exploration": false,
+                "human_disposition": "PENDING_OPTIONAL_HUMAN_DISPOSITION",
+                "high_consequence_action_authorization_required": true,
                 "clinical_recommendation_generated": false,
                 "treatment_or_experiment_execution_authorized": false
             })).expect("serialize drug-discovery triage output"));
@@ -385,6 +390,9 @@ fn run_cli() -> i32 {
                 "dossier": dossier,
                 "dossier_record_sha256": dossier_record_sha256,
                 "human_review_status": "PENDING_HUMAN_REVIEW",
+                "human_disposition_status": "PENDING_OPTIONAL_HUMAN_DISPOSITION",
+                "exploration_authorization_required": false,
+                "high_consequence_action_authorization_required": true,
                 "human_use_status": "NOT_FOR_HUMAN_USE",
                 "experiment_or_treatment_authorized": false
             })).expect("serialize computational discovery integration output"));
