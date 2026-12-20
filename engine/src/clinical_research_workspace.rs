@@ -226,7 +226,7 @@ fn validate_registry_extension(base: &Value, extension: &Value) -> Result<Value,
 }
 
 // Two-sided 95% Student-t critical values for df=1..30. For df>30,
-// 1.98 is deliberately conservative relative to the asymptotic 1.96.
+// 2.10 is a conservative fallback for df>30.
 fn hartung_knapp_t_critical(df: usize) -> f64 {
     const VALUES: [f64; 30] = [
         12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228,
@@ -234,7 +234,7 @@ fn hartung_knapp_t_critical(df: usize) -> f64 {
         2.080, 2.074, 2.069, 2.064, 2.060, 2.056, 2.052, 2.048, 2.045, 2.042,
     ];
     if df == 0 { return f64::NAN; }
-    if df <= VALUES.len() { VALUES[df - 1] } else { 1.98 }
+    if df <= VALUES.len() { VALUES[df - 1] } else { 2.10 }
 }
 
 fn meta_analysis(input: &Value, grade_assessment: &Value) -> Result<Value, String> {
@@ -412,9 +412,11 @@ fn meta_analysis(input: &Value, grade_assessment: &Value) -> Result<Value, Strin
     }
     let pooled = parsed.iter().zip(&random_weights).map(|(row, weight)| row.3 * weight).sum::<f64>() / random_sum;
     let standard_error = (1.0 / random_sum).sqrt();
-    // Modified Hartung-Knapp uses the study-level residual scale, bounded below
-    // by 1 to avoid an artificially narrower interval when Q/(k-1) < 1.
-    let hk_scale = if df > 0 { (q / df as f64).max(1.0) } else { f64::NAN };
+    // Modified Hartung-Knapp uses the random-effects weighted residual
+    // statistic, bounded below by 1 to avoid an artificially narrower interval.
+    let q_random = parsed.iter().zip(&random_weights)
+        .map(|(row, weight)| weight * (row.3 - pooled).powi(2)).sum::<f64>();
+    let hk_scale = if df > 0 { (q_random / df as f64).max(1.0) } else { f64::NAN };
     let hk_standard_error = (hk_scale / random_sum).sqrt();
     let hk_critical_value = hartung_knapp_t_critical(df);
     let lower = pooled - hk_critical_value * hk_standard_error;
@@ -495,11 +497,12 @@ fn meta_analysis(input: &Value, grade_assessment: &Value) -> Result<Value, Strin
         "confidence_interval_method": "MODIFIED_HARTUNG_KNAPP_STUDENT_T_95_PERCENT",
         "hartung_knapp": {
             "degrees_of_freedom": df,
-            "residual_scale_q_over_df": if df > 0 { q / df as f64 } else { 0.0 },
+            "residual_scale_q_over_df": if df > 0 { q_random / df as f64 } else { 0.0 },
             "variance_scale_applied": hk_scale,
             "standard_error": hk_standard_error,
             "critical_value": hk_critical_value,
-            "small_sample_adjustment": "MAX_ONE_RESIDUAL_SCALE"
+            "residual_q_random_effects": q_random,
+            "small_sample_adjustment": "MAX_ONE_RANDOM_EFFECTS_RESIDUAL_SCALE"
         },
         "confidence_interval_95_on_analysis_scale": {"lower": lower, "upper": upper},
         "display_effect": transformed,
