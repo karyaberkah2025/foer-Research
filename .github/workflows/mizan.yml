@@ -145,6 +145,64 @@ jobs:
 
       - name: Unit-test discovery and medical bridge provenance validators
         run: python3 -m unittest discover -s scripts -p 'test_mizan_*.py' -v
+      - name: Verify autonomous research exploration and human-readable dossier reporting
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --locked dossier_runs_all_four_methods_and_remains_pending_human_review -- --test-threads=1
+          cargo test --locked dossier_report_explains_optional_human_disposition_and_unknown_accuracy -- --test-threads=1
+          mkdir -p .mizan
+          python3 - <<'PY'
+          import json, pathlib
+          dossier = {
+              "schema_version": 1,
+              "dossier_id": "dossier-ci-human-authority-boundary",
+              "created_at_unix_ms": 1,
+              "question": "Can hypothesis H be supported by the supplied evidence?",
+              "domain": ["biology"],
+              "variables": [],
+              "assumptions": [],
+              "sources": [],
+              "hypotheses": [{
+                  "hypothesis_id": "h1",
+                  "statement": "Hypothesis H may explain outcome Y",
+                  "premises": []
+              }],
+              "evidence": [],
+              "context": {
+                  "population": "", "time_period": "", "geography": "",
+                  "causal_mechanism": "", "confounders": [],
+                  "generalization_boundary": ""
+              },
+              "drug_development": None,
+              "accuracy_profile": None,
+              "source_package": None,
+              "source_report_sha256": None,
+              "bridge_sha256": None,
+              "bridge_generated_at_utc": None,
+              "candidate_count": None,
+              "analysis": {
+                  "hypothesis_assessments": [{
+                      "hypothesis_id": "h1", "supporting_evidence": 0,
+                      "refuting_evidence": 0, "inconclusive_evidence": 0,
+                      "disposition": "INSUFFICIENT_EVIDENCE"
+                  }],
+                  "methodology_trace": [],
+                  "overall_status": "HYPOTHESES_RECORDED_NO_EVIDENCE",
+                  "epistemic_limit": "No source evidence was supplied."
+              },
+              "human_review_status": "PENDING_HUMAN_REVIEW"
+          }
+          pathlib.Path(".mizan/research-dossier-report-input.json").write_text(
+              json.dumps({"dossier": dossier}), encoding="utf-8"
+          )
+          PY
+          cargo run --locked -- research-report .mizan/research-dossier-report-input.json > .mizan/research-dossier-report.txt
+          grep -q "Otorisasi manusia untuk eksplorasi : TIDAK DIPERLUKAN" .mizan/research-dossier-report.txt
+          grep -q "PENDING_OPTIONAL_HUMAN_DISPOSITION" .mizan/research-dossier-report.txt
+          grep -q "NOT_ESTIMABLE" .mizan/research-dossier-report.txt
+          grep -q "Independent verification menentukan" .mizan/research-dossier-report.txt
+          echo "Research dossier can be reported without human approval; unsupported accuracy is explicitly NOT_ESTIMABLE."
 
       - name: Verify medical bridge provenance and accuracy survive Rust dossier persistence
         shell: bash
