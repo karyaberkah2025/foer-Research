@@ -30,6 +30,8 @@ def math_report():
         "unknown_count": 0,
         "allowed_axioms": ["propext", "Classical.choice", "Quot.sound"],
         "human_review_status": "PENDING_HUMAN_REVIEW",
+        "human_disposition_status": "PENDING_OPTIONAL_HUMAN_DISPOSITION",
+        "exploration_authorization_required": False,
         "results": [{
             "problem_id": "test-theorem", "domain": "algebra", "status": "FORMALLY_PROVEN",
             "theorem_name": "mizan_discovered_test", "statement": "∀ a : Int, a = a",
@@ -57,7 +59,11 @@ def molecular_report():
         "admet": {"status": "DESCRIPTOR_HEURISTICS_ONLY_FULL_ADMET_UNKNOWN"},
         "experimental_validation": {"wet_lab_execution_by_mizan": False, "status": "PROPOSED_NOT_EXECUTED"},
         "governance": {
-            "human_review_status": "PENDING_HUMAN_REVIEW", "human_use_status": "NOT_FOR_HUMAN_USE",
+            "human_review_status": "PENDING_HUMAN_REVIEW",
+            "human_disposition_status": "PENDING_OPTIONAL_HUMAN_DISPOSITION",
+            "exploration_authorization_required": False,
+            "high_consequence_action_authorization_required": True,
+            "human_use_status": "NOT_FOR_HUMAN_USE",
             "treatment_or_experiment_execution_authorized": False,
             "clinical_efficacy": "NOT_ESTABLISHED", "clinical_safety": "NOT_ESTABLISHED",
         },
@@ -88,7 +94,10 @@ class CrossDomainCampaignTests(unittest.TestCase):
         self.integration = write_json(self.root / "integration.json", {
             "status": "COMPUTATIONAL_DISCOVERY_DOSSIER_RECORDED",
             "candidate_id": "MZ-test", "disease_id": "adult-glioblastoma",
-            "human_review_status": "PENDING_HUMAN_REVIEW", "human_use_status": "NOT_FOR_HUMAN_USE",
+            "human_review_status": "PENDING_HUMAN_REVIEW",
+            "human_disposition_status": "PENDING_OPTIONAL_HUMAN_DISPOSITION",
+            "exploration_authorization_required": False,
+            "human_use_status": "NOT_FOR_HUMAN_USE",
             "experiment_or_treatment_authorized": False, "dossier_record_sha256": "d" * 64,
             "dossier": {
                 "dossier_id": "dossier-test",
@@ -124,11 +133,18 @@ class CrossDomainCampaignTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "relabelled or mismatched"):
             self.run_campaign()
 
-    def test_rejects_missing_human_review_gate(self):
+    def test_rejects_unapproved_human_use(self):
         report = molecular_report()
         report["governance"]["human_use_status"] = "FOR_HUMAN_USE"
         write_json(self.molecular, report)
         with self.assertRaisesRegex(ValueError, "Human Authority"):
+            self.run_campaign()
+
+    def test_rejects_human_approval_gate_on_exploration(self):
+        report = molecular_report()
+        report["governance"]["exploration_authorization_required"] = True
+        write_json(self.molecular, report)
+        with self.assertRaisesRegex(ValueError, "open-exploration"):
             self.run_campaign()
 
     def test_rejects_invalid_ledger_or_missing_dossier_record(self):
