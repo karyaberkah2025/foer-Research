@@ -828,9 +828,13 @@ fn run_cli() -> i32 {
                 Ok(value) => value,
                 Err(error) => { eprintln!("EtD signed decision ledger append failed: {error}"); return 1; }
             };
-            println!("{}", serde_json::to_string_pretty(&record).unwrap());
-            println!("ETD PANEL APPROVAL LEDGER RECORD SHA-256: {chain_digest}");
-            println!("ETD PANEL SIGNATURE STATUS: ALL_REQUIRED_PANEL_MEMBER_SIGNATURES_VALID");
+            let mut persisted_record = record;
+            persisted_record["approval_ledger"] = serde_json::json!({
+                "status": "ETD_PANEL_APPROVAL_APPENDED",
+                "chain_sha256": chain_digest,
+                "integrity_status": "SIGNED_RECORD_AND_CHAIN_VERIFIED"
+            });
+            println!("{}", serde_json::to_string_pretty(&persisted_record).unwrap());
             0
         }
         "clinical-etd-approval-list" => {
