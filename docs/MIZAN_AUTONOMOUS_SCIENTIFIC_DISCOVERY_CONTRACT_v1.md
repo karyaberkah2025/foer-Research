@@ -20,7 +20,7 @@ MIZAN should actively perform the supported research work rather than merely org
 - inspect context, confounders, causal boundaries, and generalization limits (UMRAN);
 - compare candidate solutions and produce a readable research report.
 
-The currently implemented capabilities remain bounded by their declared domain and method. A CLI that records a user-supplied dossier is not represented as an autonomous end-to-end discovery engine. Unsupported work must be labelled NOT_IMPLEMENTED, NOT_ESTIMABLE, or UNKNOWN rather than simulated.
+The mathematical proof-search currently includes number theory, algebra, combinatorics, and a general proposition portfolio, all under finite tactic portfolios; molecular discovery remains bounded to its configured disease/target campaign. A CLI that records a user-supplied dossier is not represented as an autonomous end-to-end discovery engine. Unsupported work must be labelled NOT_IMPLEMENTED, NOT_ESTIMABLE, or UNKNOWN rather than simulated.
 
 ### 2. Independent Verification
 
