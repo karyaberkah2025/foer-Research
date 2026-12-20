@@ -1172,7 +1172,7 @@ mod tests {
         for i in 0..10usize{
             let n=300+20*i;
             let events=35+12*i;
-            let se=0.32-0.012*i as f64;
+            let se=0.40-0.025*i as f64;
             let log_hr=-0.35+0.004*i as f64;
             parsed.push((format!("s{i}"),format!("r{i}"),format!("src{i}"),log_hr,se,n as u64));
             studies.push(json!({"survival_data":{"total_events":events}}));
