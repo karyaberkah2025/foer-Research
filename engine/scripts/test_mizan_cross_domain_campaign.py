@@ -137,7 +137,7 @@ class CrossDomainCampaignTests(unittest.TestCase):
         report = molecular_report()
         report["governance"]["human_use_status"] = "FOR_HUMAN_USE"
         write_json(self.molecular, report)
-        with self.assertRaisesRegex(ValueError, "Human Authority"):
+        with self.assertRaisesRegex(ValueError, "high-consequence authority boundary"):
             self.run_campaign()
 
     def test_rejects_human_approval_gate_on_exploration(self):
