@@ -1203,6 +1203,7 @@ mod tests {
         let missing=(0..10).map(|_|json!({})).collect::<Vec<_>>();
         let withheld=publication_bias_assessment(&missing,&parsed,"HAZARD_RATIO");
         assert_eq!(withheld["tests"]["effect_specific_test"]["status"],"NOT_ESTIMABLE_MISSING_TOTAL_EVENT_COUNTS");
+        assert_eq!(withheld["tests"]["status"],"SMALL_STUDY_EFFECTS_PARTIALLY_ASSESSED");
     }
 
     #[test]
