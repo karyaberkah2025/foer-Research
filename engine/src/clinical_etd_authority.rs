@@ -706,6 +706,7 @@ pub fn verify_signed_etd_decision_json(
 pub fn verify_stored_signed_record_json(
     record_raw: &str,
     authority_public_key_pem: &str,
+    allow_synthetic: bool,
 ) -> Result<Value, String> {
     if authority_public_key_pem.trim().is_empty() {
         return Err("EtD approval-chain verification is disabled without the organization trust anchor".into());
@@ -718,23 +719,39 @@ pub fn verify_stored_signed_record_json(
             != "ETD_PANEL_SIGNATURES_VALIDATED_PENDING_EXTERNAL_ADOPTION" {
         return Err("stored signed EtD record identity or status is invalid".into());
     }
-    let report = record.get("validated_etd_report")
-        .ok_or_else(|| "stored signed EtD record has no validated_etd_report".to_string())?;
-    if required_text(report, "report_status", "stored EtD validation report")?
-        != "ETD_HUMAN_PANEL_DECISION_VALIDATED_PENDING_EXTERNAL_ADOPTION" {
-        return Err("stored EtD validation report status is invalid".into());
-    }
-    let report_bytes = serde_json::to_vec(report)
-        .map_err(|error| format!("cannot serialize stored EtD validation report: {error}"))?;
     let input_digests = record.get("input_digests")
         .ok_or_else(|| "stored EtD record is missing input_digests".to_string())?;
-    for field in ["decision_sha256", "workspace_sha256", "verified_source_reports_sha256"] {
-        if !is_sha256(required_text(input_digests, field, "stored EtD input_digests")?) {
-            return Err(format!("stored EtD record has invalid {field}"));
+    let exact_inputs = record.get("exact_source_inputs")
+        .ok_or_else(|| "stored EtD record is missing exact_source_inputs required for offline replay".to_string())?;
+    let decision_raw = required_text(exact_inputs, "decision_json_utf8", "stored EtD exact_source_inputs")?;
+    let workspace_raw = required_text(exact_inputs, "workspace_json_utf8", "stored EtD exact_source_inputs")?;
+    let source_reports_raw = required_text(exact_inputs, "verified_source_reports_json_utf8", "stored EtD exact_source_inputs")?;
+    let disease_registry_raw = required_text(exact_inputs, "disease_registry_json_utf8", "stored EtD exact_source_inputs")?;
+    for (field, raw) in [
+        ("decision_sha256", decision_raw),
+        ("workspace_sha256", workspace_raw),
+        ("verified_source_reports_sha256", source_reports_raw),
+        ("disease_registry_sha256", disease_registry_raw),
+    ] {
+        let expected = required_text(input_digests, field, "stored EtD input_digests")?;
+        if !is_sha256(expected) || digest(raw.as_bytes()) != expected {
+            return Err(format!("stored EtD exact source input digest mismatch for {field}"));
         }
     }
+    let context = validate_etd_inputs(
+        decision_raw, workspace_raw, source_reports_raw, disease_registry_raw, allow_synthetic
+    ).map_err(|error| format!("stored EtD source inputs failed independent replay: {error}"))?;
+    let report = record.get("validated_etd_report")
+        .ok_or_else(|| "stored signed EtD record has no validated_etd_report".to_string())?;
+    if &context.report != report {
+        return Err("stored validated EtD report differs from replayed source-bound validation".into());
+    }
+    if required_text(&record, "decision_id", "stored signed EtD record")? != context.decision_id
+        || required_text(&record, "workspace_id", "stored signed EtD record")? != context.workspace_id {
+        return Err("stored EtD record decision/workspace IDs do not match the replayed source inputs".into());
+    }
     let report_sha256 = required_text(input_digests, "validated_etd_report_sha256", "stored EtD input_digests")?;
-    if !is_sha256(report_sha256) || digest(&report_bytes) != report_sha256 {
+    if !is_sha256(report_sha256) || context.validated_report_sha256 != report_sha256 {
         return Err("stored validated EtD report digest mismatch".into());
     }
     let envelope = record.get("credential_registry_envelope")
@@ -744,27 +761,6 @@ pub fn verify_stored_signed_record_json(
     let registry = verify_registry_envelope(&envelope_raw, authority_public_key_pem, None)?;
     let bundle = record.get("signature_bundle")
         .ok_or_else(|| "stored EtD record has no signature_bundle".to_string())?;
-    let bundle_raw = serde_json::to_string(bundle)
-        .map_err(|error| format!("cannot serialize stored EtD signature bundle: {error}"))?;
-    let decision_id = required_text(&record, "decision_id", "stored signed EtD record")?;
-    let workspace_id = required_text(&record, "workspace_id", "stored signed EtD record")?;
-    if required_text(report, "decision_id", "stored EtD report")? != decision_id
-        || required_text(report, "workspace_id", "stored EtD report")? != workspace_id {
-        return Err("stored EtD record decision/workspace IDs do not match its validated report".into());
-    }
-    // The original input bytes are represented by their exact digests in the
-    // signed per-member payload. Reconstruct only the signing context needed to
-    // re-verify those signatures; the full source/workspace inputs remain
-    // externally retained and can be re-supplied to the validation command.
-    let context = EtDContext {
-        report: report.clone(),
-        decision_id: decision_id.to_string(),
-        workspace_id: workspace_id.to_string(),
-        decision_sha256: required_text(input_digests, "decision_sha256", "stored EtD input_digests")?.to_string(),
-        workspace_sha256: required_text(input_digests, "workspace_sha256", "stored EtD input_digests")?.to_string(),
-        verified_source_reports_sha256: required_text(input_digests, "verified_source_reports_sha256", "stored EtD input_digests")?.to_string(),
-        validated_report_sha256: report_sha256.to_string(),
-    };
     let verification = verify_signature_bundle(&context, &registry, bundle)?;
     if record.get("signature_verification") != Some(&verification) {
         return Err("stored EtD signature_verification summary does not match the independently verified signatures".into());
@@ -781,12 +777,13 @@ pub fn verify_stored_signed_record_json(
     }
     Ok(json!({
         "status": "ETD_STORED_PANEL_SIGNATURES_VALID",
-        "decision_id": decision_id,
-        "workspace_id": workspace_id,
+        "decision_id": context.decision_id,
+        "workspace_id": context.workspace_id,
         "validated_etd_report_sha256": report_sha256,
         "verified_signature_count": verification["verified_signature_count"],
         "credential_registry_sha256": registry.registry_sha256,
-        "record_sha256": calculated
+        "record_sha256": calculated,
+        "source_input_replay_status": "EXACT_UTF8_INPUTS_REHASHED_AND_ETD_VALIDATION_REPLAYED"
     }))
 }
 
@@ -956,8 +953,14 @@ mod tests {
         assert_eq!(record["signature_verification"]["required_signature_count"], 3);
         assert_eq!(record["signature_verification"]["verified_signature_count"], 3);
         assert_eq!(record["validated_etd_report"]["panel"]["decision_status"], "APPROVAL_THRESHOLD_MET_WITH_RECORDED_DISSENT");
-        assert_eq!(verify_stored_signed_record_json(&record.to_string(), &root_public).unwrap()["status"],
-            "ETD_STORED_PANEL_SIGNATURES_VALID");
+        let replay = verify_stored_signed_record_json(&record.to_string(), &root_public, true).unwrap();
+        assert_eq!(replay["status"], "ETD_STORED_PANEL_SIGNATURES_VALID");
+        assert_eq!(replay["source_input_replay_status"], "EXACT_UTF8_INPUTS_REHASHED_AND_ETD_VALIDATION_REPLAYED");
+
+        let mut tampered_record = record.clone();
+        tampered_record["exact_source_inputs"]["workspace_json_utf8"] = json!("{}");
+        assert!(verify_stored_signed_record_json(&tampered_record.to_string(), &root_public, true)
+            .unwrap_err().contains("input digest mismatch"));
 
         let mut tampered = decision.clone();
         let mut value: Value = serde_json::from_str(&tampered).unwrap();
