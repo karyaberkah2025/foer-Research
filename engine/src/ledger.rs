@@ -871,7 +871,6 @@ impl Ledger {
         // challenge. Historical verification intentionally does not apply
         // these freshness gates after a record is already stored.
         const MAX_CHALLENGE_AGE_MS: u64 = 24 * 60 * 60 * 1000;
-        let append_time = crate::authority::now_unix_ms();
         let challenge_time = record.get("signature_verification")
             .and_then(|value| value.get("common_challenge_issued_at_unix_ms"))
             .and_then(Value::as_u64)
@@ -909,6 +908,13 @@ impl Ledger {
             .filter(|digest| is_sha256_hex(digest))
             .ok_or_else(|| "signed EtD panel record requires record_sha256".to_string())?
             .to_string();
+        let challenge_issued_at = registry.get("common_challenge_issued_at_unix_ms").and_then(Value::as_u64)
+            .ok_or_else(|| "signed EtD panel record requires common challenge issuance timestamp".to_string())?;
+        let append_time = crate::authority::now_unix_ms();
+        if created_at_unix_ms < challenge_issued_at
+            || created_at_unix_ms > append_time.saturating_add(5 * 60 * 1000) {
+            return Err("signed EtD record creation time is inconsistent with the signed challenge or local clock".into());
+        }
 
         let tx = self.connection.transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|error| format!("cannot begin EtD panel decision append transaction: {error}"))?;
