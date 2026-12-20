@@ -1105,8 +1105,8 @@ fn run_cli() -> i32 {
                 "human_review_required": false,
                 "human_review_required_for_exploration": false,
                 "human_disposition_status": "PENDING_OPTIONAL_HUMAN_DISPOSITION",
-                "external_action_authorization_required": true,
-                "authority_boundary": "Human disposition is optional for continued local research; separate authorization applies only to external actions that require human responsibility or authorization."
+                "high_consequence_action_authorization_required": true,
+                "authority_boundary": "Human disposition is optional for continued local research; separate authorization applies only to high-consequence external actions that require human responsibility or authorization."
             })).expect("serialize research dossier result"));
             0
         }
