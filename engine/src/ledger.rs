@@ -867,6 +867,27 @@ impl Ledger {
         crate::clinical_etd_authority::verify_stored_signed_record_json(
             &record_raw, organization_public_key_pem, allow_synthetic
         )?;
+        // A new append requires a currently valid registry and a fresh
+        // challenge. Historical verification intentionally does not apply
+        // these freshness gates after a record is already stored.
+        const MAX_CHALLENGE_AGE_MS: u64 = 24 * 60 * 60 * 1000;
+        let append_time = crate::authority::now_unix_ms();
+        let challenge_time = record.get("signature_verification")
+            .and_then(|value| value.get("common_challenge_issued_at_unix_ms"))
+            .and_then(Value::as_u64)
+            .ok_or_else(|| "signed EtD record requires common_challenge_issued_at_unix_ms".to_string())?;
+        if append_time.saturating_sub(challenge_time) > MAX_CHALLENGE_AGE_MS
+            || challenge_time > append_time.saturating_add(5 * 60 * 1000) {
+            return Err("EtD panel signing challenge is expired or has a future timestamp; obtain fresh member signatures".into());
+        }
+        let registry_expiry = record.get("credential_registry_envelope")
+            .and_then(|value| value.get("registry"))
+            .and_then(|value| value.get("expires_at_unix_ms"))
+            .and_then(Value::as_u64)
+            .ok_or_else(|| "signed EtD record requires credential registry expiry".to_string())?;
+        if append_time > registry_expiry {
+            return Err("EtD panel credential registry expired before ledger append".into());
+        }
         let decision_id = record.get("decision_id").and_then(Value::as_str)
             .map(str::trim).filter(|value| !value.is_empty())
             .ok_or_else(|| "signed EtD panel record requires decision_id".to_string())?;
