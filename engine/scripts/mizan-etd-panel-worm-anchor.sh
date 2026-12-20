@@ -182,11 +182,30 @@ pathlib.Path(sys.argv[3]).write_text(json.dumps({
 PY
 decode_and_verify "$ENVELOPE" "$REMOTE_PAYLOAD"
 
+# Recheck the chain head after signing so a concurrent approval append cannot
+# silently produce a stale external anchor.
+cargo run --locked --manifest-path "$ROOT/Cargo.toml" -- clinical-etd-approval-checkpoint-payload > "$TMP/recheck.json"
+python3 - "$LOCAL" "$TMP/recheck.json" <<'PY'
+import json,pathlib,sys
+a=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+b=json.loads(pathlib.Path(sys.argv[2]).read_text(encoding="utf-8"))
+fields=("domain","schema_version","decision_count","chain_head_sha256",
+        "latest_decision_id","latest_registry_epoch","latest_registry_sha256")
+if any(a.get(key)!=b.get(key) for key in fields):
+    raise SystemExit("EtD approval chain changed during checkpoint signing; refusing publication")
+PY
+
 current_ms="$(python3 - "$LOCAL" <<'PY'
 import json,pathlib,sys
 print(json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))["created_at_unix_ms"])
 PY
 )"
+if [[ -n "$previous_anchor" ]]; then
+  previous_ms="${previous_key##*/}"
+  previous_ms="${previous_ms%%-*}"
+  [[ "$previous_ms" =~ ^[0-9]{20}$ ]] || die "latest EtD WORM key has an invalid monotonic timestamp"
+  (( current_ms > 10#$previous_ms )) || die "local EtD checkpoint timestamp is not newer than the latest remote anchor"
+fi
 digest="$(python3 - "$LOCAL" <<'PY'
 import json,pathlib,sys
 print(json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))["chain_head_sha256"])
