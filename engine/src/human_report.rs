@@ -8,6 +8,7 @@ use crate::{
     discovery::SequenceConjecture,
     formalization::SequenceProofReport,
     methodology::MethodologyStep,
+    research::ResearchDossier,
 };
 
 /// Produce a plain-text research report that a non-formal researcher can read.
@@ -163,6 +164,149 @@ pub fn sequence_research_report(
     out
 }
 
+/// Render a complete research dossier in plain language for non-specialist users.
+/// This is a presentation layer: it does not upgrade evidence, authenticate sources,
+/// or imply human acceptance.
+pub fn research_dossier_report(dossier: &ResearchDossier) -> String {
+    let mut out = String::new();
+    out.push_str("================================================================================\n");
+    out.push_str("MIZAN — LAPORAN PENELITIAN (Human-Readable)\n");
+    out.push_str("================================================================================\n\n");
+    out.push_str(&format!("ID dossier : {}\nPertanyaan : {}\nDomain     : {}\nWaktu      : {}\n\n",
+        dossier.dossier_id, dossier.question, dossier.domain.join(", "), dossier.created_at_unix_ms));
+
+    out.push_str("1. HASIL EKSPLORASI\n");
+    out.push_str(&format!("Status penelitian : {}\n", dossier.analysis.overall_status));
+    out.push_str(&format!("Hipotesis         : {}\nBukti tercatat    : {}\nSumber tercatat   : {}\n",
+        dossier.hypotheses.len(), dossier.evidence.len(), dossier.sources.len()));
+    out.push_str(&format!("Otorisasi manusia untuk eksplorasi : {}\n",
+        if dossier.exploration_authorization_required { "DIPERLUKAN" } else { "TIDAK DIPERLUKAN" }));
+    out.push_str(&format!("Disposition manusia               : {}\n",
+        dossier.human_disposition_status));
+    out.push_str(&format!("Otorisasi tindakan eksternal       : {}\n\n",
+        if dossier.external_action_authorization_required { "DIPERLUKAN JIKA BERLAKU" } else { "TIDAK DINYATAKAN DIPERLUKAN" }));
+
+    out.push_str("2. HIPOTESIS DAN BUKTI\n");
+    if dossier.hypotheses.is_empty() {
+        out.push_str("Belum ada hipotesis yang tercatat.\n");
+    }
+    for hypothesis in &dossier.hypotheses {
+        let assessment = dossier.analysis.hypothesis_assessments.iter()
+            .find(|item| item.hypothesis_id == hypothesis.hypothesis_id);
+        out.push_str(&format!("\nHipotesis {}: {}\n", hypothesis.hypothesis_id, hypothesis.statement));
+        if !hypothesis.premises.is_empty() {
+            for premise in &hypothesis.premises { out.push_str(&format!("  Premis: {}\n", premise)); }
+        }
+        if let Some(item) = assessment {
+            out.push_str(&format!("  Penilaian: {}\n  Mendukung: {} | Membantah: {} | Belum konklusif: {}\n",
+                item.disposition, item.supporting_evidence, item.refuting_evidence, item.inconclusive_evidence));
+        } else {
+            out.push_str("  Penilaian: NOT_RECORDED\n");
+        }
+        let linked = dossier.evidence.iter().filter(|e| e.hypothesis_id == hypothesis.hypothesis_id).collect::<Vec<_>>();
+        if linked.is_empty() {
+            out.push_str("  Belum ada bukti yang ditautkan ke hipotesis ini.\n");
+        }
+        for evidence in linked {
+            out.push_str(&format!("  - [{}] {} | metode={} | sumber={}\n",
+                match evidence.outcome {
+                    crate::research::EvidenceOutcome::Supports => "MENDUKUNG",
+                    crate::research::EvidenceOutcome::Refutes => "MEMBANTAH",
+                    crate::research::EvidenceOutcome::Inconclusive => "BELUM_KONKLUSIF",
+                },
+                evidence.description, evidence.method,
+                evidence.source_id.as_deref().unwrap_or("TIDAK_DITAUTKAN")));
+        }
+    }
+    out.push('\n');
+
+    out.push_str("3. SUMBER DAN KETERLACAKAN\n");
+    if dossier.sources.is_empty() {
+        out.push_str("Tidak ada sumber yang tercatat. Klaim berbasis sumber belum dapat dinilai.\n");
+    }
+    for source in &dossier.sources {
+        out.push_str(&format!("- {} | {} | kelas={} | status={} | lisensi={}\n  URL: {}\n",
+            source.source_id, source.citation, source.source_class, source.epistemic_status,
+            source.license, source.url));
+        if let Some(page) = source.page_or_folio.as_deref() {
+            out.push_str(&format!("  Halaman/folio: {}\n", page));
+        }
+    }
+    out.push('\n');
+
+    out.push_str("4. METODOLOGI TARTEEB — ISTIDLAL — TAHAQQIQ — UMRAN\n");
+    if dossier.analysis.methodology_trace.is_empty() {
+        out.push_str("Jejak metodologi belum tersedia.\n");
+    } else {
+        for step in &dossier.analysis.methodology_trace {
+            out.push_str(&format_methodology_step(step));
+            out.push('\n');
+        }
+    }
+
+    out.push_str("5. KONTEKS DAN BATAS GENERALISASI\n");
+    out.push_str(&format!("Populasi: {} | Periode: {} | Geografi: {}\n",
+        if dossier.context.population.is_empty() { "NOT_RECORDED" } else { &dossier.context.population },
+        if dossier.context.time_period.is_empty() { "NOT_RECORDED" } else { &dossier.context.time_period },
+        if dossier.context.geography.is_empty() { "NOT_RECORDED" } else { &dossier.context.geography }));
+    out.push_str(&format!("Mekanisme kausal: {}\nPerancu: {}\nBatas generalisasi: {}\n\n",
+        if dossier.context.causal_mechanism.is_empty() { "NOT_RECORDED" } else { &dossier.context.causal_mechanism },
+        if dossier.context.confounders.is_empty() { "NOT_RECORDED" } else { &dossier.context.confounders.join(", ") },
+        if dossier.context.generalization_boundary.is_empty() { "NOT_RECORDED" } else { &dossier.context.generalization_boundary }));
+
+    if let Some(profile) = dossier.accuracy_profile.as_ref() {
+        out.push_str("6. PROFIL AKURASI DAN BATAS PENGGUNAAN\n");
+        out.push_str(&format!("Identitas/struktur: {}\nPerhitungan/deskriptor: {}\nAktivitas biologis: {}\nDosis manusia: {}\nEfikasi/keamanan klinis: {}\n",
+            profile.structure_or_identity, profile.descriptors_or_calculations, profile.biological_activity,
+            profile.human_dose, profile.clinical_efficacy_safety));
+        out.push_str("Skor akurasi 0–100%: NOT_ESTIMABLE dari profil ini saja; skor memerlukan data validasi independen dan kalibrasi yang sesuai.\n");
+        out.push_str(&format!("Batas penggunaan: {}\nCatatan: {}\n\n", profile.use_boundary, profile.researcher_note));
+    } else {
+        out.push_str("6. UKURAN AKURASI\n");
+        out.push_str("Skor akurasi 0–100%: NOT_ESTIMABLE tanpa dataset validasi, ground truth, dan metode kalibrasi yang sesuai.\n\n");
+    }
+
+    if let Some(plan) = dossier.drug_development.as_ref() {
+        out.push_str("7. RENCANA PENGEMBANGAN KANDIDAT\n");
+        out.push_str(&format!("Penyakit: {}\nKandidat: {} ({})\nTahap: {}\nStatus penggunaan manusia: {}\n",
+            plan.target_disease, plan.candidate_name, plan.candidate_id,
+            plan.development_stage, plan.human_use_status));
+        out.push_str("Komposisi yang tercatat:\n");
+        for component in &plan.formulation.components {
+            out.push_str(&format!("- {} | peran={} | jumlah={} {} | basis={}\n",
+                component.component_name, component.role,
+                component.amount_value.as_deref().unwrap_or("NOT_REPORTED"),
+                component.amount_unit.as_deref().unwrap_or(""),
+                component.amount_basis));
+        }
+        out.push_str("Dosis yang dilaporkan (bukan otomatis dosis klinis):\n");
+        for dose in &plan.dose_evidence {
+            out.push_str(&format!("- {} {} | populasi/model={} | rute={} | jadwal={} | durasi={} | status={} | sumber={}\n",
+                dose.amount_value, dose.amount_unit, dose.population_or_model, dose.route,
+                dose.schedule, dose.duration, dose.evidence_status,
+                dose.source_id.as_deref().unwrap_or("NOT_LINKED")));
+        }
+        out.push_str("Bukti keamanan:\n");
+        for safety in &plan.safety_evidence {
+            out.push_str(&format!("- {}: {} | populasi/model={} | status={} | sumber={}\n",
+                safety.safety_endpoint, safety.finding, safety.population_or_model,
+                safety.evidence_status, safety.source_id.as_deref().unwrap_or("NOT_LINKED")));
+        }
+        out.push_str("\n");
+    }
+
+    out.push_str("8. KESIMPULAN DAN BATAS EPISTEMIK\n");
+    out.push_str(&dossier.analysis.epistemic_limit);
+    out.push_str("\n\nHuman authorization tidak diperlukan untuk melanjutkan eksplorasi atau menyimpan temuan lokal. ");
+    out.push_str("Independent verification menentukan apa yang benar-benar telah diuji. ");
+    out.push_str("Otorisasi manusia tetap berlaku untuk tindakan eksternal yang memerlukan tanggung jawab manusia.\n");
+    out.push_str("UNKNOWN atau NOT_ESTIMABLE bukan bukti benar maupun salah. Laporan ini tidak mengubah prediksi menjadi fakta.\n");
+    out.push_str("================================================================================\n");
+    out.push_str("Akhir laporan MIZAN\n");
+    out.push_str("================================================================================\n");
+    out
+}
+
 fn epistemic_explanation(
     candidate: &SequenceConjecture,
     proof: Option<&SequenceProofReport>,
@@ -226,3 +370,60 @@ fn format_methodology_step(step: &MethodologyStep) -> String {
         step.epistemic_limit,
     )
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::research::{HypothesisAssessment, ResearchAnalysis, ResearchContext, ResearchDossier, ResearchHypothesis};
+
+    #[test]
+    fn dossier_report_explains_optional_human_disposition_and_unknown_accuracy() {
+        let dossier = ResearchDossier {
+            schema_version: 1,
+            dossier_id: "dossier-report-test".into(),
+            created_at_unix_ms: 1,
+            question: "Can hypothesis H be supported?".into(),
+            domain: vec!["biology".into()],
+            variables: vec![],
+            assumptions: vec![],
+            sources: vec![],
+            hypotheses: vec![ResearchHypothesis {
+                hypothesis_id: "h1".into(),
+                statement: "H may be associated with outcome Y".into(),
+                premises: vec![],
+            }],
+            evidence: vec![],
+            context: ResearchContext::default(),
+            drug_development: None,
+            accuracy_profile: None,
+            source_package: None,
+            source_report_sha256: None,
+            bridge_sha256: None,
+            bridge_generated_at_utc: None,
+            candidate_count: None,
+            analysis: ResearchAnalysis {
+                hypothesis_assessments: vec![HypothesisAssessment {
+                    hypothesis_id: "h1".into(),
+                    supporting_evidence: 0,
+                    refuting_evidence: 0,
+                    inconclusive_evidence: 0,
+                    disposition: "INSUFFICIENT_EVIDENCE".into(),
+                }],
+                methodology_trace: vec![],
+                overall_status: "HYPOTHESES_RECORDED_NO_EVIDENCE".into(),
+                epistemic_limit: "No evidence has been supplied.".into(),
+            },
+            human_review_status: "PENDING_HUMAN_REVIEW".into(),
+            exploration_authorization_required: false,
+            human_disposition_status: "PENDING_OPTIONAL_HUMAN_DISPOSITION".into(),
+            external_action_authorization_required: true,
+        };
+        let report = research_dossier_report(&dossier);
+        assert!(report.contains("Otorisasi manusia untuk eksplorasi : TIDAK DIPERLUKAN"));
+        assert!(report.contains("PENDING_OPTIONAL_HUMAN_DISPOSITION"));
+        assert!(report.contains("Skor akurasi 0–100%: NOT_ESTIMABLE"));
+        assert!(report.contains("Independent verification menentukan"));
+        assert!(!report.contains("Human review is mandatory"));
+    }
+}
+
