@@ -80,6 +80,25 @@ fn required_u64(value: &Value, key: &str, context: &str) -> Result<u64, String> 
         .ok_or_else(|| format!("{context} requires unsigned integer {key}"))
 }
 
+fn require_exact_keys(
+    value: &Value,
+    required: &[&str],
+    allowed: &[&str],
+    context: &str,
+) -> Result<(), String> {
+    let object = value.as_object()
+        .ok_or_else(|| format!("{context} must be a JSON object"))?;
+    for key in required {
+        if !object.contains_key(*key) {
+            return Err(format!("{context} is missing required field {key}"));
+        }
+    }
+    if let Some(unexpected) = object.keys().find(|key| !allowed.contains(&key.as_str())) {
+        return Err(format!("{context} contains unsupported field {unexpected}"));
+    }
+    Ok(())
+}
+
 fn decode_hex(value: &str) -> Result<Vec<u8>, String> {
     if value.is_empty() || value.len() % 2 != 0
         || !value.bytes().all(|byte| byte.is_ascii_hexdigit()) {
@@ -144,6 +163,12 @@ fn ed25519_public_key_der(public_key_pem: &str) -> Result<Vec<u8>, String> {
 }
 
 fn validate_registry_structure(registry: &Value) -> Result<VerifiedRegistry, String> {
+    require_exact_keys(
+        registry,
+        &["schema_id", "schema_version", "registry_id", "epoch", "issued_at_unix_ms", "expires_at_unix_ms", "members"],
+        &["schema_id", "schema_version", "registry_id", "epoch", "issued_at_unix_ms", "expires_at_unix_ms", "members"],
+        "panel credential registry"
+    )?;
     if required_text(registry, "schema_id", "panel credential registry")? != REGISTRY_SCHEMA
         || registry.get("schema_version").and_then(Value::as_u64) != Some(1) {
         return Err(format!("unsupported panel credential registry; expected {REGISTRY_SCHEMA} version 1"));
@@ -167,6 +192,12 @@ fn validate_registry_structure(registry: &Value) -> Result<VerifiedRegistry, Str
     let mut key_fingerprints = BTreeSet::new();
     for (index, row) in rows.iter().enumerate() {
         let context = format!("panel credential #{index}");
+        require_exact_keys(
+            row,
+            &["member_id", "credential_id", "status", "public_key_pem", "key_fingerprint_sha256", "valid_from_unix_ms", "valid_until_unix_ms", "allowed_roles"],
+            &["member_id", "credential_id", "status", "public_key_pem", "key_fingerprint_sha256", "valid_from_unix_ms", "valid_until_unix_ms", "allowed_roles", "revoked_at_unix_ms"],
+            &context
+        )?;
         let member_id = required_text(row, "member_id", &context)?.to_string();
         let credential_id = required_text(row, "credential_id", &context)?.to_string();
         let status = required_text(row, "status", &context)?.to_string();
@@ -272,6 +303,12 @@ fn verify_registry_envelope(
     }
     let envelope: Value = serde_json::from_str(envelope_raw)
         .map_err(|error| format!("invalid panel credential envelope JSON: {error}"))?;
+    require_exact_keys(
+        &envelope,
+        &["schema_id", "schema_version", "authority_key_id", "registry", "registry_sha256", "signature_hex"],
+        &["schema_id", "schema_version", "authority_key_id", "registry", "registry_sha256", "signature_hex"],
+        "panel credential envelope"
+    )?;
     if required_text(&envelope, "schema_id", "panel credential envelope")? != REGISTRY_ENVELOPE_SCHEMA
         || envelope.get("schema_version").and_then(Value::as_u64) != Some(1) {
         return Err(format!("unsupported panel credential envelope; expected {REGISTRY_ENVELOPE_SCHEMA} version 1"));
@@ -463,6 +500,12 @@ fn verify_signature_bundle(
     registry: &VerifiedRegistry,
     bundle: &Value,
 ) -> Result<Value, String> {
+    require_exact_keys(
+        bundle,
+        &["schema_id", "schema_version", "decision_id", "workspace_id", "decision_sha256", "workspace_sha256", "verified_source_reports_sha256", "disease_registry_sha256", "validated_etd_report_sha256", "credential_registry_sha256", "signatures"],
+        &["schema_id", "schema_version", "decision_id", "workspace_id", "decision_sha256", "workspace_sha256", "verified_source_reports_sha256", "disease_registry_sha256", "validated_etd_report_sha256", "credential_registry_sha256", "signatures"],
+        "EtD panel signature bundle"
+    )?;
     if required_text(bundle, "schema_id", "EtD panel signature bundle")? != SIGNATURE_BUNDLE_SCHEMA
         || bundle.get("schema_version").and_then(Value::as_u64) != Some(1) {
         return Err(format!("unsupported EtD panel signature bundle; expected {SIGNATURE_BUNDLE_SCHEMA} version 1"));
@@ -492,6 +535,12 @@ fn verify_signature_bundle(
     }
     let mut signatures = BTreeMap::new();
     for row in signature_rows {
+        require_exact_keys(
+            row,
+            &["member_id", "credential_id", "key_fingerprint_sha256", "signed_at_unix_ms", "signature_hex"],
+            &["member_id", "credential_id", "key_fingerprint_sha256", "signed_at_unix_ms", "signature_hex"],
+            "EtD member signature"
+        )?;
         let member_id = required_text(row, "member_id", "EtD member signature")?.to_string();
         if !required_ids.contains(&member_id) {
             return Err(format!("signature bundle contains unrequired or ineligible member {member_id}"));
@@ -504,6 +553,7 @@ fn verify_signature_bundle(
         return Err("EtD panel signature bundle omits one or more required member signatures".into());
     }
     let mut verified_signers = Vec::new();
+    let mut common_signed_at_unix_ms: Option<u64> = None;
     for member_id in &required_ids {
         let credential = registry.credentials.get(member_id)
             .ok_or_else(|| format!("organization credential registry has no entry for eligible panel member {member_id}"))?;
@@ -519,6 +569,13 @@ fn verify_signature_bundle(
             return Err(format!("member {member_id} signature public-key fingerprint mismatch"));
         }
         let signed_at = required_u64(row, "signed_at_unix_ms", member_id)?;
+        if let Some(first_signed_at) = common_signed_at_unix_ms {
+            if signed_at != first_signed_at {
+                return Err("all required EtD panel members must sign the same challenge timestamp".into());
+            }
+        } else {
+            common_signed_at_unix_ms = Some(signed_at);
+        }
         let signature_hex = required_text(row, "signature_hex", member_id)?;
         if decode_hex(signature_hex)?.len() != 64 {
             return Err(format!("member {member_id} signature is not a 64-byte Ed25519 signature"));
@@ -543,8 +600,11 @@ fn verify_signature_bundle(
             "signature_status": "ED25519_SIGNATURE_VALID"
         }));
     }
+    let common_signed_at_unix_ms = common_signed_at_unix_ms
+        .ok_or_else(|| "EtD panel signature bundle contains no signer timestamp".to_string())?;
     Ok(json!({
         "status": "ALL_REQUIRED_ETD_PANEL_MEMBER_SIGNATURES_VALID",
+        "common_signed_at_unix_ms": common_signed_at_unix_ms,
         "required_signature_count": required_ids.len(),
         "verified_signature_count": verified_signers.len(),
         "credential_registry_id": registry.registry_id,
@@ -660,13 +720,16 @@ pub fn verify_signed_etd_decision_json(
     let bundle: Value = serde_json::from_str(signature_bundle_raw)
         .map_err(|error| format!("invalid EtD panel signature bundle JSON: {error}"))?;
     let signature_verification = verify_signature_bundle(&context, &registry, &bundle)?;
+    let created_at_unix_ms = signature_verification.get("common_signed_at_unix_ms")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| "verified EtD panel signatures do not expose a common signed timestamp".to_string())?;
     let mut artifact = json!({
         "schema_id": RECORD_SCHEMA,
         "schema_version": 1,
         "decision_id": context.decision_id,
         "workspace_id": context.workspace_id,
         "outcome_id": context.report["outcome_id"],
-        "created_at_unix_ms": now_unix_ms(),
+        "created_at_unix_ms": created_at_unix_ms,
         "input_digests": {
             "decision_sha256": context.decision_sha256,
             "workspace_sha256": context.workspace_sha256,
@@ -716,6 +779,12 @@ pub fn verify_stored_signed_record_json(
     }
     let record: Value = serde_json::from_str(record_raw)
         .map_err(|error| format!("invalid stored signed EtD record JSON: {error}"))?;
+    require_exact_keys(
+        &record,
+        &["schema_id", "schema_version", "decision_id", "workspace_id", "outcome_id", "created_at_unix_ms", "input_digests", "exact_source_inputs", "validated_etd_report", "credential_registry_envelope", "signature_bundle", "signature_verification", "report_status", "human_approval_status", "recommendation_automatically_inferred_by_mizan", "clinical_recommendation_generated_by_mizan", "treatment_or_experiment_execution_authorized", "panel_identity_status", "real_world_identity_status", "external_adoption_required", "interpretation_limits", "record_sha256"],
+        &["schema_id", "schema_version", "decision_id", "workspace_id", "outcome_id", "created_at_unix_ms", "input_digests", "exact_source_inputs", "validated_etd_report", "credential_registry_envelope", "signature_bundle", "signature_verification", "report_status", "human_approval_status", "recommendation_automatically_inferred_by_mizan", "clinical_recommendation_generated_by_mizan", "treatment_or_experiment_execution_authorized", "panel_identity_status", "real_world_identity_status", "external_adoption_required", "interpretation_limits", "record_sha256"],
+        "stored signed EtD record"
+    )?;
     if required_text(&record, "schema_id", "stored signed EtD record")? != RECORD_SCHEMA
         || record.get("schema_version").and_then(Value::as_u64) != Some(1)
         || required_text(&record, "report_status", "stored signed EtD record")?
@@ -724,8 +793,20 @@ pub fn verify_stored_signed_record_json(
     }
     let input_digests = record.get("input_digests")
         .ok_or_else(|| "stored EtD record is missing input_digests".to_string())?;
+    require_exact_keys(
+        input_digests,
+        &["decision_sha256", "workspace_sha256", "verified_source_reports_sha256", "disease_registry_sha256", "validated_etd_report_sha256"],
+        &["decision_sha256", "workspace_sha256", "verified_source_reports_sha256", "disease_registry_sha256", "validated_etd_report_sha256"],
+        "stored EtD input_digests"
+    )?;
     let exact_inputs = record.get("exact_source_inputs")
         .ok_or_else(|| "stored EtD record is missing exact_source_inputs required for offline replay".to_string())?;
+    require_exact_keys(
+        exact_inputs,
+        &["decision_json_utf8", "workspace_json_utf8", "verified_source_reports_json_utf8", "disease_registry_json_utf8"],
+        &["decision_json_utf8", "workspace_json_utf8", "verified_source_reports_json_utf8", "disease_registry_json_utf8"],
+        "stored EtD exact_source_inputs"
+    )?;
     let decision_raw = required_text(exact_inputs, "decision_json_utf8", "stored EtD exact_source_inputs")?;
     let workspace_raw = required_text(exact_inputs, "workspace_json_utf8", "stored EtD exact_source_inputs")?;
     let source_reports_raw = required_text(exact_inputs, "verified_source_reports_json_utf8", "stored EtD exact_source_inputs")?;
@@ -765,6 +846,33 @@ pub fn verify_stored_signed_record_json(
     let bundle = record.get("signature_bundle")
         .ok_or_else(|| "stored EtD record has no signature_bundle".to_string())?;
     let verification = verify_signature_bundle(&context, &registry, bundle)?;
+    if record.get("created_at_unix_ms").and_then(Value::as_u64)
+        != verification.get("common_signed_at_unix_ms").and_then(Value::as_u64) {
+        return Err("stored EtD record creation time is not the common timestamp signed by every panel member".into());
+    }
+    if record.get("outcome_id") != Some(&context.report["outcome_id"]) {
+        return Err("stored EtD record outcome_id does not match the replayed EtD validation report".into());
+    }
+    if record.get("human_approval_status").and_then(Value::as_str)
+        != Some("ALL_REQUIRED_PANEL_MEMBERS_SIGNED_THEIR_RECORDED_PANEL_CONTRIBUTIONS")
+        || record.get("recommendation_automatically_inferred_by_mizan") != Some(&Value::Bool(false))
+        || record.get("clinical_recommendation_generated_by_mizan") != Some(&Value::Bool(false))
+        || record.get("treatment_or_experiment_execution_authorized") != Some(&Value::Bool(false))
+        || record.get("panel_identity_status").and_then(Value::as_str) != Some("ENROLLED_ED25519_KEY_HOLDERS_VERIFIED")
+        || record.get("real_world_identity_status").and_then(Value::as_str) != Some("DEPENDS_ON_EXTERNAL_IDENTITY_PROOF_AND_KEY_ENROLLMENT")
+        || record.get("external_adoption_required") != Some(&Value::Bool(true)) {
+        return Err("stored EtD governance boundary metadata is missing or altered".into());
+    }
+    let expected_limits = json!([
+        "Each signature attests the exact decision/workspace/source-report digests, validated EtD report, that member's recorded vote, conflict/attendance record, and criteria they assessed.",
+        "A signature authenticates control of the enrolled Ed25519 key. MIZAN does not independently prove the civil identity of the person enrolled to that key.",
+        "A member who voted against the recommendation signs their own dissenting vote record; their signature is not represented as support for the recommendation.",
+        "The organization authority key signs the credential registry; panel member private keys remain outside MIZAN and the repository.",
+        "This signed record remains pending external guideline adoption and does not authorize treatment, experiments, or patient-level decisions."
+    ]);
+    if record.get("interpretation_limits") != Some(&expected_limits) {
+        return Err("stored EtD interpretation limits were altered".into());
+    }
     if record.get("signature_verification") != Some(&verification) {
         return Err("stored EtD signature_verification summary does not match the independently verified signatures".into());
     }
