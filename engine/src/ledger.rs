@@ -1145,7 +1145,8 @@ impl Ledger {
             return Ok(false);
         }
         if expected_count == 0 {
-            return Ok(expected_head == "0".repeat(64)
+            let genesis_head = "0".repeat(64);
+            return Ok(expected_head == genesis_head.as_str()
                 && expected_decision.is_null()
                 && expected_epoch == 0
                 && expected_registry_digest.is_null());
