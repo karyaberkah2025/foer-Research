@@ -41,7 +41,7 @@ Reports must be understandable without reading Rust, Python, or Lean source. Tec
 
 Human authority is not an exploration gate. A user may continue research, test a hypothesis, save a local finding, and inspect a report without human approval at every stage.
 
-Human authorization remains separate and may be required for external actions involving human responsibility, such as patient care, human/animal experiments, regulated clinical use, institutional adoption, or other legally controlled actions. These requirements do not retroactively prevent discovery or local research.
+Human authorization remains separate and may be required for high-consequence external actions involving human responsibility, such as patient care, human/animal experiments, regulated clinical use, institutional adoption, or other legally controlled actions. These requirements do not retroactively prevent discovery or local research.
 
 A human disposition (accepted/rejected) is orthogonal to technical verification. FORMALLY_PROVEN is not HUMAN_ACCEPTED. A pending optional disposition must not block exploration, verification, report generation, or local persistence.
 
@@ -71,7 +71,7 @@ The general research dossier currently records supplied questions, hypotheses, e
 The CLI must report:
 - `exploration_authorization_required=false`;
 - `human_disposition_status=PENDING_OPTIONAL_HUMAN_DISPOSITION`;
-- `external_action_authorization_required=true` as a conservative boundary for actions that require human responsibility.
+- `high_consequence_action_authorization_required=true` as a conservative boundary for actions that require human responsibility.
 
 The human-readable dossier report must expose the question, findings, supporting/refuting/inconclusive evidence, sources, methodology, context, uncertainty, and explicit NOT_ESTIMABLE accuracy status when calibration data are absent.
 
