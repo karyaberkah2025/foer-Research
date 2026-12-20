@@ -28,7 +28,7 @@ class MedicalDossierBridgeTests(unittest.TestCase):
 
     def test_rare_disease_output_preserves_accuracy_and_no_claims(self):
         result = bridge.from_rare_disease_dossier(self.sample(), "a" * 64)
-        self.assertEqual(result["accuracy_profile"]["human_authority"], "PENDING_HUMAN_REVIEW")
+        self.assertEqual(result["accuracy_profile"]["human_authority"], "PENDING_OPTIONAL_HUMAN_DISPOSITION")
         self.assertEqual(result["accuracy_profile"]["use_boundary"], "NOT_FOR_HUMAN_USE")
         self.assertEqual(result["accuracy_profile"]["biological_activity"], "NOT_CLAIMED")
         self.assertEqual(result["sources"], [])
