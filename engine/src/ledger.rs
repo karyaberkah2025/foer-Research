@@ -859,11 +859,12 @@ impl Ledger {
         &mut self,
         record: &Value,
         organization_public_key_pem: &str,
+        allow_synthetic: bool,
     ) -> Result<String, String> {
         let record_raw = serde_json::to_string(record)
             .map_err(|error| format!("cannot serialize signed EtD panel record: {error}"))?;
         crate::clinical_etd_authority::verify_stored_signed_record_json(
-            &record_raw, organization_public_key_pem, false
+            &record_raw, organization_public_key_pem, allow_synthetic
         )?;
         let decision_id = record.get("decision_id").and_then(Value::as_str)
             .map(str::trim).filter(|value| !value.is_empty())
@@ -961,6 +962,7 @@ impl Ledger {
     pub fn verify_clinical_etd_panel_decision_chain(
         &self,
         organization_public_key_pem: &str,
+        allow_synthetic: bool,
     ) -> Result<u64, String> {
         if organization_public_key_pem.trim().is_empty() {
             return Err("EtD panel approval-chain verification is disabled without the organization trust anchor".into());
@@ -1000,7 +1002,7 @@ impl Ledger {
             let record: Value = serde_json::from_str(&record_json)
                 .map_err(|error| format!("EtD panel record {decision_id} cannot be decoded: {error}"))?;
             let replay = crate::clinical_etd_authority::verify_stored_signed_record_json(
-                &record_json, organization_public_key_pem, false
+                &record_json, organization_public_key_pem, allow_synthetic
             ).map_err(|error| format!("EtD panel record {decision_id} signature/source replay failed: {error}"))?;
             if record.get("decision_id").and_then(Value::as_str) != Some(decision_id.as_str())
                 || record.get("workspace_id").and_then(Value::as_str) != Some(workspace_id.as_str())
