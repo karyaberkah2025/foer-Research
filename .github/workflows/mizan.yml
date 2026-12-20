@@ -922,9 +922,16 @@ jobs:
           dossier = created["dossier"]
           assert dossier["schema_version"] == 1
           assert dossier["human_review_status"] == "PENDING_HUMAN_REVIEW"
+          assert dossier["exploration_authorization_required"] is False
+          assert dossier["human_disposition_status"] == "PENDING_OPTIONAL_HUMAN_DISPOSITION"
+          assert dossier["high_consequence_action_authorization_required"] is True
+          assert created["human_review_required"] is False
+          assert created["human_review_required_for_exploration"] is False
+          assert created["human_disposition_status"] == "PENDING_OPTIONAL_HUMAN_DISPOSITION"
+          assert history["human_review_required"] is False
           assert [step["module_id"] for step in dossier["analysis"]["methodology_trace"]] == ["TARTEEB", "ISTIDLAL", "TAHAQQIQ", "UMRAN"]
           assert dossier["analysis"]["methodology_trace"][2]["status"] == "FALSIFICATION_ATTEMPT_RECORDED"
-          assert dossier["analysis"]["methodology_trace"][3]["status"] == "CONTEXT_AND_CAUSAL_MODEL_RECORDED_REQUIRES_REVIEW"
+          assert dossier["analysis"]["methodology_trace"][3]["status"] == "CONTEXT_AND_CAUSAL_MODEL_RECORDED"
           assert len(created["record_sha256"]) == 64
           assert created["integrity_domain"] == "APPEND_ONLY_SHA256_CHAIN_NOT_OWNER_SIGNED"
           assert history["count"] >= 1 and any(item["dossier_id"] == dossier["dossier_id"] for item in history["dossiers"])
@@ -933,7 +940,7 @@ jobs:
           assert review_history["count"] == 0
           assert review_chain["status"] == "RESEARCH_HUMAN_REVIEW_CHAIN_VALID" and review_chain["verified_decisions"] == 0
           assert review_chain["signature_policy"] == "NO_DECISIONS_YET_TRUST_ANCHOR_NOT_CONFIGURED"
-          print("GDR persistence, signed-review challenge binding, fail-closed unsigned rejection, and review-chain readback passed")
+          print("GDR persistence, open exploration, optional human disposition, signed-review challenge binding, fail-closed unsigned rejection, and review-chain readback passed")
           PY
 
       - name: Exercise signed Human Review on source-backed research dossiers with ephemeral TEST-ONLY trust anchor
