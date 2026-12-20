@@ -91,10 +91,14 @@ def build_campaign(math_path: Path, molecular_path: Path, integration_path: Path
     if molecular.get("governance", {}).get("clinical_efficacy") != "NOT_ESTABLISHED" or molecular.get("governance", {}).get("clinical_safety") != "NOT_ESTABLISHED":
         raise ValueError("campaign must preserve unknown clinical efficacy and safety status")
     governance = molecular.get("governance", {})
-    if governance.get("human_review_status") != "PENDING_HUMAN_REVIEW" \
+    if governance.get("exploration_authorization_required") is not False \
+            or governance.get("human_disposition_status") != "PENDING_OPTIONAL_HUMAN_DISPOSITION" \
             or governance.get("human_use_status") != "NOT_FOR_HUMAN_USE" \
             or governance.get("treatment_or_experiment_execution_authorized") is not False:
-        raise ValueError("molecular report violates Human Authority or human-use gate")
+        raise ValueError("molecular report violates open-exploration or high-consequence authority boundary")
+    if math_report.get("exploration_authorization_required") is not False \
+            or math_report.get("human_disposition_status") != "PENDING_OPTIONAL_HUMAN_DISPOSITION":
+        raise ValueError("mathematical discovery report incorrectly gates exploration on human disposition")
     ranked = molecular.get("ranked_by_egfr_wt_kinase_vina_score")
     if not isinstance(ranked, list) or not ranked:
         raise ValueError("molecular report contains no ranked candidates")
@@ -115,10 +119,11 @@ def build_campaign(math_path: Path, molecular_path: Path, integration_path: Path
 
     if integration.get("status") != "COMPUTATIONAL_DISCOVERY_DOSSIER_RECORDED":
         raise ValueError("GBM dossier was not recorded by the Rust research integration")
-    if integration.get("human_review_status") != "PENDING_HUMAN_REVIEW" \
+    if integration.get("exploration_authorization_required") is not False \
+            or integration.get("human_disposition_status") != "PENDING_OPTIONAL_HUMAN_DISPOSITION" \
             or integration.get("human_use_status") != "NOT_FOR_HUMAN_USE" \
             or integration.get("experiment_or_treatment_authorized") is not False:
-        raise ValueError("integrated dossier violates Human Authority or human-use gate")
+        raise ValueError("integrated dossier violates open-exploration or high-consequence authority boundary")
     if integration.get("candidate_id") != lead.get("candidate_id"):
         raise ValueError("integrated dossier candidate differs from the molecular lead")
     drug_plan = integration.get("dossier", {}).get("drug_development", {})
@@ -181,6 +186,9 @@ def build_campaign(math_path: Path, molecular_path: Path, integration_path: Path
         },
         "governance": {
             "human_review_status": "PENDING_HUMAN_REVIEW",
+            "human_disposition_status": "PENDING_OPTIONAL_HUMAN_DISPOSITION",
+            "exploration_authorization_required": False,
+            "high_consequence_action_authorization_required": True,
             "human_acceptance": "NOT_GRANTED",
             "human_use_status": "NOT_FOR_HUMAN_USE",
             "experiment_or_treatment_authorized": False,
