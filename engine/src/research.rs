@@ -472,8 +472,8 @@ fn normalize(mut input: ResearchDossierInput) -> Result<ResearchDossierInput, St
         ].iter().any(|value| value.is_empty()) {
             return Err("medical accuracy profile requires every field to be explicit".into());
         }
-        if profile.human_authority != "PENDING_HUMAN_REVIEW" {
-            return Err("a newly ingested dossier must remain PENDING_HUMAN_REVIEW".into());
+        if !["PENDING_HUMAN_REVIEW", "PENDING_OPTIONAL_HUMAN_DISPOSITION"].contains(&profile.human_authority.as_str()) {
+            return Err("medical dossier disposition must be PENDING_HUMAN_REVIEW (legacy) or PENDING_OPTIONAL_HUMAN_DISPOSITION".into());
         }
         if profile.use_boundary != "NOT_FOR_HUMAN_USE" {
             return Err("medical package bridge inputs must remain NOT_FOR_HUMAN_USE".into());
@@ -1250,7 +1250,7 @@ mod tests {
             biological_activity: "NOT_CLAIMED".into(),
             human_dose: "NOT_PROVIDED".into(),
             clinical_efficacy_safety: "NOT_CLAIMED".into(),
-            human_authority: "PENDING_HUMAN_REVIEW".into(),
+            human_authority: "PENDING_OPTIONAL_HUMAN_DISPOSITION".into(),
             use_boundary: "NOT_FOR_HUMAN_USE".into(),
             researcher_note: "Research organisation only; no clinical claim.".into(),
         });
@@ -1262,7 +1262,7 @@ mod tests {
         let dossier = ResearchDossier::build(value).unwrap();
         let profile = dossier.accuracy_profile.as_ref().unwrap();
         assert_eq!(profile.biological_activity, "NOT_CLAIMED");
-        assert_eq!(profile.human_authority, "PENDING_HUMAN_REVIEW");
+        assert_eq!(profile.human_authority, "PENDING_OPTIONAL_HUMAN_DISPOSITION");
         assert_eq!(profile.use_boundary, "NOT_FOR_HUMAN_USE");
         assert_eq!(dossier.source_package.as_deref(), Some("MIZAN-RARE-DISEASE-RESEARCH-DOSSIER-v1"));
         assert_eq!(dossier.source_report_sha256.as_deref(), Some(source_digest.as_str()));
