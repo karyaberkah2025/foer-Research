@@ -265,7 +265,7 @@ impl Ledger {
                 registry_sha256 TEXT NOT NULL,
                 created_at_unix_ms INTEGER NOT NULL,
                 previous_sha256 TEXT NOT NULL,
-                record_sha256 TEXT NOT NULL UNIQUE,
+                chain_sha256 TEXT NOT NULL UNIQUE,
                 record_json TEXT NOT NULL
              );
              CREATE INDEX IF NOT EXISTS idx_clinical_etd_panel_decisions_created
@@ -906,7 +906,7 @@ impl Ledger {
         let tx = self.connection.transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|error| format!("cannot begin EtD panel decision append transaction: {error}"))?;
         let existing: Option<(String, String)> = tx.query_row(
-            "SELECT record_sha256, record_json FROM clinical_etd_panel_decisions WHERE decision_id=?1",
+            "SELECT chain_sha256, record_json FROM clinical_etd_panel_decisions WHERE decision_id=?1",
             [decision_id],
             |row| Ok((row.get(0)?, row.get(1)?))
         ).optional().map_err(|error| format!("cannot check prior EtD decision identity: {error}"))?;
@@ -944,7 +944,7 @@ impl Ledger {
         }
 
         let previous_sha256: String = tx.query_row(
-            "SELECT record_sha256 FROM clinical_etd_panel_decisions ORDER BY decision_row_id DESC LIMIT 1",
+            "SELECT chain_sha256 FROM clinical_etd_panel_decisions ORDER BY decision_row_id DESC LIMIT 1",
             [],
             |row| row.get(0)
         ).optional().map_err(|error| format!("cannot read EtD decision chain head: {error}"))?
@@ -958,7 +958,7 @@ impl Ledger {
         tx.execute(
             "INSERT INTO clinical_etd_panel_decisions
              (decision_id, workspace_id, registry_epoch, registry_sha256, created_at_unix_ms,
-              previous_sha256, record_sha256, record_json)
+              previous_sha256, chain_sha256, record_json)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
             params![
                 decision_id, workspace_id, registry_epoch as i64, registry_sha256,
@@ -994,7 +994,7 @@ impl Ledger {
         }
         let mut statement = self.connection.prepare(
             "SELECT decision_id, workspace_id, registry_epoch, registry_sha256,
-                    previous_sha256, record_sha256, record_json
+                    previous_sha256, chain_sha256, record_json
              FROM clinical_etd_panel_decisions ORDER BY decision_row_id"
         ).map_err(|error| format!("cannot prepare EtD panel decision chain verification: {error}"))?;
         let mut rows = statement.query([])
@@ -1010,7 +1010,7 @@ impl Ledger {
             let registry_epoch: i64 = row.get(2).map_err(|error| error.to_string())?;
             let registry_sha256: String = row.get(3).map_err(|error| error.to_string())?;
             let previous_sha256: String = row.get(4).map_err(|error| error.to_string())?;
-            let record_sha256: String = row.get(5).map_err(|error| error.to_string())?;
+            let chain_sha256: String = row.get(5).map_err(|error| error.to_string())?;
             let record_json: String = row.get(6).map_err(|error| error.to_string())?;
             if previous_sha256 != expected_previous {
                 return Err(format!("EtD panel approval chain predecessor mismatch at {decision_id}"));
@@ -1049,10 +1049,10 @@ impl Ledger {
             hasher.update([0]);
             hasher.update(record_json.as_bytes());
             let calculated = format!("{:x}", hasher.finalize());
-            if calculated != record_sha256 {
+            if calculated != chain_sha256 {
                 return Err(format!("EtD panel approval record chain digest mismatch at {decision_id}"));
             }
-            expected_previous = record_sha256;
+            expected_previous = chain_sha256;
             previous_epoch = epoch;
             previous_registry_digest = registry_sha256;
             count += 1;
