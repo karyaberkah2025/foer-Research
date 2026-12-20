@@ -876,8 +876,8 @@ impl Ledger {
         let registry = record.get("signature_verification")
             .ok_or_else(|| "signed EtD panel record requires signature_verification".to_string())?;
         let registry_epoch = registry.get("credential_registry_epoch").and_then(Value::as_u64)
-            .filter(|epoch| *epoch > 0)
-            .ok_or_else(|| "signed EtD panel record requires a positive credential_registry_epoch".to_string())?;
+            .filter(|epoch| *epoch > 0 && *epoch <= i64::MAX as u64)
+            .ok_or_else(|| "signed EtD panel record requires a positive SQLite-safe credential_registry_epoch".to_string())?;
         let registry_sha256 = registry.get("credential_registry_sha256").and_then(Value::as_str)
             .filter(|digest| is_sha256_hex(digest))
             .ok_or_else(|| "signed EtD panel record requires credential_registry_sha256".to_string())?;
