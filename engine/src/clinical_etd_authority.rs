@@ -1145,7 +1145,7 @@ pub(crate) mod tests {
         let expired_envelope = value.to_string();
         assert!(verify_registry_envelope(&expired_envelope, &root_public, None).is_ok());
         assert!(verify_registry_envelope(&expired_envelope, &root_public, Some(now))
-            .unwrap_err().contains("not currently within its signed validity window"));
+            .err().unwrap().contains("not currently within its signed validity window"));
         let _ = std::fs::remove_dir_all(directory);
     }
 
