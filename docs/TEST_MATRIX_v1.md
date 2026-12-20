@@ -124,3 +124,32 @@
 - Source rebuild of full Mathlib closure and clean-room artifact retrieval are not provisioned.
 - SQLite/WAL crash recovery must be tested on the actual supported filesystem/storage stack.
 - This matrix does not cover host kernel/firmware compromise or all hardware side channels.
+
+
+## 9. Clinical meta-analysis extensions (Package 4)
+
+| ID | Acceptance property | Test procedure | Expected result | Adversarial case |
+|---|---|---|---|---|
+| MA-01 | Prediction interval is HKSJ-consistent | Use at least five synthetic study rows with hand-checked DL tau-squared and HKSJ SE. | Student-t multiplier uses df = k-1 and prediction SD uses sqrt(tau² + SE_HKSJ²); ratio scale exponentiated only for display. | Regression to old normal 1.96 interval. |
+| MA-02 | Prediction interval withholding | Run one, four, and five-study datasets. | One study NOT_ESTIMABLE; four studies NOT_REPORTED; five studies computes. | Force interval with k<5. |
+| MA-03 | Student-t quantile accuracy | Compare critical values for df 1, 4, 30, and 31 against independent reference values. | Numeric tolerance and monotone tail behavior pass. | Discontinuous >30 fallback. |
+| MA-04 | Subgroup is protocol-gated | Omit pre_specified, protocol_reference, or study subgroup label. | Reject; no confirmatory subgroup output. | Post-hoc subgroup selection. |
+| MA-05 | Subgroup interaction is formal | Use synthetic two-group data with known Q-between. | Per-group pools and direct Q-interaction, p-value, df, I² are reported. | Compare within-group p-values instead. |
+| MA-06 | Subgroup small groups withheld or represented correctly | Put fewer studies in one group than its declared minimum, then set minimum=1 for a singleton group. | Below-minimum groups withhold the whole interaction test; an explicitly permitted singleton is reported as SINGLE_STUDY_NO_POOLING with within-study SE/Wald interval and correct Q-interaction weight. | One-study group falsely reported as a random-effects pool. |
+| MA-07 | Meta-regression pre-specification | Omit protocol reference or set pre_specified=false. | Reject. | Data-driven moderator fishing. |
+| MA-08 | Continuous and categorical moderators | Known-slope continuous data and categorical reference-level dataset. | Correct WLS coefficients and deterministic dummy coding. | Non-numeric continuous values / missing categories. |
+| MA-09 | Meta-regression study adequacy | Fewer than ten studies per expanded moderator parameter. | Explicit NOT_COMPUTED status; no inferential output. | Underpowered model reported as production result. |
+| MA-10 | Meta-regression singularity | Duplicate/collinear moderator columns. | Reject as singular; no coefficient inference. | Perfectly correlated moderators. |
+| MA-11 | Modified Knapp-Hartung inference | Compare coefficient SE, t interval, and omnibus F against an independent statistical implementation. | Residual df, truncated variance scale, coefficient CIs and joint moderator test agree within documented tolerance. | Wald/normal inference substituted. |
+| MA-12 | Funnel plot coordinates and contours retained | Supply at least two valid study rows. | Per-study effect-on-analysis-scale, SE, precision, random-effects center, and 90/95/99% contour boundaries are returned. | Log-ratio plotted on original ratio scale; missing contours. |
+| MA-13 | Small-study test eligibility | Test k<10, similar SEs, and adequate spread. | Tests withheld below ten or when variance ratio <=4; reason is explicit. | Forced p-value with ineligible k. |
+| MA-14 | Mean-difference asymmetry test | Provide eligible mean-difference studies. | Weighted Egger regression, slope, SE, t, df, p-value. | Treat a non-significant result as no publication bias. |
+| MA-15 | Standardized-mean-difference asymmetry test | Provide valid per-study treatment/control group sizes. | Pustejovsky-Rodgers weighted regression; group totals must equal validated sample size. | Apply original Egger test to SMD without correction. |
+| MA-16 | Binary outcome asymmetry tests | Provide 2×2 counts for OR/RR. | Harbord test; Peters test for OR; integer counts and totals must match validated study sample size. | Apply original Egger test to binary log-ratios or mismatch counts. |
+| MA-16a | Survival asymmetry test | Provide HRs and per-study total event counts. | Debray-Riley D-FIV test regresses log-HR on inverse event count with inverse-variance weights; event count is positive and no greater than validated N. | Generic Egger on SE or sample-size regression used for censored survival outcomes. |
+| MA-17 | Publication-bias interpretation boundary | Exercise significant and non-significant asymmetry results. | Label outputs SMALL_STUDY_EFFECTS, not proof of publication bias; no GRADE mutation. | Promote p-value into a bias verdict. |
+| MA-17a | Begg-Mazumdar statistic | Use known study effects and variances with ties/no ties. | Standardized effects are centered on inverse-variance fixed-effect estimate and correlated with within-study variances using Kendall tau-b. | Correlate raw effect estimates directly with SEs. |
+| MA-18 | Provenance and human authority preserved | Inspect workspace/researcher report. | Methods, parameters, protocol references and study IDs are traceable; GRADE certainty and human decisions unchanged. | Silent evidence or certainty mutation. |
+| MA-19 | End-to-end workspace/report integration | Build a workspace with optional subgroup and moderator records. | Workspace JSON and researcher report contain the same analysis statuses, study trace and human-governance boundaries. | Module unit tests pass while workspace omits results. |
+| MA-20 | Deterministic replay | Run identical source-bound workspace twice. | Same numerical output and canonical report digest, excluding explicitly time-dependent envelope fields. | Non-deterministic ordering/rounding. |
+| MA-21 | Publication-bias precision eligibility | Supply ten studies with similar and then sufficiently dispersed SEs. | Tests are withheld when largest/smallest variance ratio is at most four; status and ratio are explicit. | Forced asymmetry p-value when test is not suitable. |
