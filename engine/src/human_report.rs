@@ -530,7 +530,8 @@ mod tests {
         assert!(report.contains("No human efficacy is inferred"));
         assert!(report.contains("Example primary study"));
         assert!(report.contains("chunk1"));
-        assert!(report.contains(&"a".repeat(64)));
+        let chunk_digest = "a".repeat(64);
+        assert!(report.contains(chunk_digest.as_str()));
         assert!(report.contains("p. 3"));
         assert!(report.contains("PENDING_OPTIONAL_HUMAN_DISPOSITION"));
         assert!(report.contains("Skor akurasi 0–100%: NOT_ESTIMABLE"));
