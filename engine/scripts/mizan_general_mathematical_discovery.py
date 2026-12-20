@@ -361,6 +361,8 @@ def run_discovery(problems: list[dict[str, str]], engine_dir: Path, output_path:
         "unknown_count": unknown,
         "status": "MATHEMATICAL_DISCOVERY_COMPLETED" if unknown == 0 else "MATHEMATICAL_DISCOVERY_PARTIAL",
         "human_review_status": "PENDING_HUMAN_REVIEW",
+        "human_disposition_status": "PENDING_OPTIONAL_HUMAN_DISPOSITION",
+        "exploration_authorization_required": False,
         "human_acceptance": "NOT_GRANTED",
         "results": results,
         "claim_boundary": [
