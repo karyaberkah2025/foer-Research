@@ -541,14 +541,14 @@ jobs:
           required = [
               "get-object-lock-configuration", "get-bucket-versioning",
               "get-bucket-policy", "ObjectLockMode",
-              "ObjectLockRetainUntilDate", "DeleteObjectVersion",
+              "ObjectLockRetainUntilDate",
               "clinical-etd-approval-checkpoint-prefix-verify",
               "chain changed during checkpoint signing", "xxd",
               "mizan_etd_worm_policy.py"
           ]
           missing = [item for item in required if item not in script]
           assert not missing, f"EtD WORM publisher is missing controls: {missing}"
-          for control in ("Principal", "Resource", "fnmatch", "aws:SecureTransport"):
+          for control in ("Principal", "Resource", "fnmatch", "aws:SecureTransport", "s3:DeleteObjectVersion"):
               assert control in policy_validator, f"resource-scoped WORM policy validator is missing {control}"
           print("EtD WORM publisher and resource-scoped bucket policy validator contract validated")
           PY
