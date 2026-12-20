@@ -12,6 +12,17 @@ use crate::{
 };
 
 /// Produce a plain-text research report that a non-formal researcher can read.
+fn wilson_interval_percent(successes: usize, trials: usize) -> (f64, f64) {
+    let n = trials as f64;
+    let p = successes as f64 / n;
+    let z = 1.959_963_984_540_054_f64;
+    let z2 = z * z;
+    let denominator = 1.0 + z2 / n;
+    let center = (p + z2 / (2.0 * n)) / denominator;
+    let margin = z * ((p * (1.0 - p) / n + z2 / (4.0 * n * n)).sqrt()) / denominator;
+    ((center - margin).max(0.0) * 100.0, (center + margin).min(1.0) * 100.0)
+}
+
 pub fn sequence_research_report(
     candidate: &SequenceConjecture,
     proof: Option<&SequenceProofReport>,
@@ -103,7 +114,27 @@ pub fn sequence_research_report(
                 check.prefix_observation_count, pred, check.observed, check.status
             ));
         }
-        out.push('\n');
+    }
+    let evaluated_checks = candidate.adversarial_checks.iter()
+        .filter(|check| check.predicted.is_some() && matches!(check.status.as_str(), "SURVIVED" | "REFUTED"))
+        .count();
+    let correct_checks = candidate.adversarial_checks.iter()
+        .filter(|check| check.predicted.is_some() && check.status == "SURVIVED")
+        .count();
+    if evaluated_checks > 0 {
+        let hit_rate = correct_checks as f64 * 100.0 / evaluated_checks as f64;
+        let (lower, upper) = wilson_interval_percent(correct_checks, evaluated_checks);
+        out.push_str(&format!(
+            "Akurasi empiris rolling-origin: {:.2}% ({}/{} prediksi teruji)\n",
+            hit_rate, correct_checks, evaluated_checks
+        ));
+        out.push_str(&format!(
+            "Interval Wilson 95%          : {:.2}%–{:.2}%\n",
+            lower, upper
+        ));
+        out.push_str("Catatan: hit rate ini hanya mengukur prediksi rolling-origin yang dapat dinilai pada data ini; bukan probabilitas keberhasilan masa depan atau bukti hukum umum.\n\n");
+    } else {
+        out.push_str("Akurasi empiris rolling-origin: NOT_ESTIMABLE (tidak ada prediksi holdout yang dapat dinilai).\n\n");
     }
 
     // 6. Hard limits (critical for trust)
@@ -378,6 +409,15 @@ fn format_methodology_step(step: &MethodologyStep) -> String {
 mod tests {
     use super::*;
     use crate::research::{HypothesisAssessment, ResearchAnalysis, ResearchContext, ResearchHypothesis};
+
+    #[test]
+    fn sequence_report_calculates_held_out_hit_rate_with_sample_size_and_interval() {
+        let candidate = crate::discovery::discover_sequence(&[2, 6, 18, 54, 162]).unwrap();
+        let report = sequence_research_report(&candidate, None);
+        assert!(report.contains("Akurasi empiris rolling-origin: 100.00% (2/2 prediksi teruji)"));
+        assert!(report.contains("Interval Wilson 95%"));
+        assert!(report.contains("bukan probabilitas keberhasilan masa depan"));
+    }
 
     #[test]
     fn dossier_report_explains_optional_human_disposition_and_unknown_accuracy() {
