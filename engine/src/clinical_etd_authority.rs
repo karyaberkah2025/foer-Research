@@ -791,7 +791,7 @@ pub fn verify_stored_signed_record_json(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::process::Command;
 
@@ -936,6 +936,22 @@ mod tests {
         }
         bundle["signatures"] = json!(signatures);
         bundle
+    }
+
+    pub(crate) fn make_signed_test_record_for_ledger() -> (Value, String, PathBuf) {
+        let directory = std::env::temp_dir().join(format!(
+            "mizan-etd-ledger-fixture-{}-{}", std::process::id(), now_unix_ms()
+        ));
+        let (decision, workspace, reports, disease, envelope, member_keys, root_public) =
+            signed_test_inputs(&directory);
+        let bundle = signed_bundle(
+            &decision, &workspace, &reports, &disease, &envelope, &member_keys, &root_public
+        );
+        let record = verify_signed_etd_decision_json(
+            &decision, &workspace, &reports, &disease, &envelope,
+            &bundle.to_string(), &root_public, true
+        ).unwrap();
+        (record, root_public, directory)
     }
 
     #[test]
