@@ -19,6 +19,7 @@ mod clinical_risk_of_bias;
 mod clinical_robins_i;
 mod clinical_grade;
 mod clinical_research_workspace;
+mod clinical_meta_analysis_extensions;
 mod clinical_data_extraction;
 mod clinical_etd;
 mod systematic_review_prisma;

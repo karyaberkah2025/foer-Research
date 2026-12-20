@@ -225,17 +225,6 @@ fn validate_registry_extension(base: &Value, extension: &Value) -> Result<Value,
     }))
 }
 
-// Two-sided 95% Student-t critical values for df=1..30. For df>30,
-// 2.10 is a conservative fallback for df>30.
-fn hartung_knapp_t_critical(df: usize) -> f64 {
-    const VALUES: [f64; 30] = [
-        12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228,
-        2.201, 2.179, 2.160, 2.145, 2.131, 2.120, 2.110, 2.101, 2.093, 2.086,
-        2.080, 2.074, 2.069, 2.064, 2.060, 2.056, 2.052, 2.048, 2.045, 2.042,
-    ];
-    if df == 0 { return f64::NAN; }
-    if df <= VALUES.len() { VALUES[df - 1] } else { 2.10 }
-}
 
 fn meta_analysis(input: &Value, grade_assessment: &Value) -> Result<Value, String> {
     let analysis = input.get("meta_analysis")
@@ -339,6 +328,15 @@ fn meta_analysis(input: &Value, grade_assessment: &Value) -> Result<Value, Strin
     if seen.len() != grade_by_result.len() {
         return Err("one or more GRADE evidence results are missing from meta_analysis.studies".into());
     }
+    let subgroup_report = crate::clinical_meta_analysis_extensions::subgroup_analysis(
+        analysis, &parsed, effect_measure
+    )?;
+    let meta_regression_report = crate::clinical_meta_analysis_extensions::meta_regression(
+        analysis, &parsed, effect_measure
+    )?;
+    let publication_bias_report = crate::clinical_meta_analysis_extensions::publication_bias_assessment(
+        rows, &parsed, effect_measure
+    );
     if parsed.len() == 1 {
         let row = &parsed[0];
         let lower = row.3 - 1.96 * row.4;
@@ -380,6 +378,9 @@ fn meta_analysis(input: &Value, grade_assessment: &Value) -> Result<Value, Strin
                 "reason": "Between-study variance cannot be estimated from one study."
             },
             "prediction_interval_95_display_scale": null,
+            "subgroup_analysis": subgroup_report,
+            "meta_regression": meta_regression_report,
+            "publication_bias": publication_bias_report,
             "sensitivity_analysis": {
                 "status": "NOT_COMPUTED_FEWER_THAN_THREE_STUDIES",
                 "method": "DER_SIMONIAN_LAIRD_LEAVE_ONE_STUDY_OUT",
@@ -418,7 +419,7 @@ fn meta_analysis(input: &Value, grade_assessment: &Value) -> Result<Value, Strin
         .map(|(row, weight)| weight * (row.3 - pooled).powi(2)).sum::<f64>();
     let hk_scale = if df > 0 { (q_random / df as f64).max(1.0) } else { f64::NAN };
     let hk_standard_error = (hk_scale / random_sum).sqrt();
-    let hk_critical_value = hartung_knapp_t_critical(df);
+    let hk_critical_value = crate::clinical_meta_analysis_extensions::student_t_critical_975(df);
     let lower = pooled - hk_critical_value * hk_standard_error;
     let upper = pooled + hk_critical_value * hk_standard_error;
     if !pooled.is_finite() || !standard_error.is_finite() || !hk_scale.is_finite()
@@ -428,48 +429,11 @@ fn meta_analysis(input: &Value, grade_assessment: &Value) -> Result<Value, Strin
     }
     let i_squared = if q > 0.0 && df > 0 { (100.0 * ((q - df as f64) / q)).max(0.0) } else { 0.0 };
     let sensitivity_analysis = leave_one_out_sensitivity(&parsed)?;
-    // The normal-approximation prediction interval is withheld for fewer than five studies:
-    // Cochrane cautions that prediction intervals can be misleading with very few studies.
-    let prediction_interval = if parsed.len() >= 5 {
-        let prediction_se = (tau_squared + standard_error.powi(2)).sqrt();
-        let prediction_lower = pooled - 1.96 * prediction_se;
-        let prediction_upper = pooled + 1.96 * prediction_se;
-        if !prediction_se.is_finite() || !prediction_lower.is_finite() || !prediction_upper.is_finite() {
-            return Err("meta-analysis prediction interval produced a non-finite result".into());
-        }
-        json!({
-            "status": "APPROXIMATE_NORMAL_PREDICTION_INTERVAL_REPORTED",
-            "method": "NORMAL_1_96_MULTIPLIER",
-            "lower_on_analysis_scale": prediction_lower,
-            "upper_on_analysis_scale": prediction_upper,
-            "study_count_threshold": 5,
-            "limitation": "Uses a normal multiplier rather than a small-sample t quantile; interpret cautiously and do not treat as a clinical prediction."
-        })
-    } else {
-        json!({
-            "status": "NOT_REPORTED_FEWER_THAN_FIVE_STUDIES",
-            "study_count": parsed.len(),
-            "minimum_studies_for_this_approximation": 5,
-            "reason": "Prediction intervals can be misleading with very few studies."
-        })
-    };
+    let (prediction_interval, prediction_interval_display) =
+        crate::clinical_meta_analysis_extensions::prediction_interval_95(
+            parsed.len(), pooled, tau_squared, hk_standard_error, effect_measure
+        )?;
     let ratio_scale = ["RISK_RATIO", "ODDS_RATIO", "HAZARD_RATIO"].contains(&effect_measure);
-    let prediction_interval_display = if prediction_interval["status"] == "APPROXIMATE_NORMAL_PREDICTION_INTERVAL_REPORTED" {
-        if ratio_scale {
-            let lower = prediction_interval["lower_on_analysis_scale"].as_f64().unwrap();
-            let upper = prediction_interval["upper_on_analysis_scale"].as_f64().unwrap();
-            if lower < -700.0 || upper > 700.0 {
-                return Err("prediction interval exceeds safe ratio exponentiation range".into());
-            }
-            json!({"lower": lower.exp(), "upper": upper.exp(), "scale": "RATIO_SCALE"})
-        } else {
-            json!({
-                "lower": prediction_interval["lower_on_analysis_scale"],
-                "upper": prediction_interval["upper_on_analysis_scale"],
-                "scale": "ORIGINAL_EFFECT_SCALE"
-            })
-        }
-    } else { Value::Null };
     if ratio_scale && (lower < -700.0 || upper > 700.0) {
         return Err("pooled ratio confidence interval exceeds safe exponentiation range".into());
     }
@@ -508,6 +472,9 @@ fn meta_analysis(input: &Value, grade_assessment: &Value) -> Result<Value, Strin
         "display_effect": transformed,
         "prediction_interval_95": prediction_interval,
         "prediction_interval_95_display_scale": prediction_interval_display,
+        "subgroup_analysis": subgroup_report,
+        "meta_regression": meta_regression_report,
+        "publication_bias": publication_bias_report,
         "sensitivity_analysis": sensitivity_analysis,
         "heterogeneity": {
             "cochran_q": q,
@@ -515,17 +482,27 @@ fn meta_analysis(input: &Value, grade_assessment: &Value) -> Result<Value, Strin
             "i_squared_percent": i_squared,
             "tau_squared": tau_squared
         },
-        "study_trace": parsed.iter().map(|row| json!({
-            "study_id": row.0, "result_id": row.1, "source_id": row.2,
-            "effect_estimate_on_analysis_scale": row.3,
-            "effect_estimate_input_scale": if ratio_scale { row.3.exp() } else { row.3 },
-            "standard_error_on_analysis_scale": row.4, "sample_size": row.5
-        })).collect::<Vec<_>>(),
+        "study_trace": parsed.iter().enumerate().map(|(index, row)| {
+            let source_row = &rows[index];
+            json!({
+                "study_id": row.0, "result_id": row.1, "source_id": row.2,
+                "effect_estimate_on_analysis_scale": row.3,
+                "effect_estimate_input_scale": if ratio_scale { row.3.exp() } else { row.3 },
+                "standard_error_on_analysis_scale": row.4, "sample_size": row.5,
+                "subgroup_assignments": source_row.get("subgroups").cloned().unwrap_or(Value::Null),
+                "moderator_values": source_row.get("moderators").cloned().unwrap_or(Value::Null),
+                "group_sizes": source_row.get("group_sizes").cloned().unwrap_or(Value::Null),
+                "binary_data": source_row.get("binary_data").cloned().unwrap_or(Value::Null),
+                "survival_data": source_row.get("survival_data").cloned().unwrap_or(Value::Null)
+            })
+        }).collect::<Vec<_>>(),
         "certainty_interpretation": "NOT_AUTOMATICALLY_UPDATED; GRADE judgement remains reviewer-entered",
         "limitations": [
             "Requires comparable populations, interventions, comparators, outcomes, timepoints, and effect scales; this engine checks declared scale and result linkage but cannot establish clinical comparability.",
             "Uses DerSimonian-Laird random-effects inverse-variance estimation with a modified Hartung-Knapp Student-t confidence interval; the variance scale is bounded below by one.",
-            "Prediction intervals remain an approximate normal-multiplier calculation; subgroup analysis, small-study effects, and publication-bias testing are not implemented.",
+            "Prediction intervals use the modified Hartung-Knapp Student-t method and are withheld below five studies; normality of underlying study effects and uncertainty in tau-squared still require cautious interpretation.",
+            "Subgroup analysis and meta-regression are optional, protocol-pre-specified, study-level observational analyses; they cannot establish individual-level effect modification or causality and never change GRADE certainty.",
+            "Small-study effects tests require at least ten studies, sufficient precision spread, and effect-specific input data; asymmetry is not proof of publication bias and non-significance does not exclude missing evidence. Registry searches and ROB-ME remain necessary.",
             "A pooled estimate is not proof of causality, clinical importance, safety, or treatment recommendation."
         ]
     }))
@@ -685,8 +662,41 @@ pub fn build_clinical_research_workspace_json(
     } else {
         format!("a random-effects meta-analysis of {} studies", synthesis["study_count"].as_u64().unwrap_or(0))
     };
+    let prediction_status = synthesis["prediction_interval_95"]["status"].as_str().unwrap_or("UNKNOWN");
+    let prediction_summary = match prediction_status {
+        "HARTUNG_KNAPP_STUDENT_T_PREDICTION_INTERVAL_REPORTED" => "HKSJ Student-t prediction interval computed",
+        "NOT_ESTIMABLE_FROM_ONE_STUDY" => "prediction interval not estimable from one study",
+        "NOT_REPORTED_FEWER_THAN_FIVE_STUDIES" => "prediction interval withheld below five studies",
+        _ => "prediction interval status requires review"
+    };
+    let subgroup_status = synthesis["subgroup_analysis"]["status"].as_str().unwrap_or("UNKNOWN");
+    let subgroup_summary = match subgroup_status {
+        "PRE_SPECIFIED_SUBGROUP_ANALYSIS_COMPUTED" => "pre-specified subgroup analysis computed",
+        "NOT_REQUESTED" => "subgroup analysis not requested",
+        "NOT_COMPUTED_GROUP_BELOW_PRE_SPECIFIED_MINIMUM" => "subgroup analysis withheld because a group is below its minimum",
+        _ => "subgroup analysis requires review"
+    };
+    let regression_status = synthesis["meta_regression"]["status"].as_str().unwrap_or("UNKNOWN");
+    let regression_summary = match regression_status {
+        "RANDOM_EFFECTS_META_REGRESSION_COMPUTED" => "pre-specified meta-regression computed",
+        "NOT_REQUESTED" => "meta-regression not requested",
+        "NOT_COMPUTED_INSUFFICIENT_STUDIES_PER_PARAMETER" => "meta-regression withheld for insufficient studies per parameter",
+        _ => "meta-regression requires review"
+    };
+    let bias_status = synthesis["publication_bias"]["tests"]["status"].as_str().unwrap_or("UNKNOWN");
+    let bias_summary = match bias_status {
+        "SMALL_STUDY_EFFECTS_ASSESSMENT_COMPLETED" => "small-study effects diagnostics computed, not a publication-bias verdict",
+        "SMALL_STUDY_EFFECTS_PARTIALLY_ASSESSED" => "small-study effects assessment is partial because one or more effect-specific tests lack required study data",
+        "SMALL_STUDY_EFFECTS_EFFECT_SPECIFIC_TESTS_NOT_ESTIMABLE" => "effect-specific small-study effects tests could not be estimated from the supplied data",
+        "NOT_COMPUTED_FEWER_THAN_TEN_STUDIES" => "small-study effects tests withheld below ten studies",
+        "NOT_APPLICABLE_SIMILAR_STUDY_PRECISION" => "small-study effects tests withheld because study precision is too similar",
+        _ => "small-study effects assessment requires review"
+    };
+    let synthesis_summary = format!(
+        "Diagnostics: {prediction_summary}; {subgroup_summary}; {regression_summary}; {bias_summary}. These diagnostics do not change GRADE certainty."
+    );
     let narrative = format!(
-        "Workspace {workspace_id} contains a GRADE outcome profile with reviewer-entered certainty {grade_final_certainty}, {synthesis_description}, and a translational plan for target {}. Quantitative estimates are not clinical recommendations. Human review remains required.",
+        "Workspace {workspace_id} contains a GRADE outcome profile with reviewer-entered certainty {grade_final_certainty}, {synthesis_description}, and a translational plan for target {}. {synthesis_summary} Quantitative estimates are not clinical recommendations. Human review remains required.",
         translation["target_id"].as_str().unwrap_or("UNKNOWN")
     );
     let researcher_report = json!({
@@ -713,7 +723,11 @@ pub fn build_clinical_research_workspace_json(
             "prediction_interval_95": synthesis["prediction_interval_95"],
             "prediction_interval_95_display_scale": synthesis["prediction_interval_95_display_scale"],
             "sensitivity_analysis": synthesis["sensitivity_analysis"],
-            "interpretation": "Statistical pooling and influence diagnostics only; clinical comparability and importance require human assessment."
+            "subgroup_analysis": synthesis["subgroup_analysis"],
+            "meta_regression": synthesis["meta_regression"],
+            "publication_bias": synthesis["publication_bias"],
+            "human_readable_diagnostics_summary": synthesis_summary,
+            "interpretation": "Statistical pooling and influence diagnostics only; clinical comparability and importance require human assessment. Subgroup and meta-regression results are study-level observational associations; small-study effects tests do not diagnose publication bias."
         },
         "translational_research": {
             "target_id": translation["target_id"],
@@ -805,7 +819,7 @@ mod tests {
         let report = meta_analysis(&input, &grade).unwrap();
         assert_eq!(report["confidence_interval_method"], "MODIFIED_HARTUNG_KNAPP_STUDENT_T_95_PERCENT");
         assert_eq!(report["hartung_knapp"]["degrees_of_freedom"], 1);
-        assert!((report["hartung_knapp"]["critical_value"].as_f64().unwrap() - 12.706).abs() < 1e-12);
+        assert!((report["hartung_knapp"]["critical_value"].as_f64().unwrap() - 12.7062047361747).abs() < 1e-7);
         let lower = report["confidence_interval_95_on_analysis_scale"]["lower"].as_f64().unwrap();
         let upper = report["confidence_interval_95_on_analysis_scale"]["upper"].as_f64().unwrap();
         assert!(lower < 3.0 && upper > 3.0);
@@ -813,15 +827,15 @@ mod tests {
     }
 
     #[test]
-    fn hartung_knapp_critical_values_are_finite_and_conservative_above_table() {
-        assert!((hartung_knapp_t_critical(1) - 12.706).abs() < 1e-12);
-        assert!((hartung_knapp_t_critical(30) - 2.042).abs() < 1e-12);
-        assert!((hartung_knapp_t_critical(31) - 2.10).abs() < 1e-12);
-        assert!(hartung_knapp_t_critical(0).is_nan());
+    fn hartung_knapp_critical_values_are_exact_and_monotone_above_table() {
+        assert!((crate::clinical_meta_analysis_extensions::student_t_critical_975(1) - 12.706204736).abs() < 1e-6);
+        assert!((crate::clinical_meta_analysis_extensions::student_t_critical_975(30) - 2.042272456).abs() < 1e-6);
+        assert!((crate::clinical_meta_analysis_extensions::student_t_critical_975(31) - 2.039513446).abs() < 1e-6);
+        assert!(crate::clinical_meta_analysis_extensions::student_t_critical_975(0).is_nan());
     }
 
     #[test]
-    fn meta_analysis_reports_normal_prediction_interval_only_at_five_studies() {
+    fn meta_analysis_reports_hksj_prediction_interval_only_at_five_studies() {
         let mut evidence = Vec::new();
         let mut studies = Vec::new();
         for index in 0..5 {
@@ -850,8 +864,9 @@ mod tests {
             "studies":studies
         }});
         let report = meta_analysis(&input, &grade).unwrap();
-        assert_eq!(report["prediction_interval_95"]["status"], "APPROXIMATE_NORMAL_PREDICTION_INTERVAL_REPORTED");
-        assert_eq!(report["prediction_interval_95"]["method"], "NORMAL_1_96_MULTIPLIER");
+        assert_eq!(report["prediction_interval_95"]["status"], "HARTUNG_KNAPP_STUDENT_T_PREDICTION_INTERVAL_REPORTED");
+        assert_eq!(report["prediction_interval_95"]["method"], "RANDOM_EFFECTS_HKSJ_T_K_MINUS_1");
+        assert_eq!(report["prediction_interval_95"]["degrees_of_freedom"], 4);
         assert_eq!(report["sensitivity_analysis"]["results"].as_array().unwrap().len(), 5);
         let mut four = input.clone();
         four["meta_analysis"]["studies"].as_array_mut().unwrap().pop();
@@ -859,6 +874,53 @@ mod tests {
         four_grade["evidence_set"].as_array_mut().unwrap().pop();
         let four_report = meta_analysis(&four, &four_grade).unwrap();
         assert_eq!(four_report["prediction_interval_95"]["status"], "NOT_REPORTED_FEWER_THAN_FIVE_STUDIES");
+    }
+
+    #[test]
+    fn workspace_meta_analysis_integrates_subgroups_and_meta_regression() {
+        let mut evidence=Vec::new();
+        let mut studies=Vec::new();
+        for index in 0..20 {
+            let id=format!("r{index}");
+            let source=format!("src{index}");
+            let estimate=1.0+0.2*index as f64;
+            let standard_error=0.15+0.02*index as f64;
+            evidence.push(json!({
+                "result_id":id,"source_id":source,
+                "effect_estimate":estimate,"sample_size":100
+            }));
+            studies.push(json!({
+                "study_id":format!("study{index}"),
+                "result_id":id,"source_id":source,
+                "effect_estimate":estimate,"standard_error":standard_error,
+                "sample_size":100,
+                "subgroups":{"stage":if index<10{"EARLY"}else{"LATE"}},
+                "moderators":{"mean_age":index as f64}
+            }));
+        }
+        let grade=json!({"effect_measure":"Mean difference","evidence_set":evidence});
+        let input=json!({"meta_analysis":{
+            "effect_measure":"MEAN_DIFFERENCE",
+            "studies":studies,
+            "subgroup_analysis":{
+                "pre_specified":true,"protocol_reference":"PROTOCOL-SECTION-4.2",
+                "variable":"stage","minimum_studies_per_group":2
+            },
+            "meta_regression":{
+                "pre_specified":true,"protocol_reference":"PROTOCOL-SECTION-5",
+                "moderators":[{"name":"mean_age","type":"CONTINUOUS","unit":"years"}]
+            }
+        }});
+        let report=meta_analysis(&input,&grade).unwrap();
+        assert_eq!(report["subgroup_analysis"]["status"],"PRE_SPECIFIED_SUBGROUP_ANALYSIS_COMPUTED");
+        assert_eq!(report["subgroup_analysis"]["groups"].as_array().unwrap().len(),2);
+        assert!(report["subgroup_analysis"]["between_subgroup_test"]["p_value"].as_f64().is_some());
+        assert_eq!(report["meta_regression"]["status"],"RANDOM_EFFECTS_META_REGRESSION_COMPUTED");
+        assert_eq!(report["meta_regression"]["protocol_reference"],"PROTOCOL-SECTION-5");
+        assert_eq!(report["publication_bias"]["tests"]["study_count"],20);
+        assert_eq!(report["study_trace"][0]["subgroup_assignments"]["stage"],"EARLY");
+        assert_eq!(report["study_trace"][0]["moderator_values"]["mean_age"],0.0);
+        assert_eq!(report["certainty_interpretation"],"NOT_AUTOMATICALLY_UPDATED; GRADE judgement remains reviewer-entered");
     }
 
     #[test]
@@ -1020,6 +1082,9 @@ mod tests {
         assert_eq!(output["meta_analysis"]["study_count"], 1);
         assert_eq!(output["meta_analysis"]["status"], "SINGLE_STUDY_NO_POOLING");
         assert_eq!(output["meta_analysis"]["prediction_interval_95"]["status"], "NOT_ESTIMABLE_FROM_ONE_STUDY");
+        assert_eq!(output["meta_analysis"]["subgroup_analysis"]["status"], "NOT_REQUESTED");
+        assert_eq!(output["meta_analysis"]["meta_regression"]["status"], "NOT_REQUESTED");
+        assert_eq!(output["meta_analysis"]["publication_bias"]["tests"]["status"], "NOT_COMPUTED_FEWER_THAN_TEN_STUDIES");
         assert_eq!(output["meta_analysis"]["sensitivity_analysis"]["status"], "NOT_COMPUTED_FEWER_THAN_THREE_STUDIES");
         assert_eq!(output["appraisal"]["final_certainty"], "MODERATE");
         assert_eq!(output["translation_pipeline"]["next_eligible_stage"], "TARGET_VALIDATION");
@@ -1028,7 +1093,13 @@ mod tests {
         assert_eq!(output["provenance_boundary"]["synthetic_source_override_used"], true);
         assert!(output["researcher_summary"].as_str().unwrap().contains("one study (no pooling)"));
         assert!(output["researcher_summary"].as_str().unwrap().contains("not clinical recommendations"));
+        assert!(output["researcher_summary"].as_str().unwrap().contains("prediction interval not estimable from one study"));
+        assert!(output["researcher_summary"].as_str().unwrap().contains("small-study effects tests withheld below ten studies"));
         assert_eq!(output["researcher_report"]["quantitative_synthesis"]["study_count"], 1);
+        assert!(output["researcher_report"]["quantitative_synthesis"]["human_readable_diagnostics_summary"].as_str().unwrap().contains("subgroup analysis not requested"));
+        assert_eq!(output["researcher_report"]["quantitative_synthesis"]["subgroup_analysis"]["status"], "NOT_REQUESTED");
+        assert_eq!(output["researcher_report"]["quantitative_synthesis"]["meta_regression"]["status"], "NOT_REQUESTED");
+        assert_eq!(output["researcher_report"]["quantitative_synthesis"]["publication_bias"]["tests"]["status"], "NOT_COMPUTED_FEWER_THAN_TEN_STUDIES");
         assert_eq!(output["researcher_report"]["translational_research"]["execution_performed"], false);
         assert!(build_clinical_research_workspace_json(
             &input.to_string(), registry_raw, &report_raw, false

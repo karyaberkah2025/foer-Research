@@ -81,24 +81,61 @@ Method references:
 
 ### 5. Outcome-level evidence synthesis
 
-The workspace computes a DerSimonian-Laird random-effects inverse-variance meta-analysis for:
-- risk ratios, odds ratios, and hazard ratios (input estimates on the ratio scale; standard errors on the log scale)
-- mean differences
-- standardized mean differences
+The workspace validates a one-to-one mapping between each meta-analysis study result and the selected outcome's GRADE evidence-set record. It requires matching result/source IDs, effect estimate, effect measure, and sample size, plus positive finite standard errors. Supported effect measures are risk ratio, odds ratio, hazard ratio (ratio estimates with standard errors on the log scale), mean difference, and standardized mean difference.
 
-It checks that every pooled result maps one-to-one to a GRADE evidence-set result, has the same source ID, effect estimate, sample size, and declared effect measure, and has a positive finite standard error.
+For two or more studies, the primary model remains DerSimonian-Laird random-effects inverse-variance pooling. It reports the pooled effect, Cochran's Q, I-squared, tau-squared, and a modified Hartung-Knapp Student-t confidence interval. A single study is returned as `SINGLE_STUDY_NO_POOLING`, never as a meta-analysis. Quantitative results do not alter GRADE certainty and are not clinical recommendations.
 
-With two or more study results, it reports the pooled estimate, 95% normal-approximation confidence interval, Cochran's Q, I-squared, and tau-squared. A single study is explicitly returned as `SINGLE_STUDY_NO_POOLING`; it is never mislabeled as a meta-analysis. It does not change GRADE certainty. It reports a normal-approximation prediction interval only when at least five studies are available, explicitly labels the normal multiplier limitation, and computes a leave-one-study-out refit diagnostic when at least three studies are available. These are descriptive diagnostics, not substitutes for protocol-defined sensitivity analyses. It still does not implement Hartung-Knapp adjustment, subgroup analysis, small-study effects, or publication-bias testing. Clinical comparability still requires reviewer judgement.
+### 6. Prediction interval, subgroup analysis, and meta-regression
 
-### 6. Meta-analysis uncertainty and influence diagnostics
+The 95% prediction interval is aligned to the selected modified Hartung-Knapp confidence-interval method. For at least five studies it uses:
 
-The outcome synthesis reports the existing DerSimonian-Laird pooled estimate and heterogeneity statistics, plus two bounded diagnostics:
-- A normal-approximation 95% prediction interval is reported only for five or more studies. It is clearly labeled as a normal approximation, not a small-sample t-based interval; fewer than five studies produces an explicit not-reported status, and one study is marked not estimable.
-- Leave-one-study-out analysis refits the DerSimonian-Laird model after omitting each study, when at least three studies are available. With fewer than three, it returns an explicit not-computed status, including a single-study record.
+`M ± t_(k-1,0.975) × sqrt(tau_squared + SE_HKSJ(M)^2)`
 
-These diagnostics do not establish clinical comparability, explain why a study is influential, change GRADE certainty, or replace pre-specified sensitivity analyses. The engine still does not implement Hartung-Knapp adjustment, subgroup analysis, small-study effects, or publication-bias testing.
+where `k` is the number of studies, `M` is the random-effects mean, and `SE_HKSJ(M)` is the modified Hartung-Knapp standard error. Ratio-scale bounds are exponentiated for display. One study is not estimable; fewer than five studies receive an explicit withheld status. The method and degrees of freedom are emitted in the report.
 
-## 7. Disease-registry expansion
+Optional pre-specified subgroup analysis is supplied under `meta_analysis.subgroup_analysis`:
+- `pre_specified: true`, a non-empty `protocol_reference`, a study-level `variable`, and optional `minimum_studies_per_group` (default 2; accepted range 1–1000).
+- Every study supplies the selected subgroup label as `meta_analysis.studies[].subgroups.<variable>`.
+- Subgroups with two or more studies are pooled with random-effects inverse-variance weights and modified Hartung-Knapp intervals. A single-study subgroup is retained as `SINGLE_STUDY_NO_POOLING` with its within-study standard error and Wald interval, consistent with the Cochrane Q-interaction algorithm; it is not represented as a random-effects pool.
+- Between-subgroup differences are tested directly using a Cochran Q-interaction test across subgroup summaries, weighted by the inverse squared subgroup standard errors (HKSJ for multi-study subgroups; within-study SE for a single-study subgroup), with an I-squared description. The engine never infers interaction by comparing within-group p-values.
+
+Optional random-effects meta-regression is supplied under `meta_analysis.meta_regression`:
+- `pre_specified: true`, a non-empty `protocol_reference`, and one to three moderator declarations.
+- Continuous moderators use `type: "CONTINUOUS"`; categorical moderators use `type: "CATEGORICAL"` with deterministic reference-level dummy coding.
+- Each study supplies its values under `meta_analysis.studies[].moderators.<name>`.
+- The model uses a generalized DerSimonian-Laird method-of-moments estimate of residual tau-squared, weighted least squares, modified Knapp-Hartung coefficient inference, and an omnibus moderator F test.
+- The default minimum is ten studies per expanded moderator parameter. Underpowered, singular, or non-finite models are withheld or rejected rather than reported as valid estimates.
+
+Both analyses are study-level observational investigations. Confounding, ecological bias, model misspecification, multiple testing, and uneven moderator distributions can produce misleading results. They require scientific rationale and protocol pre-specification. Neither changes GRADE certainty or replaces human assessment.
+
+### 7. Small-study effects and publication-bias assessment
+
+The workspace always retains funnel-plot coordinates (study effect on the analysis scale and standard error). Statistical asymmetry tests are withheld unless there are at least ten studies and the largest-to-smallest within-study variance ratio exceeds four. The latter is an operational precision-spread check; it is not proof that a funnel plot is informative.
+
+Effect-specific regression methods are selected to avoid known mathematical coupling:
+- Mean difference: weighted Egger regression of study effect on its standard error.
+- Standardized mean difference: weighted Pustejovsky-Rodgers regression; study records must include `group_sizes.treatment_n` and `group_sizes.control_n`, and their sum must match the validated study sample size.
+- Odds ratio: Harbord score regression and Peters weighted regression; study records must include integer `binary_data.treatment_events`, `binary_data.treatment_total`, `binary_data.control_events`, and `binary_data.control_total`, with totals matching the validated sample size.
+- Risk ratio: Harbord score regression using the same validated 2×2 event counts.
+- Hazard ratio: a survival-specific Debray-Riley D-FIV regression is used, regressing log hazard ratio on inverse total event count with inverse-variance weights. Study records must include integer `survival_data.total_events`, greater than zero and no larger than the validated sample size. Generic Egger regression on standard error is not substituted for censored survival data.
+- Other unsupported inputs: no effect-specific regression is claimed; the report retains funnel data and the supplementary Begg-Mazumdar statistic when eligible.
+
+The per-study `study_trace` preserves the study-level subgroup assignments, moderator values, group sizes, binary 2×2 counts, and survival total-event counts when supplied. These fields are the data used by the optional analyses and allow a reviewer to reproduce or challenge the corresponding subgroup, meta-regression, and asymmetry calculations. Missing optional inputs are explicitly represented as null; they are not inferred. 
+
+The funnel-plot payload includes the random-effects summary marker, study coordinates (effect on analysis scale and standard error), and 90%, 95%, and 99% theoretical significance contours centered on the null effect (zero on the analysis scale). Ratio measures remain on the log scale for plotting. Contours are not centered on the pooled estimate. The payload is plotting data, not an automatically interpreted visual diagnosis.
+
+Begg-Mazumdar is reported as a supplementary, lower-priority diagnostic, not as the preferred primary test. It correlates standardized study effects (centered on the inverse-variance fixed-effect estimate and scaled by the variance of each study effect minus the variance of that estimate) with the within-study variances using Kendall tau-b. The output records each test's method, statistic, degrees of freedom, p-value, or explicit not-estimable/not-applicable reason. Overall status distinguishes a completed effect-specific test from a partially assessed analysis where required study-level inputs were not supplied. A small-study-effects signal is not proof of publication bias; non-significance does not rule out missing evidence. True heterogeneity, methodological differences, artefacts, and chance are alternative explanations. The tests do not replace registry searches, source-recovery work, or ROB-ME assessment, and they never change GRADE certainty.
+
+### 8. Leave-one-study-out influence diagnostic
+
+Leave-one-study-out analysis refits the DerSimonian-Laird model after omitting each study when at least three studies are available. With fewer than three, it returns an explicit not-computed status. This is an influence diagnostic, not a substitute for protocol-defined sensitivity analyses.
+
+References:
+- Cochrane Handbook for Systematic Reviews of Interventions, v6.5.1, Chapter 10 and Technical Supplement to Chapter 10 (updated October 2026): https://www.cochrane.org/authors/handbooks-and-manuals/handbook/current/chapter-10 and https://www.cochrane.org/authors/handbooks-and-manuals/handbook/current/technical-supplement-chapter-10-statistical-algorithms
+- Cochrane Handbook v6.5.1, Chapter 13, risk of bias due to missing evidence: https://www.cochrane.org/authors/handbooks-and-manuals/handbook/current/chapter-13
+- Stata `meta bias` methods and formulas, Harbord and Peters score/regression tests: https://www.stata.com/manuals/metametabias.pdf
+
+## 9. Disease-registry expansion
 
 The canonical source-backed registry has been expanded from 9 to 15 diseases, 15 to 21 targets, and 13 to 19 registered sources. Six new disease areas were added: breast cancer, colorectal cancer, type 2 diabetes, coronary artery disease, tuberculosis, and rheumatoid arthritis. Each new disease and target is linked to registered HTTPS sources, with subtype and safety boundaries retained. The six new disease records remain `PENDING_HUMAN_SOURCE_REVIEW`; source linkage is not represented as completed expert clinical review.
 
