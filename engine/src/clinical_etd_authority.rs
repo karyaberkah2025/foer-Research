@@ -22,6 +22,7 @@ const SIGNATURE_BUNDLE_SCHEMA: &str = "MIZAN-ETD-PANEL-SIGNATURE-BUNDLE-v1";
 const RECORD_SCHEMA: &str = "MIZAN-CLINICAL-ETD-AUTHENTICATED-RECORD-v1";
 const MAX_REGISTRY_MEMBERS: usize = 1000;
 const MAX_REGISTRY_LIFETIME_MS: u64 = 90 * 24 * 60 * 60 * 1000;
+const MAX_CHALLENGE_AGE_MS: u64 = 24 * 60 * 60 * 1000;
 
 #[derive(Clone)]
 struct Credential {
@@ -425,7 +426,7 @@ fn member_payload_bytes(
     context: &EtDContext,
     registry: &VerifiedRegistry,
     credential: &Credential,
-    signed_at_unix_ms: u64,
+    challenge_issued_at_unix_ms: u64,
 ) -> Result<Vec<u8>, String> {
     let members = context.report["panel"]["panel_members"].as_array()
         .ok_or_else(|| "validated EtD report panel_members is missing".to_string())?;
@@ -438,13 +439,13 @@ fn member_payload_bytes(
     if credential.status != "ACTIVE" {
         return Err(format!("panel credential {} is not ACTIVE", credential.member_id));
     }
-    if signed_at_unix_ms < credential.valid_from_unix_ms
-        || signed_at_unix_ms > credential.valid_until_unix_ms
-        || signed_at_unix_ms < registry.issued_at_unix_ms
-        || signed_at_unix_ms > registry.expires_at_unix_ms {
+    if challenge_issued_at_unix_ms < credential.valid_from_unix_ms
+        || challenge_issued_at_unix_ms > credential.valid_until_unix_ms
+        || challenge_issued_at_unix_ms < registry.issued_at_unix_ms
+        || challenge_issued_at_unix_ms > registry.expires_at_unix_ms {
         return Err(format!("panel credential {} is not valid at the asserted signature time", credential.member_id));
     }
-    if signed_at_unix_ms > now_unix_ms().saturating_add(5 * 60 * 1000) {
+    if challenge_issued_at_unix_ms > now_unix_ms().saturating_add(5 * 60 * 1000) {
         return Err(format!("panel member {} signature time is more than five minutes in the future", credential.member_id));
     }
     let criteria = context.report["criteria"].as_array()
@@ -488,7 +489,7 @@ fn member_payload_bytes(
             "decision_status": panel["decision_status"],
             "recommendation": panel["recommendation"]
         },
-        "signed_at_unix_ms": signed_at_unix_ms,
+        "challenge_issued_at_unix_ms": challenge_issued_at_unix_ms,
         "attestation_scope": "ATTESTS_THIS_MEMBER_RECORD_AND_DECLARED_VOTE; NOT_A_SEPARATE_APPROVAL_WHEN_THE_MEMBER_VOTED_AGAINST"
     });
     serde_json::to_vec(&payload)
@@ -537,8 +538,8 @@ fn verify_signature_bundle(
     for row in signature_rows {
         require_exact_keys(
             row,
-            &["member_id", "credential_id", "key_fingerprint_sha256", "signed_at_unix_ms", "signature_hex"],
-            &["member_id", "credential_id", "key_fingerprint_sha256", "signed_at_unix_ms", "signature_hex"],
+            &["member_id", "credential_id", "key_fingerprint_sha256", "challenge_issued_at_unix_ms", "signature_hex"],
+            &["member_id", "credential_id", "key_fingerprint_sha256", "challenge_issued_at_unix_ms", "signature_hex"],
             "EtD member signature"
         )?;
         let member_id = required_text(row, "member_id", "EtD member signature")?.to_string();
@@ -553,7 +554,7 @@ fn verify_signature_bundle(
         return Err("EtD panel signature bundle omits one or more required member signatures".into());
     }
     let mut verified_signers = Vec::new();
-    let mut common_signed_at_unix_ms: Option<u64> = None;
+    let mut common_challenge_issued_at_unix_ms: Option<u64> = None;
     for member_id in &required_ids {
         let credential = registry.credentials.get(member_id)
             .ok_or_else(|| format!("organization credential registry has no entry for eligible panel member {member_id}"))?;
@@ -568,13 +569,13 @@ fn verify_signature_bundle(
         if required_text(row, "key_fingerprint_sha256", member_id)? != credential.key_fingerprint_sha256 {
             return Err(format!("member {member_id} signature public-key fingerprint mismatch"));
         }
-        let signed_at = required_u64(row, "signed_at_unix_ms", member_id)?;
-        if let Some(first_signed_at) = common_signed_at_unix_ms {
+        let signed_at = required_u64(row, "challenge_issued_at_unix_ms", member_id)?;
+        if let Some(first_signed_at) = common_challenge_issued_at_unix_ms {
             if signed_at != first_signed_at {
                 return Err("all required EtD panel members must sign the same challenge timestamp".into());
             }
         } else {
-            common_signed_at_unix_ms = Some(signed_at);
+            common_challenge_issued_at_unix_ms = Some(signed_at);
         }
         let signature_hex = required_text(row, "signature_hex", member_id)?;
         if decode_hex(signature_hex)?.len() != 64 {
@@ -595,16 +596,16 @@ fn verify_signature_bundle(
             "key_fingerprint_sha256": credential.key_fingerprint_sha256,
             "role": panel_member["role"],
             "vote": panel_member["vote"],
-            "signed_at_unix_ms": signed_at,
+            "challenge_issued_at_unix_ms": signed_at,
             "signature_sha256": digest(&decode_hex(signature_hex)?),
             "signature_status": "ED25519_SIGNATURE_VALID"
         }));
     }
-    let common_signed_at_unix_ms = common_signed_at_unix_ms
+    let common_challenge_issued_at_unix_ms = common_challenge_issued_at_unix_ms
         .ok_or_else(|| "EtD panel signature bundle contains no signer timestamp".to_string())?;
     Ok(json!({
         "status": "ALL_REQUIRED_ETD_PANEL_MEMBER_SIGNATURES_VALID",
-        "common_signed_at_unix_ms": common_signed_at_unix_ms,
+        "common_challenge_issued_at_unix_ms": common_challenge_issued_at_unix_ms,
         "required_signature_count": required_ids.len(),
         "verified_signature_count": verified_signers.len(),
         "credential_registry_id": registry.registry_id,
@@ -630,9 +631,9 @@ pub fn create_signing_challenge_json(
         decision_raw, workspace_raw, verified_source_reports_raw,
         disease_registry_raw, allow_synthetic
     )?;
-    let signed_at_unix_ms = now_unix_ms();
+    let challenge_issued_at_unix_ms = now_unix_ms();
     let registry = verify_registry_envelope(
-        credential_envelope_raw, authority_public_key_pem, Some(signed_at_unix_ms)
+        credential_envelope_raw, authority_public_key_pem, Some(challenge_issued_at_unix_ms)
     )?;
     let required_ids = required_member_ids(&context.report)?;
     let mut signature_payloads = Vec::new();
@@ -642,7 +643,7 @@ pub fn create_signing_challenge_json(
         if credential.status != "ACTIVE" {
             return Err(format!("eligible panel member {member_id} has a revoked/inactive credential"));
         }
-        let payload = member_payload_bytes(&context, &registry, credential, signed_at_unix_ms)?;
+        let payload = member_payload_bytes(&context, &registry, credential, challenge_issued_at_unix_ms)?;
         let panel_members = context.report.get("panel").and_then(|panel| panel.get("panel_members"))
             .and_then(Value::as_array)
             .ok_or_else(|| "validated EtD report is missing panel_members".to_string())?;
@@ -655,7 +656,7 @@ pub fn create_signing_challenge_json(
             "key_fingerprint_sha256": credential.key_fingerprint_sha256,
             "role": panel_member["role"],
             "vote": panel_member["vote"],
-            "signed_at_unix_ms": signed_at_unix_ms,
+            "challenge_issued_at_unix_ms": challenge_issued_at_unix_ms,
             "payload_sha256": digest(&payload),
             "payload_hex": crate::authority::hex_encode(&payload)
         }));
@@ -680,7 +681,7 @@ pub fn create_signing_challenge_json(
         "decision_id": context.decision_id,
         "workspace_id": context.workspace_id,
         "outcome_id": context.report["outcome_id"],
-        "signed_at_unix_ms": signed_at_unix_ms,
+        "challenge_issued_at_unix_ms": challenge_issued_at_unix_ms,
         "input_digests": {
             "decision_sha256": context.decision_sha256,
             "workspace_sha256": context.workspace_sha256,
@@ -714,15 +715,20 @@ pub fn verify_signed_etd_decision_json(
         decision_raw, workspace_raw, verified_source_reports_raw,
         disease_registry_raw, allow_synthetic
     )?;
+    let verified_at_unix_ms = now_unix_ms();
     let registry = verify_registry_envelope(
-        credential_envelope_raw, authority_public_key_pem, None
+        credential_envelope_raw, authority_public_key_pem, Some(verified_at_unix_ms)
     )?;
     let bundle: Value = serde_json::from_str(signature_bundle_raw)
         .map_err(|error| format!("invalid EtD panel signature bundle JSON: {error}"))?;
     let signature_verification = verify_signature_bundle(&context, &registry, &bundle)?;
-    let created_at_unix_ms = signature_verification.get("common_signed_at_unix_ms")
+    let challenge_issued_at_unix_ms = signature_verification.get("common_challenge_issued_at_unix_ms")
         .and_then(Value::as_u64)
-        .ok_or_else(|| "verified EtD panel signatures do not expose a common signed timestamp".to_string())?;
+        .ok_or_else(|| "verified EtD panel signatures do not expose a common challenge timestamp".to_string())?;
+    if verified_at_unix_ms.saturating_sub(challenge_issued_at_unix_ms) > MAX_CHALLENGE_AGE_MS {
+        return Err("EtD panel signing challenge has expired; issue fresh member signing payloads".into());
+    }
+    let created_at_unix_ms = verified_at_unix_ms;
     let mut artifact = json!({
         "schema_id": RECORD_SCHEMA,
         "schema_version": 1,
@@ -846,9 +852,13 @@ pub fn verify_stored_signed_record_json(
     let bundle = record.get("signature_bundle")
         .ok_or_else(|| "stored EtD record has no signature_bundle".to_string())?;
     let verification = verify_signature_bundle(&context, &registry, bundle)?;
-    if record.get("created_at_unix_ms").and_then(Value::as_u64)
-        != verification.get("common_signed_at_unix_ms").and_then(Value::as_u64) {
-        return Err("stored EtD record creation time is not the common timestamp signed by every panel member".into());
+    let challenge_issued_at_unix_ms = verification.get("common_challenge_issued_at_unix_ms")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| "stored EtD signature verification has no common challenge timestamp".to_string())?;
+    let created_at_unix_ms = required_u64(&record, "created_at_unix_ms", "stored signed EtD record")?;
+    if created_at_unix_ms < challenge_issued_at_unix_ms
+        || created_at_unix_ms > now_unix_ms().saturating_add(5 * 60 * 1000) {
+        return Err("stored EtD record creation timestamp is inconsistent with its signed challenge".into());
     }
     if record.get("outcome_id") != Some(&context.report["outcome_id"]) {
         return Err("stored EtD record outcome_id does not match the replayed EtD validation report".into());
@@ -1038,7 +1048,7 @@ pub(crate) mod tests {
                 "member_id": member_id,
                 "credential_id": challenge_row["credential_id"],
                 "key_fingerprint_sha256": challenge_row["key_fingerprint_sha256"],
-                "signed_at_unix_ms": challenge_row["signed_at_unix_ms"],
+                "challenge_issued_at_unix_ms": challenge_row["challenge_issued_at_unix_ms"],
                 "signature_hex": signature_hex
             }));
         }
