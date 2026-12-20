@@ -442,6 +442,16 @@ def self_test():
         assert source_mode == "LOCAL_CACHE"
         assert copied_pdb.read_bytes() == cached_pdb
         assert digest == hashlib.sha256(cached_pdb).hexdigest()
+        (cache_dir / "1M17.pdb.sha256").write_text("0" * 64, encoding="ascii")
+        try:
+            download_pdb(
+                "https://files.rcsb.org/download/1M17.pdb",
+                Path(tmp) / "tampered-1M17.pdb", cache_dir=cache_dir, offline=True
+            )
+        except RuntimeError as error:
+            assert "local PDB cache digest mismatch" in str(error)
+        else:
+            raise AssertionError("offline mode must reject a cache with a mismatched digest")
         try:
             download_pdb(
                 "https://files.rcsb.org/download/3PP0.pdb",
