@@ -739,6 +739,19 @@ jobs:
           assert any(row["dossier_id"] == dossier["dossier_id"] for row in history["dossiers"])
           print("source-bound clinical hypotheses, zero fabricated evidence, human-readable report, byte-bound registry provenance, and ledger persistence verified")
           PY
+      - name: Upload clinical hypothesis discovery dossier and report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mizan-clinical-hypothesis-discovery
+          path: |
+            engine/.mizan/clinical-hypothesis-discovery.json
+            engine/.mizan/clinical-hypothesis-discovery-dossier.json
+            engine/.mizan/clinical-hypothesis-discovery-report.md
+            engine/.mizan/clinical-hypothesis-discovery-ledger-verify.json
+            engine/.mizan/clinical-hypothesis-discovery-ledger-history.json
+          if-no-files-found: warn
+          retention-days: 30
       - name: Reproduce published EGFR mutant assay triage and persist lead dossier
         shell: bash
         run: |
