@@ -1,6 +1,7 @@
 use crate::{capability_assurance::{evaluate_claim, AssuranceReport, AssuranceStatus, CapabilityClaim, HumanDisposition}, authority, discovery::SequenceConjecture, formalization::SequenceProofReport, model::{HumanDecision, VerificationReport}, research::{ResearchDossier, ResearchHumanDecision}};
 use rusqlite::{params, types::ValueRef, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::path::Path;
 
@@ -895,9 +896,9 @@ impl Ledger {
             [decision_id],
             |row| Ok((row.get(0)?, row.get(1)?))
         ).optional().map_err(|error| format!("cannot check prior EtD decision identity: {error}"))?;
-        if let Some((existing_digest, existing_json)) = existing {
-            if existing_digest == record_sha256 && existing_json == record_raw {
-                return Ok(existing_digest);
+        if let Some((existing_chain_digest, existing_json)) = existing {
+            if existing_json == record_raw {
+                return Ok(existing_chain_digest);
             }
             return Err(format!("EtD decision_id {decision_id} is already recorded with different signed content"));
         }
