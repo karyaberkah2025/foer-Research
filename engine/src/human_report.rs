@@ -317,8 +317,17 @@ pub fn research_dossier_report(dossier: &ResearchDossier) -> String {
     out.push_str(&format!("Mekanisme kausal: {}\nPerancu: {}\nBatas generalisasi: {}\n\n",
         mechanism, confounders, generalization));
 
+    out.push_str("6. METRIK EPISTEMIK — TIDAK BOLEH DICAMPUR\n");
+    out.push_str("Prediction confidence : NOT_ESTIMABLE (tidak ada model prediksi terkalibrasi pada dossier ini).\n");
+    out.push_str("Statistical confidence: NOT_ESTIMABLE (desain sampling dan model ketidakpastian belum tersedia).\n");
+    out.push_str("Evidence strength     : NOT_GRADED_BY_GENERAL_DOSSIER (lihat penilaian domain-spesifik bila tersedia).\n");
+    out.push_str("Reproducibility       : NOT_VERIFIED_BY_REPORT_RENDERER (periksa artefak dan research-verify).\n");
+    out.push_str("Formal verification   : NOT_RECORDED_IN_THIS_DOSSIER (Lean hanya berlaku untuk klaim yang diformalkan).\n");
+    out.push_str("Calibration           : NOT_CALIBRATED.\n");
+    out.push_str("Angka akurasi empiris hanya boleh dihitung dari prediksi teruji dengan ground truth dan protokol evaluasi yang jelas.\n\n");
+
     if let Some(profile) = dossier.accuracy_profile.as_ref() {
-        out.push_str("6. PROFIL AKURASI DAN BATAS PENGGUNAAN\n");
+        out.push_str("7. PROFIL AKURASI DAN BATAS PENGGUNAAN\n");
         out.push_str(&format!("Identitas/struktur: {}\nPerhitungan/deskriptor: {}\nAktivitas biologis: {}\nDosis manusia: {}\nEfikasi/keamanan klinis: {}\n",
             profile.structure_or_identity, profile.descriptors_or_calculations, profile.biological_activity,
             profile.human_dose, profile.clinical_efficacy_safety));
@@ -326,12 +335,12 @@ pub fn research_dossier_report(dossier: &ResearchDossier) -> String {
         out.push_str("Skor akurasi 0–100%: NOT_ESTIMABLE dari profil ini saja; skor memerlukan data validasi independen dan kalibrasi yang sesuai.\n");
         out.push_str(&format!("Batas penggunaan: {}\nCatatan: {}\n\n", profile.use_boundary, profile.researcher_note));
     } else {
-        out.push_str("6. UKURAN AKURASI\n");
+        out.push_str("7. UKURAN AKURASI\n");
         out.push_str("Skor akurasi 0–100%: NOT_ESTIMABLE tanpa dataset validasi, ground truth, dan metode kalibrasi yang sesuai.\n\n");
     }
 
     if let Some(plan) = dossier.drug_development.as_ref() {
-        out.push_str("7. RENCANA PENGEMBANGAN KANDIDAT\n");
+        out.push_str("8. RENCANA PENGEMBANGAN KANDIDAT\n");
         out.push_str(&format!("Penyakit: {}\nKebutuhan medis yang belum terpenuhi: {}\nKandidat: {} ({})\nIdentitas kandidat: {}\nTahap: {}\nStatus penggunaan manusia: {}\nJumlah kandidat dalam analisis: {}\n",
             plan.target_disease, plan.unmet_medical_need, plan.candidate_name, plan.candidate_id,
             plan.candidate_identity_status, plan.development_stage, plan.human_use_status,
@@ -370,7 +379,7 @@ pub fn research_dossier_report(dossier: &ResearchDossier) -> String {
         out.push_str("\n");
     }
 
-    out.push_str("8. KESIMPULAN DAN BATAS EPISTEMIK\n");
+    out.push_str("9. KESIMPULAN DAN BATAS EPISTEMIK\n");
     out.push_str(&dossier.analysis.epistemic_limit);
     out.push_str("\n\nHuman authorization tidak diperlukan untuk melanjutkan eksplorasi atau menyimpan temuan lokal. ");
     out.push_str("Independent verification menentukan apa yang benar-benar telah diuji. ");
@@ -535,6 +544,9 @@ mod tests {
         assert!(report.contains("p. 3"));
         assert!(report.contains("PENDING_OPTIONAL_HUMAN_DISPOSITION"));
         assert!(report.contains("Skor akurasi 0–100%: NOT_ESTIMABLE"));
+        assert!(report.contains("Prediction confidence : NOT_ESTIMABLE"));
+        assert!(report.contains("Evidence strength     : NOT_GRADED_BY_GENERAL_DOSSIER"));
+        assert!(report.contains("Calibration           : NOT_CALIBRATED"));
         assert!(report.contains("Independent verification menentukan"));
         assert!(!report.contains("Human review is mandatory"));
     }
