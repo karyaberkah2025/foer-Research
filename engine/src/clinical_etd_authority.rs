@@ -1073,6 +1073,14 @@ pub(crate) mod tests {
         bundle
     }
 
+    fn recompute_record_digest(record: &mut Value) {
+        if let Some(object) = record.as_object_mut() {
+            object.remove("record_sha256");
+        }
+        let bytes = serde_json::to_vec(record).unwrap();
+        record["record_sha256"] = json!(digest(&bytes));
+    }
+
     pub(crate) fn make_signed_test_record_for_ledger() -> (Value, String, PathBuf) {
         let directory = std::env::temp_dir().join(format!(
             "mizan-etd-ledger-fixture-{}-{}", std::process::id(), now_unix_ms()
@@ -1130,6 +1138,20 @@ pub(crate) mod tests {
         assert!(verify_stored_signed_record_json(&tampered_record.to_string(), &root_public, true)
             .unwrap_err().contains("input digest mismatch"));
 
+        let mut forged_authority_metadata = record.clone();
+        forged_authority_metadata["treatment_or_experiment_execution_authorized"] = json!(true);
+        recompute_record_digest(&mut forged_authority_metadata);
+        assert!(verify_stored_signed_record_json(
+            &forged_authority_metadata.to_string(), &root_public, true
+        ).unwrap_err().contains("governance boundary metadata"));
+
+        let mut forged_identity_metadata = record.clone();
+        forged_identity_metadata["real_world_identity_status"] = json!("CIVIL_IDENTITY_AUTHENTICATED");
+        recompute_record_digest(&mut forged_identity_metadata);
+        assert!(verify_stored_signed_record_json(
+            &forged_identity_metadata.to_string(), &root_public, true
+        ).unwrap_err().contains("governance boundary metadata"));
+
         let mut tampered = decision.clone();
         let mut value: Value = serde_json::from_str(&tampered).unwrap();
         value["criteria"][0]["rationale"] = json!("altered after member signing");
@@ -1149,6 +1171,25 @@ pub(crate) mod tests {
         ));
         let (decision, workspace, reports, disease, envelope, member_keys, root_public) =
             signed_test_inputs(&directory);
+
+        let mut duplicate_key_registry: Value = serde_json::from_str(&envelope).unwrap()["registry"].clone();
+        duplicate_key_registry["members"][1]["public_key_pem"] =
+            duplicate_key_registry["members"][0]["public_key_pem"].clone();
+        duplicate_key_registry["members"][1]["key_fingerprint_sha256"] =
+            duplicate_key_registry["members"][0]["key_fingerprint_sha256"].clone();
+        assert!(validate_registry_structure(&duplicate_key_registry).unwrap_err()
+            .contains("same Ed25519 public key"));
+
+        let mut bad_fingerprint_registry: Value = serde_json::from_str(&envelope).unwrap()["registry"].clone();
+        bad_fingerprint_registry["members"][0]["key_fingerprint_sha256"] = json!("0".repeat(64));
+        assert!(validate_registry_structure(&bad_fingerprint_registry).unwrap_err()
+            .contains("public-key fingerprint mismatch"));
+
+        let mut unknown_field_registry: Value = serde_json::from_str(&envelope).unwrap()["registry"].clone();
+        unknown_field_registry["unreviewed_policy"] = json!("silently ignored?");
+        assert!(validate_registry_structure(&unknown_field_registry).unwrap_err()
+            .contains("unsupported field"));
+
         let mut bundle = signed_bundle(
             &decision, &workspace, &reports, &disease, &envelope, &member_keys, &root_public
         );
