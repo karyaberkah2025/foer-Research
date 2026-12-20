@@ -22,6 +22,7 @@ mod clinical_research_workspace;
 mod clinical_meta_analysis_extensions;
 mod clinical_data_extraction;
 mod clinical_etd;
+mod clinical_etd_authority;
 mod systematic_review_prisma;
 mod systematic_review_decisions;
 mod systematic_review_reconciliation;
@@ -722,6 +723,183 @@ fn run_cli() -> i32 {
             println!("ASSURANCE LEDGER RECORD SHA-256: {record_sha256}");
             println!("ASSURANCE STATUS: {:?}", assurance.status);
             if assurance.status == capability_assurance::AssuranceStatus::Pass { 0 } else { 1 }
+        }
+        "clinical-etd-credential-registry-payload" => {
+            if args.len() != 2 {
+                eprintln!("clinical-etd-credential-registry-payload syntax: clinical-etd-credential-registry-payload <credential-registry.json>");
+                return 2;
+            }
+            let raw = match std::fs::read_to_string(&args[1]) {
+                Ok(value) => value,
+                Err(error) => { eprintln!("cannot read panel credential registry {}: {error}", args[1]); return 2; }
+            };
+            match clinical_etd_authority::credential_registry_signing_payload_json(&raw) {
+                Ok(report) => { println!("{}", serde_json::to_string_pretty(&report).unwrap()); 0 }
+                Err(error) => { eprintln!("panel credential registry rejected: {error}"); 1 }
+            }
+        }
+        "clinical-etd-signing-payload" => {
+            if args.len() != 5 && args.len() != 6 {
+                eprintln!("clinical-etd-signing-payload syntax: clinical-etd-signing-payload <decision.json> <workspace.json> <verified-source-reports.json> <signed-credential-registry.json> [--allow-synthetic-fixtures]");
+                return 2;
+            }
+            let allow_synthetic = args.len() == 6 && args[5] == "--allow-synthetic-fixtures";
+            if args.len() == 6 && !allow_synthetic {
+                eprintln!("unsupported clinical-etd-signing-payload option {}; expected --allow-synthetic-fixtures", args[5]);
+                return 2;
+            }
+            if allow_synthetic && !cfg!(debug_assertions) {
+                eprintln!("--allow-synthetic-fixtures is disabled in optimized release builds");
+                return 2;
+            }
+            let decision_raw = match std::fs::read_to_string(&args[1]) {
+                Ok(value) => value, Err(error) => { eprintln!("cannot read EtD decision {}: {error}", args[1]); return 2; }
+            };
+            let workspace_raw = match std::fs::read_to_string(&args[2]) {
+                Ok(value) => value, Err(error) => { eprintln!("cannot read clinical workspace {}: {error}", args[2]); return 2; }
+            };
+            let reports_raw = match std::fs::read_to_string(&args[3]) {
+                Ok(value) => value, Err(error) => { eprintln!("cannot read verified source reports {}: {error}", args[3]); return 2; }
+            };
+            let envelope_raw = match std::fs::read_to_string(&args[4]) {
+                Ok(value) => value, Err(error) => { eprintln!("cannot read signed panel credential registry {}: {error}", args[4]); return 2; }
+            };
+            let disease_registry_path = engine_dir.join("corpus/disease_research_targets.json");
+            let disease_registry_raw = match std::fs::read_to_string(&disease_registry_path) {
+                Ok(value) => value, Err(error) => { eprintln!("cannot read disease registry {}: {error}", disease_registry_path.display()); return 2; }
+            };
+            let authority_public_key = authority::trusted_public_key_pem();
+            match clinical_etd_authority::create_signing_challenge_json(
+                &decision_raw, &workspace_raw, &reports_raw, &disease_registry_raw,
+                &envelope_raw, &authority_public_key, allow_synthetic
+            ) {
+                Ok(report) => { println!("{}", serde_json::to_string_pretty(&report).unwrap()); 0 }
+                Err(error) => { eprintln!("EtD member signing challenge rejected: {error}"); 1 }
+            }
+        }
+        "clinical-etd-signature-verify" | "clinical-etd-approve" => {
+            if args.len() != 6 && args.len() != 7 {
+                eprintln!("{command} syntax: {command} <decision.json> <workspace.json> <verified-source-reports.json> <signed-credential-registry.json> <member-signature-bundle.json> [--allow-synthetic-fixtures]");
+                return 2;
+            }
+            let allow_synthetic = args.len() == 7 && args[6] == "--allow-synthetic-fixtures";
+            if args.len() == 7 && !allow_synthetic {
+                eprintln!("unsupported {command} option {}; expected --allow-synthetic-fixtures", args[6]);
+                return 2;
+            }
+            if allow_synthetic && !cfg!(debug_assertions) {
+                eprintln!("--allow-synthetic-fixtures is disabled in optimized release builds");
+                return 2;
+            }
+            let decision_raw = match std::fs::read_to_string(&args[1]) {
+                Ok(value) => value, Err(error) => { eprintln!("cannot read EtD decision {}: {error}", args[1]); return 2; }
+            };
+            let workspace_raw = match std::fs::read_to_string(&args[2]) {
+                Ok(value) => value, Err(error) => { eprintln!("cannot read clinical workspace {}: {error}", args[2]); return 2; }
+            };
+            let reports_raw = match std::fs::read_to_string(&args[3]) {
+                Ok(value) => value, Err(error) => { eprintln!("cannot read verified source reports {}: {error}", args[3]); return 2; }
+            };
+            let envelope_raw = match std::fs::read_to_string(&args[4]) {
+                Ok(value) => value, Err(error) => { eprintln!("cannot read signed panel credential registry {}: {error}", args[4]); return 2; }
+            };
+            let bundle_raw = match std::fs::read_to_string(&args[5]) {
+                Ok(value) => value, Err(error) => { eprintln!("cannot read panel signature bundle {}: {error}", args[5]); return 2; }
+            };
+            let disease_registry_path = engine_dir.join("corpus/disease_research_targets.json");
+            let disease_registry_raw = match std::fs::read_to_string(&disease_registry_path) {
+                Ok(value) => value, Err(error) => { eprintln!("cannot read disease registry {}: {error}", disease_registry_path.display()); return 2; }
+            };
+            let authority_public_key = authority::trusted_public_key_pem();
+            let record = match clinical_etd_authority::verify_signed_etd_decision_json(
+                &decision_raw, &workspace_raw, &reports_raw, &disease_registry_raw,
+                &envelope_raw, &bundle_raw, &authority_public_key, allow_synthetic
+            ) {
+                Ok(value) => value,
+                Err(error) => { eprintln!("EtD panel signature verification failed: {error}"); return 1; }
+            };
+            if command == "clinical-etd-signature-verify" {
+                println!("{}", serde_json::to_string_pretty(&record).unwrap());
+                return 0;
+            }
+            let chain_digest = match ledger.record_clinical_etd_panel_decision(
+                &record, &authority_public_key, allow_synthetic
+            ) {
+                Ok(value) => value,
+                Err(error) => { eprintln!("EtD signed decision ledger append failed: {error}"); return 1; }
+            };
+            println!("{}", serde_json::to_string_pretty(&record).unwrap());
+            println!("ETD PANEL APPROVAL LEDGER RECORD SHA-256: {chain_digest}");
+            println!("ETD PANEL SIGNATURE STATUS: ALL_REQUIRED_PANEL_MEMBER_SIGNATURES_VALID");
+            0
+        }
+        "clinical-etd-approval-list" => {
+            if args.len() > 3 {
+                eprintln!("clinical-etd-approval-list syntax: clinical-etd-approval-list [1..100] [--allow-synthetic-fixtures]");
+                return 2;
+            }
+            let mut limit = 10usize;
+            let mut allow_synthetic = false;
+            for argument in args.iter().skip(1) {
+                if argument == "--allow-synthetic-fixtures" {
+                    allow_synthetic = true;
+                } else if let Ok(parsed) = argument.parse::<usize>() {
+                    limit = parsed;
+                } else {
+                    eprintln!("unsupported clinical-etd-approval-list argument {argument}");
+                    return 2;
+                }
+            }
+            if !(1..=100).contains(&limit) {
+                eprintln!("clinical-etd-approval-list limit must be 1..=100");
+                return 2;
+            }
+            if allow_synthetic && !cfg!(debug_assertions) {
+                eprintln!("--allow-synthetic-fixtures is disabled in optimized release builds");
+                return 2;
+            }
+            let authority_public_key = authority::trusted_public_key_pem();
+            if let Err(error) = ledger.verify_clinical_etd_panel_decision_chain(&authority_public_key, allow_synthetic) {
+                eprintln!("EtD panel approval chain verification failed: {error}");
+                return 1;
+            }
+            match ledger.clinical_etd_panel_decisions(limit) {
+                Ok(records) => {
+                    println!("{}", serde_json::to_string_pretty(&serde_json::json!({
+                        "count": records.len(),
+                        "records": records,
+                        "integrity_status": "ETD_PANEL_APPROVAL_CHAIN_VALID"
+                    })).unwrap());
+                    0
+                }
+                Err(error) => { eprintln!("cannot read EtD panel approval history: {error}"); 1 }
+            }
+        }
+        "clinical-etd-approval-verify" => {
+            if args.len() > 2 {
+                eprintln!("clinical-etd-approval-verify syntax: clinical-etd-approval-verify [--allow-synthetic-fixtures]");
+                return 2;
+            }
+            let allow_synthetic = args.len() == 2 && args[1] == "--allow-synthetic-fixtures";
+            if args.len() == 2 && !allow_synthetic {
+                eprintln!("unsupported clinical-etd-approval-verify option {}; expected --allow-synthetic-fixtures", args[1]);
+                return 2;
+            }
+            if allow_synthetic && !cfg!(debug_assertions) {
+                eprintln!("--allow-synthetic-fixtures is disabled in optimized release builds");
+                return 2;
+            }
+            match ledger.verify_clinical_etd_panel_decision_chain(&authority::trusted_public_key_pem(), allow_synthetic) {
+                Ok(count) => {
+                    println!("{}", serde_json::to_string_pretty(&serde_json::json!({
+                        "status": "ETD_PANEL_APPROVAL_CHAIN_VALID",
+                        "verified_decisions": count,
+                        "identity_boundary": "ENROLLED_KEY_CONTROL_VERIFIED; CIVIL_IDENTITY_DEPENDS_ON_EXTERNAL_ENROLLMENT"
+                    })).unwrap());
+                    0
+                }
+                Err(error) => { eprintln!("EtD panel approval chain verification failed: {error}"); 1 }
+            }
         }
         "clinical-etd-validate" => {
             if args.len() != 4 && args.len() != 5 {
@@ -1532,6 +1710,12 @@ fn print_usage() {
     println!("        mizan clinical-study-data-extraction-validate EXTRACTION_JSON SCREENING_RECONCILIATION_REPORT_JSON VERIFIED_SOURCE_REPORTS_JSON");
     println!("        mizan clinical-research-pipeline BUNDLE_JSON VERIFIED_SOURCE_REPORTS_JSON OUTPUT_ARTIFACT_JSON");
     println!("        mizan clinical-etd-validate DECISION_JSON WORKSPACE_JSON VERIFIED_SOURCE_REPORTS_JSON [--allow-synthetic-fixtures]");
+    println!("        mizan clinical-etd-credential-registry-payload CREDENTIAL_REGISTRY_JSON");
+    println!("        mizan clinical-etd-signing-payload DECISION WORKSPACE SOURCE_REPORTS SIGNED_CREDENTIAL_REGISTRY [--allow-synthetic-fixtures]");
+    println!("        mizan clinical-etd-signature-verify DECISION WORKSPACE SOURCE_REPORTS SIGNED_CREDENTIAL_REGISTRY SIGNATURE_BUNDLE [--allow-synthetic-fixtures]");
+    println!("        mizan clinical-etd-approve DECISION WORKSPACE SOURCE_REPORTS SIGNED_CREDENTIAL_REGISTRY SIGNATURE_BUNDLE [--allow-synthetic-fixtures]");
+    println!("        mizan clinical-etd-approval-list [1..100] [--allow-synthetic-fixtures]");
+    println!("        mizan clinical-etd-approval-verify [--allow-synthetic-fixtures]");
     println!("        mizan clinical-research-workspace WORKSPACE_JSON VERIFIED_SOURCE_REPORTS_JSON");
     println!("        mizan systematic-review-prisma-validate REVIEW_FLOW_JSON");
     println!("        mizan systematic-review-reconciliation-validate RECONCILIATION_JSON");
