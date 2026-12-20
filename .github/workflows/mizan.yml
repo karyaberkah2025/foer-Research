@@ -672,8 +672,14 @@ jobs:
           starter=json.loads(pathlib.Path(".mizan/pdcd-disease-starter.json").read_text())
           dossier=starter["dossier"]
           assert starter["status"] == "RESEARCH_STARTER_CREATED_NO_EVIDENCE"
-          assert starter["human_review_required"] is True
+          assert starter["human_review_required"] is False
+          assert starter["human_review_required_for_exploration"] is False
+          assert starter["human_disposition_status"] == "PENDING_OPTIONAL_HUMAN_DISPOSITION"
+          assert starter["high_consequence_action_authorization_required"] is True
           assert dossier["human_review_status"] == "PENDING_HUMAN_REVIEW"
+          assert dossier["exploration_authorization_required"] is False
+          assert dossier["human_disposition_status"] == "PENDING_OPTIONAL_HUMAN_DISPOSITION"
+          assert dossier["high_consequence_action_authorization_required"] is True
           assert dossier["analysis"]["overall_status"] == "HYPOTHESES_RECORDED_NO_EVIDENCE"
           assert len(dossier["analysis"]["methodology_trace"]) == 4
           assert dossier["evidence"] == [] and dossier["drug_development"] is None
@@ -683,7 +689,7 @@ jobs:
           assert any(item["dossier_id"]==dossier["dossier_id"] for item in history["dossiers"])
           verify=json.loads(pathlib.Path(".mizan/research-chain-verify.json").read_text())
           assert verify["status"] == "RESEARCH_DOSSIER_CHAIN_VALID"
-          print("registry-to-source-linked research dossier, four methodologies, human-pending state, and append-only ledger verification passed")
+          print("registry-linked research dossier, four methodologies, no exploration approval gate, optional human disposition, and append-only ledger verification passed")
           PY
       - name: Reproduce published EGFR mutant assay triage and persist lead dossier
         shell: bash
@@ -700,9 +706,14 @@ jobs:
           triage = run["triage_report"]
           dossier = run["dossier"]
           assert run["status"] == "DRUG_DISCOVERY_ASSAY_TRIAGE_RECORDED"
-          assert run["human_review_required"] is True
+          assert run["human_review_required"] is False
+          assert run["human_review_required_for_exploration"] is False
+          assert run["human_disposition"] == "PENDING_OPTIONAL_HUMAN_DISPOSITION"
+          assert run["high_consequence_action_authorization_required"] is True
           assert run["clinical_recommendation_generated"] is False
           assert run["treatment_or_experiment_execution_authorized"] is False
+          assert dossier["exploration_authorization_required"] is False
+          assert dossier["high_consequence_action_authorization_required"] is True
           assert triage["report_status"] == "ASSAY_BASED_CANDIDATE_TRIAGE_REPRODUCED"
           assert triage["candidate_count"] == 18
           assert triage["summary"]["top_synthesized_analogue"] == "6a"
@@ -1350,6 +1361,9 @@ jobs:
           assert report["governance"]["human_review_status"] == "PENDING_HUMAN_REVIEW"
           assert integrated["status"] == "COMPUTATIONAL_DISCOVERY_DOSSIER_RECORDED"
           assert integrated["human_review_status"] == "PENDING_HUMAN_REVIEW"
+          assert integrated["human_disposition_status"] == "PENDING_OPTIONAL_HUMAN_DISPOSITION"
+          assert integrated["exploration_authorization_required"] is False
+          assert integrated["high_consequence_action_authorization_required"] is True
           assert integrated["human_use_status"] == "NOT_FOR_HUMAN_USE"
           assert integrated["experiment_or_treatment_authorized"] is False
           assert len(integrated["dossier_record_sha256"]) == 64
