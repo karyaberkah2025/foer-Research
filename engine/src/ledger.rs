@@ -994,7 +994,7 @@ impl Ledger {
         }
         let mut statement = self.connection.prepare(
             "SELECT decision_id, workspace_id, registry_epoch, registry_sha256,
-                    previous_sha256, chain_sha256, record_json
+                    created_at_unix_ms, previous_sha256, chain_sha256, record_json
              FROM clinical_etd_panel_decisions ORDER BY decision_row_id"
         ).map_err(|error| format!("cannot prepare EtD panel decision chain verification: {error}"))?;
         let mut rows = statement.query([])
@@ -1009,9 +1009,10 @@ impl Ledger {
             let workspace_id: String = row.get(1).map_err(|error| error.to_string())?;
             let registry_epoch: i64 = row.get(2).map_err(|error| error.to_string())?;
             let registry_sha256: String = row.get(3).map_err(|error| error.to_string())?;
-            let previous_sha256: String = row.get(4).map_err(|error| error.to_string())?;
-            let chain_sha256: String = row.get(5).map_err(|error| error.to_string())?;
-            let record_json: String = row.get(6).map_err(|error| error.to_string())?;
+            let created_at_unix_ms: i64 = row.get(4).map_err(|error| error.to_string())?;
+            let previous_sha256: String = row.get(5).map_err(|error| error.to_string())?;
+            let chain_sha256: String = row.get(6).map_err(|error| error.to_string())?;
+            let record_json: String = row.get(7).map_err(|error| error.to_string())?;
             if previous_sha256 != expected_previous {
                 return Err(format!("EtD panel approval chain predecessor mismatch at {decision_id}"));
             }
@@ -1036,7 +1037,8 @@ impl Ledger {
                     .and_then(Value::as_u64) != Some(epoch)
                 || record.get("signature_verification")
                     .and_then(|value| value.get("credential_registry_sha256"))
-                    .and_then(Value::as_str) != Some(registry_sha256.as_str()) {
+                    .and_then(Value::as_str) != Some(registry_sha256.as_str())
+                || record.get("created_at_unix_ms").and_then(Value::as_i64) != Some(created_at_unix_ms) {
                 return Err(format!("EtD panel record metadata mismatch at {decision_id}"));
             }
             if replay.get("record_sha256").and_then(Value::as_str)
