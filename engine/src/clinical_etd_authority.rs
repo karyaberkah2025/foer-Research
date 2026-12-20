@@ -407,6 +407,9 @@ fn member_payload_bytes(
         || signed_at_unix_ms > registry.expires_at_unix_ms {
         return Err(format!("panel credential {} is not valid at the asserted signature time", credential.member_id));
     }
+    if signed_at_unix_ms > now_unix_ms().saturating_add(5 * 60 * 1000) {
+        return Err(format!("panel member {} signature time is more than five minutes in the future", credential.member_id));
+    }
     let criteria = context.report["criteria"].as_array()
         .ok_or_else(|| "validated EtD report criteria is missing".to_string())?;
     let assessed_criteria = criteria.iter().filter(|criterion| {
