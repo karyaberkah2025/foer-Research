@@ -16,7 +16,7 @@ ACCURACY_PROFILE_TEMPLATE = {
     "biological_activity": "NOT_CLAIMED",
     "human_dose": "NOT_PROVIDED",
     "clinical_efficacy_safety": "NOT_CLAIMED",
-    "human_authority": "PENDING_HUMAN_REVIEW",
+    "human_authority": "PENDING_OPTIONAL_HUMAN_DISPOSITION",
     "use_boundary": "NOT_FOR_HUMAN_USE",
     "researcher_note": "Research organisation only. No biological activity, efficacy, safety, or human dose is claimed.",
 }
@@ -67,7 +67,7 @@ def from_rare_disease_dossier(data: dict, source_report_sha256: str | None = Non
         "question": f"Research organisation for {disease_name} under MIZAN methodology",
         "domain": ["medicine", "rare-disease", disease_id],
         "variables": [],
-        "assumptions": ["All outputs remain PENDING_HUMAN_REVIEW", "No wet-lab or animal experiment has been executed by MIZAN"],
+        "assumptions": ["All outputs remain PENDING_OPTIONAL_HUMAN_DISPOSITION", "No wet-lab or animal experiment has been executed by MIZAN"],
         "sources": [],
         "hypotheses": hypotheses,
         "evidence": [],
