@@ -1067,9 +1067,10 @@ impl Ledger {
     pub fn clinical_etd_panel_approval_checkpoint(
         &self,
         organization_public_key_pem: &str,
+        allow_synthetic: bool,
     ) -> Result<Value, String> {
         let count = self.verify_clinical_etd_panel_decision_chain(
-            organization_public_key_pem, false
+            organization_public_key_pem, allow_synthetic
         )?;
         let latest: Option<(String, i64, String, String)> = self.connection.query_row(
             "SELECT decision_id, registry_epoch, registry_sha256, chain_sha256
@@ -1103,6 +1104,7 @@ impl Ledger {
         &self,
         checkpoint: &Value,
         organization_public_key_pem: &str,
+        allow_synthetic: bool,
     ) -> Result<bool, String> {
         let object = checkpoint.as_object()
             .ok_or_else(|| "EtD approval WORM checkpoint must be a JSON object".to_string())?;
@@ -1139,7 +1141,7 @@ impl Ledger {
             .ok_or_else(|| "EtD approval WORM checkpoint requires latest_registry_sha256".to_string())?;
 
         let current_count = self.verify_clinical_etd_panel_decision_chain(
-            organization_public_key_pem, false
+            organization_public_key_pem, allow_synthetic
         )?;
         if current_count < expected_count {
             return Ok(false);
@@ -2226,6 +2228,10 @@ mod tests {
         {
             let mut ledger = Ledger::open(&path).unwrap();
             let checkpoint = ledger.checkpoint().unwrap();
+            let worm_genesis = ledger.clinical_etd_panel_approval_checkpoint(
+                &organization_public_key, true
+            ).unwrap();
+            assert_eq!(worm_genesis["decision_count"], 0);
 
             let disabled = ledger.record_clinical_etd_panel_decision(
                 &record, "", true
@@ -2249,6 +2255,21 @@ mod tests {
             assert_eq!(ledger.verify_clinical_etd_panel_decision_chain(
                 &organization_public_key, true
             ).unwrap(), 1);
+            assert!(ledger.matches_clinical_etd_panel_approval_checkpoint_prefix(
+                &worm_genesis, &organization_public_key, true
+            ).unwrap(), "a local append must remain an extension of the external genesis checkpoint");
+            let worm_after_append = ledger.clinical_etd_panel_approval_checkpoint(
+                &organization_public_key, true
+            ).unwrap();
+            assert_eq!(worm_after_append["decision_count"], 1);
+            assert!(ledger.matches_clinical_etd_panel_approval_checkpoint_prefix(
+                &worm_after_append, &organization_public_key, true
+            ).unwrap());
+            let mut forged_worm_checkpoint = worm_after_append.clone();
+            forged_worm_checkpoint["chain_head_sha256"] = serde_json::json!("f".repeat(64));
+            assert!(!ledger.matches_clinical_etd_panel_approval_checkpoint_prefix(
+                &forged_worm_checkpoint, &organization_public_key, true
+            ).unwrap(), "altered external chain head must not match local state");
             assert!(ledger.matches_checkpoint(&checkpoint).unwrap(),
                 "EtD panel ledger must remain outside the existing v3 checkpoint digest domain");
             assert!(ledger.connection.execute(
