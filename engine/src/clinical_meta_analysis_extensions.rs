@@ -283,7 +283,9 @@ fn weighted_fit(x: &[Vec<f64>], y: &[f64], weights: &[f64], scale: f64) -> Resul
         let fitted = (0..p).map(|j| x[i][j] * beta[j]).sum::<f64>();
         weights[i] * (y[i] - fitted).powi(2)
     }).sum::<f64>();
-    let covariance = inverse.iter().map(|row| row.iter().map(|v| v * scale).collect()).collect();
+    let covariance: Vec<Vec<f64>> = inverse.iter()
+        .map(|row| row.iter().map(|v| v * scale).collect())
+        .collect();
     if beta.iter().any(|v| !v.is_finite()) || !residual_q.is_finite()
         || covariance.iter().flatten().any(|v| !v.is_finite()) {
         return Err("weighted regression produced non-finite estimates".into());
@@ -629,7 +631,10 @@ fn begg_tau_b(parsed:&[ParsedStudy])->Value{
         standardized.push((row.3-fixed_effect)/variance_star.sqrt());
         variances.push(row.4.powi(2));
     }
-    let mut concordant=0.0;let mut discordant=0.0;let mut tie_x=0.0;let mut tie_y=0.0;
+    let mut concordant: f64 = 0.0;
+    let mut discordant: f64 = 0.0;
+    let mut tie_x: f64 = 0.0;
+    let mut tie_y: f64 = 0.0;
     let mut tx=BTreeMap::<u64,usize>::new();let mut ty=BTreeMap::<u64,usize>::new();
     for value in &standardized{*tx.entry(value.to_bits()).or_default()+=1;}
     for value in &variances{*ty.entry(value.to_bits()).or_default()+=1;}
