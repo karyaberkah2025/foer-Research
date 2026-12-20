@@ -879,6 +879,42 @@ fn run_cli() -> i32 {
                 Err(error) => { eprintln!("cannot read EtD panel approval history: {error}"); 1 }
             }
         }
+        "clinical-etd-approval-checkpoint-payload" => {
+            if args.len() != 1 {
+                eprintln!("clinical-etd-approval-checkpoint-payload accepts no arguments");
+                return 2;
+            }
+            match ledger.clinical_etd_panel_approval_checkpoint(&authority::trusted_public_key_pem()) {
+                Ok(payload) => {
+                    match serde_json::to_string(&payload) {
+                        Ok(canonical) => { println!("{canonical}"); 0 }
+                        Err(error) => { eprintln!("cannot encode EtD approval WORM checkpoint: {error}"); 1 }
+                    }
+                }
+                Err(error) => { eprintln!("cannot create EtD approval WORM checkpoint: {error}"); 1 }
+            }
+        }
+        "clinical-etd-approval-checkpoint-prefix-verify" => {
+            if args.len() != 2 {
+                eprintln!("clinical-etd-approval-checkpoint-prefix-verify syntax: clinical-etd-approval-checkpoint-prefix-verify <signed-worm-checkpoint.json>");
+                return 2;
+            }
+            let raw = match std::fs::read_to_string(&args[1]) {
+                Ok(value) => value,
+                Err(error) => { eprintln!("cannot read EtD WORM checkpoint {}: {error}", args[1]); return 2; }
+            };
+            let checkpoint: serde_json::Value = match serde_json::from_str(&raw) {
+                Ok(value) => value,
+                Err(error) => { eprintln!("invalid EtD WORM checkpoint JSON: {error}"); return 1; }
+            };
+            match ledger.matches_clinical_etd_panel_approval_checkpoint_prefix(
+                &checkpoint, &authority::trusted_public_key_pem()
+            ) {
+                Ok(true) => { println!("ETD_PANEL_APPROVAL_WORM_PREFIX_VALID"); 0 }
+                Ok(false) => { eprintln!("local EtD approval chain is not an append-only extension of the external WORM checkpoint; rollback or mutation detected"); 1 }
+                Err(error) => { eprintln!("EtD approval WORM prefix verification failed: {error}"); 1 }
+            }
+        }
         "clinical-etd-approval-verify" => {
             if args.len() > 2 {
                 eprintln!("clinical-etd-approval-verify syntax: clinical-etd-approval-verify [--allow-synthetic-fixtures]");
@@ -1720,6 +1756,8 @@ fn print_usage() {
     println!("        mizan clinical-etd-approve DECISION WORKSPACE SOURCE_REPORTS SIGNED_CREDENTIAL_REGISTRY SIGNATURE_BUNDLE [--allow-synthetic-fixtures]");
     println!("        mizan clinical-etd-approval-list [1..100] [--allow-synthetic-fixtures]");
     println!("        mizan clinical-etd-approval-verify [--allow-synthetic-fixtures]");
+    println!("        mizan clinical-etd-approval-checkpoint-payload");
+    println!("        mizan clinical-etd-approval-checkpoint-prefix-verify SIGNED_WORM_CHECKPOINT_JSON");
     println!("        mizan clinical-research-workspace WORKSPACE_JSON VERIFIED_SOURCE_REPORTS_JSON");
     println!("        mizan systematic-review-prisma-validate REVIEW_FLOW_JSON");
     println!("        mizan systematic-review-reconciliation-validate RECONCILIATION_JSON");
