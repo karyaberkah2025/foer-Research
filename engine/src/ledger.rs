@@ -2317,6 +2317,12 @@ mod tests {
                 [record["decision_id"].as_str().unwrap()]
             ).is_err());
 
+            let mut tampered_record_digest = record.clone();
+            tampered_record_digest["record_sha256"] = serde_json::json!("0".repeat(64));
+            assert!(ledger.record_clinical_etd_panel_decision(
+                &tampered_record_digest, &organization_public_key, true
+            ).is_err(), "tampered signed-record digest must be rejected before ledger append");
+
             let mut tampered = record.clone();
             tampered["exact_source_inputs"]["decision_json_utf8"] = serde_json::json!("{}");
             assert!(ledger.record_clinical_etd_panel_decision(
