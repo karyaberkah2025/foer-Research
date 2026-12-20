@@ -864,6 +864,10 @@ impl Ledger {
     ) -> Result<String, String> {
         let record_raw = serde_json::to_string(record)
             .map_err(|error| format!("cannot serialize signed EtD panel record: {error}"))?;
+        let record_sha256 = record.get("record_sha256").and_then(Value::as_str)
+            .filter(|digest| is_sha256_hex(digest))
+            .ok_or_else(|| "signed EtD panel record requires record_sha256".to_string())?
+            .to_string();
         let verified_record = crate::clinical_etd_authority::verify_stored_signed_record_json(
             &record_raw, organization_public_key_pem, allow_synthetic
         )?;
@@ -900,10 +904,6 @@ impl Ledger {
         let created_at_unix_ms = record.get("created_at_unix_ms").and_then(Value::as_u64)
             .filter(|timestamp| *timestamp > 0 && *timestamp <= i64::MAX as u64)
             .ok_or_else(|| "signed EtD panel record requires a valid created_at_unix_ms".to_string())?;
-        let record_sha256 = record.get("record_sha256").and_then(Value::as_str)
-            .filter(|digest| is_sha256_hex(digest))
-            .ok_or_else(|| "signed EtD panel record requires record_sha256".to_string())?
-            .to_string();
         let challenge_issued_at = registry.get("common_challenge_issued_at_unix_ms").and_then(Value::as_u64)
             .ok_or_else(|| "signed EtD panel record requires common challenge issuance timestamp".to_string())?;
         let tx = self.connection.transaction_with_behavior(TransactionBehavior::Immediate)
