@@ -781,6 +781,7 @@ fn small_study_effects(
         return json!({"status":"NOT_APPLICABLE_SIMILAR_STUDY_PRECISION","study_count":parsed.len(),"variance_ratio":max_var/min_var,"tests":[]});
     }
     let begg=begg_tau_b(parsed);
+    let begg_computed=begg["status"]=="COMPUTED";
     let studies_json=studies;
     let specific=match effect_measure{
         "MEAN_DIFFERENCE"=>{
@@ -818,8 +819,21 @@ fn small_study_effects(
         "HAZARD_RATIO"=>deb_ray_fiv_survival_test(studies,parsed),
         _=>json!({"status":"NO_VALIDATED_EFFECT_SPECIFIC_REGRESSION_TEST_FOR_THIS_INPUT_SCHEMA","effect_measure":effect_measure})
     };
+    let effect_specific_computed=match effect_measure{
+        "MEAN_DIFFERENCE"|"STANDARDIZED_MEAN_DIFFERENCE"|"HAZARD_RATIO" => specific["status"]=="COMPUTED",
+        "RISK_RATIO" => specific["harbord"]["status"]=="COMPUTED",
+        "ODDS_RATIO" => specific["harbord"]["status"]=="COMPUTED" && specific["peters"]["status"]=="COMPUTED",
+        _ => false
+    };
+    let overall_status=if effect_specific_computed{
+        "SMALL_STUDY_EFFECTS_ASSESSMENT_COMPLETED"
+    }else if begg_computed{
+        "SMALL_STUDY_EFFECTS_PARTIALLY_ASSESSED"
+    }else{
+        "SMALL_STUDY_EFFECTS_EFFECT_SPECIFIC_TESTS_NOT_ESTIMABLE"
+    };
     json!({
-        "status":"SMALL_STUDY_EFFECTS_ASSESSMENT_COMPLETED",
+        "status":overall_status,
         "label":"SMALL_STUDY_EFFECTS_ARE_NOT_PROOF_OF_PUBLICATION_BIAS",
         "study_count":parsed.len(),"study_variance_ratio":max_var/min_var,
         "begg_mazumdar":begg,"effect_specific_test":specific,
@@ -849,15 +863,19 @@ pub(crate) fn publication_bias_assessment(studies:&[Value],parsed:&[ParsedStudy]
     }else{
         json!(parsed.iter().zip(&random_weights).map(|(row,w)|row.3*w).sum::<f64>()/random_sum)
     };
-    let mut contours=if let Some(center)=funnel_center.as_f64(){
+    // Contour-enhanced funnel regions use the null effect (0 on the
+    // analysis scale), not the pooled estimate. The pooled estimate is
+    // reported separately as a reference marker for the reviewer.
+    let null_effect=0.0_f64;
+    let mut contours=if funnel_center.is_some(){
         parsed.iter().map(|row|{
             let se=row.4;
             json!({
                 "study_id":row.0,
                 "standard_error":se,
-                "90_percent":{"lower":center-1.6448536269514722*se,"upper":center+1.6448536269514722*se},
-                "95_percent":{"lower":center-1.959963984540054*se,"upper":center+1.959963984540054*se},
-                "99_percent":{"lower":center-2.5758293035489004*se,"upper":center+2.5758293035489004*se}
+                "90_percent":{"lower":null_effect-1.6448536269514722*se,"upper":null_effect+1.6448536269514722*se},
+                "95_percent":{"lower":null_effect-1.959963984540054*se,"upper":null_effect+1.959963984540054*se},
+                "99_percent":{"lower":null_effect-2.5758293035489004*se,"upper":null_effect+2.5758293035489004*se}
             })
         }).collect::<Vec<_>>()
     }else{Vec::new()};
@@ -874,10 +892,11 @@ pub(crate) fn publication_bias_assessment(studies:&[Value],parsed:&[ParsedStudy]
             "x_axis":"STUDY_EFFECT_ON_ANALYSIS_SCALE_LOG_SCALE_FOR_RATIO_MEASURES",
             "y_axis":"STANDARD_ERROR_INCREASING_DOWNWARD",
             "summary_effect_on_analysis_scale":funnel_center,
+            "null_effect_on_analysis_scale":null_effect,
             "points":points,
             "contour_reference_lines":{
                 "status":if parsed.len()>=2{"COMPUTED_90_95_99_PERCENT_CONTOURS"}else{"NOT_ESTIMABLE"},
-                "method":"NORMAL_THEORETICAL_TEST_STATISTIC_CONTOURS_AROUND_RANDOM_EFFECTS_SUMMARY",
+                "method":"NORMAL_THEORETICAL_TEST_STATISTIC_CONTOURS_AROUND_NULL_EFFECT",
                 "points":contours
             }
         },
@@ -1187,7 +1206,7 @@ mod tests {
     }
 
     #[test]
-    fn funnel_plot_returns_contour_reference_points_around_random_effects_summary(){
+    fn funnel_plot_contours_are_centered_on_null_and_report_summary_separately(){
         let parsed=(0..5).map(|i|row(i,0.3+i as f64*0.08,0.1+i as f64*0.05)).collect::<Vec<_>>();
         let studies=(0..5).map(|_|json!({})).collect::<Vec<_>>();
         let report=publication_bias_assessment(&studies,&parsed,"MEAN_DIFFERENCE");
@@ -1195,8 +1214,10 @@ mod tests {
         assert_eq!(funnel["contour_reference_lines"]["status"],"COMPUTED_90_95_99_PERCENT_CONTOURS");
         assert_eq!(funnel["contour_reference_lines"]["points"].as_array().unwrap().len(),5);
         assert!(funnel["summary_effect_on_analysis_scale"].as_f64().is_some());
-        assert!(funnel["contour_reference_lines"]["points"][0]["95_percent"]["upper"].as_f64().unwrap()
-            > funnel["summary_effect_on_analysis_scale"].as_f64().unwrap());
+        assert_eq!(funnel["null_effect_on_analysis_scale"],0.0);
+        assert_eq!(funnel["contour_reference_lines"]["method"],"NORMAL_THEORETICAL_TEST_STATISTIC_CONTOURS_AROUND_NULL_EFFECT");
+        assert!(funnel["contour_reference_lines"]["points"][0]["95_percent"]["upper"].as_f64().unwrap()>0.0);
+        assert!(funnel["summary_effect_on_analysis_scale"].as_f64().unwrap()>0.0);
     }
 
     #[test]
@@ -1206,5 +1227,6 @@ mod tests {
         let report=publication_bias_assessment(&missing,&parsed,"ODDS_RATIO");
         assert_eq!(report["tests"]["effect_specific_test"]["harbord"]["status"],"NOT_ESTIMABLE_MISSING_OR_INVALID_BINARY_COUNTS");
         assert_eq!(report["tests"]["effect_specific_test"]["peters"]["status"],"NOT_ESTIMABLE_MISSING_OR_INVALID_BINARY_COUNTS");
+        assert_eq!(report["tests"]["status"],"SMALL_STUDY_EFFECTS_PARTIALLY_ASSESSED");
     }
 }
