@@ -877,7 +877,7 @@ fn analyze(input: &ResearchDossierInput) -> ResearchAnalysis {
             operation: "Compare explicit hypotheses against linked supporting, refuting, and inconclusive evidence without inventing probabilities.".into(),
             evidence_basis: format!("hypotheses={}; evidence_items={}; source_linked_evidence={}", input.hypotheses.len(), input.evidence.len(), source_coverage),
             status: "EVIDENCE_LINKED_HYPOTHESIS_COMPARISON".into(),
-            epistemic_limit: "Evidence counts are not calibrated confidence scores; evidence quality, dependence, and study design still require expert appraisal.".into(),
+            epistemic_limit: "Evidence counts are not calibrated confidence scores; evidence quality, dependence, and study design must be assessed independently. Continued exploration does not require academic credentials.".into(),
         },
         MethodologyStep {
             module_id: "TAHAQQIQ".into(),
@@ -885,7 +885,7 @@ fn analyze(input: &ResearchDossierInput) -> ResearchAnalysis {
             operation: "Require explicit adversarial tests, counterexamples, replication, or experiments to register a falsification attempt.".into(),
             evidence_basis: format!("falsification_or_experiment_records={falsification_attempts}; total_evidence_items={}", input.evidence.len()),
             status: if falsification_attempts > 0 { "FALSIFICATION_ATTEMPT_RECORDED" } else { "FALSIFICATION_NOT_PERFORMED" }.into(),
-            epistemic_limit: "A recorded test is not proof of exhaustive falsification; protocol quality and reproducibility must be reviewed.".into(),
+            epistemic_limit: "A recorded test is not proof of exhaustive falsification; protocol quality and reproducibility remain open independent-verification obligations.".into(),
         },
         MethodologyStep {
             module_id: "UMRAN".into(),
@@ -893,7 +893,7 @@ fn analyze(input: &ResearchDossierInput) -> ResearchAnalysis {
             operation: "Audit population, time, geography, causal mechanism, confounders, and the boundary of generalization.".into(),
             evidence_basis: format!("context_complete={context_complete}; causal_mechanism_and_confounders_present={causal_context_present}"),
             status: if context_complete && causal_context_present { "CONTEXT_AND_CAUSAL_MODEL_RECORDED" } else { "CONTEXT_INCOMPLETE_CAUSAL_VALIDATION_NOT_PERFORMED" }.into(),
-            epistemic_limit: "Recording context does not prove causality; confounding, selection effects, source criticism, and external validity remain review obligations.".into(),
+            epistemic_limit: "Recording context does not prove causality; confounding, selection effects, source criticism, and external validity remain open analytical obligations, not an exploration gate.".into(),
         },
     ];
     ResearchAnalysis {
