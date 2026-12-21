@@ -34,7 +34,7 @@
     {
       "domain": "RISK_OF_BIAS",
       "judgement": "NOT_SERIOUS",
-      "rationale": "Synthetic fixture: reviewer explicitly records no serious concern for this derivation-path test.",
+      "rationale": "Synthetic fixture: researcher-supplied assessment records no serious concern for this derivation-path test.",
       "evidence_excerpt_ids": [
         "synthetic-excerpt-001"
       ]
@@ -42,7 +42,7 @@
     {
       "domain": "INCONSISTENCY",
       "judgement": "NOT_SERIOUS",
-      "rationale": "Synthetic fixture: reviewer explicitly records no serious concern for this derivation-path test.",
+      "rationale": "Synthetic fixture: researcher-supplied assessment records no serious concern for this derivation-path test.",
       "evidence_excerpt_ids": [
         "synthetic-excerpt-001"
       ]
@@ -50,7 +50,7 @@
     {
       "domain": "INDIRECTNESS",
       "judgement": "NOT_SERIOUS",
-      "rationale": "Synthetic fixture: reviewer explicitly records no serious concern for this derivation-path test.",
+      "rationale": "Synthetic fixture: researcher-supplied assessment records no serious concern for this derivation-path test.",
       "evidence_excerpt_ids": [
         "synthetic-excerpt-001"
       ]
@@ -58,7 +58,7 @@
     {
       "domain": "IMPRECISION",
       "judgement": "NOT_SERIOUS",
-      "rationale": "Synthetic fixture: reviewer explicitly records no serious concern for this derivation-path test.",
+      "rationale": "Synthetic fixture: researcher-supplied assessment records no serious concern for this derivation-path test.",
       "evidence_excerpt_ids": [
         "synthetic-excerpt-001"
       ]
@@ -66,7 +66,7 @@
     {
       "domain": "PUBLICATION_BIAS",
       "judgement": "NOT_SERIOUS",
-      "rationale": "Synthetic fixture: reviewer explicitly records no serious concern for this derivation-path test.",
+      "rationale": "Synthetic fixture: researcher-supplied assessment records no serious concern for this derivation-path test.",
       "evidence_excerpt_ids": [
         "synthetic-excerpt-001"
       ]
@@ -99,11 +99,11 @@
     }
   ],
   "final_certainty": "VERY_LOW",
-  "overall_rationale": "Synthetic fixture only. The reviewer-entered legacy rating intentionally conflicts with the computed derivation so CI verifies that it is not trusted.",
+  "overall_rationale": "Synthetic fixture only. The researcher-supplied legacy rating intentionally conflicts with the computed derivation so CI verifies that it is not trusted.",
   "overall_evidence_excerpt_ids": [
     "synthetic-excerpt-001"
   ],
-  "reviewer_id": "ci-synthetic-reviewer",
-  "reviewed_on": "2026-12-14",
+  "researcher_reference": "ci-synthetic-researcher",
+  "assessed_on": "2026-12-14",
   "fixture_marker": "SYNTHETIC_CI_FIXTURE_FOR_GRADE_DERIVATION_ONLY_NOT_CLINICAL_ASSESSMENT"
 }
