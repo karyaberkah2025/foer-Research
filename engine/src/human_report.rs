@@ -158,7 +158,7 @@ pub fn sequence_research_report(
     out.push_str("Catatan penting:\n");
     out.push_str("- FORMALLY_PROVEN berarti kernel Lean menerima bukti relatif terhadap definisi,\n");
     out.push_str("  asumsi, library, dan axiom yang dilaporkan. Itu BUKAN persetujuan manusia.\n");
-    out.push_str("- HUMAN_ACCEPTED hanya boleh muncul setelah keputusan manusia yang terautentikasi.\n");
+    out.push_str("- Research evidence can be technically verified without an in-engine acceptance or signature state.\n");
     out.push_str("- Holdout yang lolos adalah dukungan empiris terbatas, bukan bukti universal.\n");
     out.push_str("- Observasi berhingga tidak membuktikan keunikan barisan yang tidak diketahui.\n\n");
 
