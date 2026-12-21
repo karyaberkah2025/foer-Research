@@ -375,9 +375,8 @@ pub fn research_dossier_report(dossier: &ResearchDossier) -> String {
 
     out.push_str("9. KESIMPULAN DAN BATAS EPISTEMIK\n");
     out.push_str(&dossier.analysis.epistemic_limit);
-    out.push_str("\n\nHuman authorization tidak diperlukan untuk melanjutkan eksplorasi atau menyimpan temuan lokal. ");
+    out.push_str("\n\nEksplorasi, analisis, verifikasi komputasional, dan penyimpanan temuan lokal berjalan tanpa gerbang persetujuan manusia. ");
     out.push_str("Independent verification menentukan apa yang benar-benar telah diuji. ");
-    out.push_str("Otorisasi manusia tetap berlaku untuk tindakan eksternal yang memerlukan tanggung jawab manusia.\n");
     out.push_str("UNKNOWN atau NOT_ESTIMABLE bukan bukti benar maupun salah. Laporan ini tidak mengubah prediksi menjadi fakta.\n");
     out.push_str("================================================================================\n");
     out.push_str("Akhir laporan MIZAN\n");
