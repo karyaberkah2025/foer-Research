@@ -146,9 +146,9 @@ pub fn validate_robins_i_assessment_json(input_raw: &str, registry_raw: &str) ->
         "schema_version": 1,
         "assessment_id": assessment_id,
         "tool": "ROBINS_I",
-        "tool_version": "2016_SEVEN_DOMAIN_FRAMEWORK_REVIEWER_INPUT_V1",
+        "tool_version": "2016_SEVEN_DOMAIN_FRAMEWORK_RESEARCHER_INPUT_V1",
         "assessment_scope": "SEVEN_DOMAIN_RESEARCHER_SUPPLIED_JUDGEMENT_CAPTURE_ONLY_NO_OFFICIAL_SIGNALLING_QUESTION_BANK_OR_ALGORITHM",
-        "report_status": "ROBINS_I_RESEARCHER_INPUT_RECORDED_NOT_AUTHENTICATED_NOT_ALGORITHM_DERIVED",
+        "report_status": "ROBINS_I_RESEARCHER_INPUT_RECORDED_NOT_ALGORITHM_DERIVED",
         "study_design": design,
         "source_id": source_id,
         "source_reference": {
@@ -167,7 +167,7 @@ pub fn validate_robins_i_assessment_json(input_raw: &str, registry_raw: &str) ->
         "domains": domain_reports,
         "researcher_assessment": {
             "researcher_reference": researcher_reference,
-            "researcher_referenceentity_status": "NOT_AUTHENTICATED_BY_MIZAN",
+            "researcher_reference": "NOT_AUTHENTICATED_BY_MIZAN",
             "assessed_on": assessed_on,
             "overall_judgement": overall,
             "overall_justification": overall_justification,
@@ -234,7 +234,7 @@ mod tests {
             "comparator": "Synthetic usual-care comparator",
             "domains": domains,
             "researcher_assessment": {
-                "researcher_reference": "ci-synthetic-reviewer",
+                "researcher_reference": "ci-synthetic-researcher",
                 "assessed_on": "2026-12-14",
                 "overall_judgement": "MODERATE",
                 "overall_justification": "Synthetic overall rationale for schema validation only.",
@@ -246,12 +246,12 @@ mod tests {
     #[test]
     fn validates_seven_domain_researcher_assessment_without_algorithm_claim() {
         let report = validate_robins_i_assessment_json(&assessment().to_string(), &registry()).unwrap();
-        assert_eq!(report["report_status"], "ROBINS_I_RESEARCHER_INPUT_RECORDED_NOT_AUTHENTICATED_NOT_ALGORITHM_DERIVED");
+        assert_eq!(report["report_status"], "ROBINS_I_RESEARCHER_INPUT_RECORDED_NOT_ALGORITHM_DERIVED");
         assert_eq!(report["domain_count"], 7);
         assert_eq!(report["assessment_scope"], "SEVEN_DOMAIN_RESEARCHER_SUPPLIED_JUDGEMENT_CAPTURE_ONLY_NO_OFFICIAL_SIGNALLING_QUESTION_BANK_OR_ALGORITHM");
         assert_eq!(report["domains"][0]["judgement"], "MODERATE");
         assert_eq!(report["overall_judgement"], "MODERATE");
-        assert_eq!(report["researcher_assessment"]["researcher_referenceentity_status"], "NOT_AUTHENTICATED_BY_MIZAN");
+        assert_eq!(report["researcher_assessment"]["researcher_reference"], "NOT_AUTHENTICATED_BY_MIZAN");
         assert_eq!(report["clinical_conclusion_inferred"], false);
     }
 
