@@ -924,7 +924,7 @@ mod tests {
             project: "MIZAN".into(), module_name: "Mizan.Main".into(), theorem_name: "sum_of_naturals".into(),
             expected_statement: "statement".into(), status, lean_version: "Lean 4.19.0".into(),
             source_sha256: "artifact".into(), config_sha256: "config".into(), statement_sha256: "statement-hash".into(),
-            axiom_dependencies: vec![], diagnostics: vec![], human_action_required: true }
+            axiom_dependencies: vec![], diagnostics: vec![] }
     }
 
     #[test]
