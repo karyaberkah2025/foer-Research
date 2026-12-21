@@ -16,7 +16,6 @@ ACCURACY_PROFILE_TEMPLATE = {
     "biological_activity": "NOT_CLAIMED",
     "human_dose": "NOT_PROVIDED",
     "clinical_efficacy_safety": "NOT_CLAIMED",
-    "human_authority": "PENDING_OPTIONAL_HUMAN_DISPOSITION",
     "use_boundary": "NOT_FOR_HUMAN_USE",
     "researcher_note": "Research organisation only. No biological activity, efficacy, safety, or human dose is claimed.",
 }
@@ -60,14 +59,14 @@ def from_rare_disease_dossier(data: dict, source_report_sha256: str | None = Non
     accuracy = dict(ACCURACY_PROFILE_TEMPLATE)
     accuracy["descriptors_or_calculations"] = "NOT_APPLICABLE"
     accuracy["researcher_note"] = (
-        "Rare-disease research dossier. Hypotheses and failure modes are organised for human review. "
+        "Rare-disease research dossier. Hypotheses and failure modes are organised as research inputs. "
         "No medicine, dose, biological activity, or clinical claim is made."
     )
     result = {
         "question": f"Research organisation for {disease_name} under MIZAN methodology",
         "domain": ["medicine", "rare-disease", disease_id],
         "variables": [],
-        "assumptions": ["All outputs remain PENDING_OPTIONAL_HUMAN_DISPOSITION", "No wet-lab or animal experiment has been executed by MIZAN"],
+        "assumptions": ["No wet-lab or animal experiment has been executed by MIZAN"],
         "sources": [],
         "hypotheses": hypotheses,
         "evidence": [],

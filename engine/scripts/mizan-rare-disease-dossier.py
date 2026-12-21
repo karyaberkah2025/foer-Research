@@ -3,7 +3,7 @@
 
 Deterministic, offline, research-use-only.
 Produces a methodology-traced ResearchDossier that remains
-PENDING_OPTIONAL_HUMAN_DISPOSITION / NOT_FOR_HUMAN_USE / NO_WET_LAB.
+NOT_FOR_HUMAN_USE / NO_WET_LAB.
 Does not claim discovery of any medicine.
 """
 from __future__ import annotations
@@ -173,7 +173,6 @@ def build_dossier(disease_key: str) -> dict:
         "epistemic_status": {
             "status": "CONJECTURE",
             "stage": "TARGET_CONCEPT",
-            "human_authority": "PENDING_OPTIONAL_HUMAN_DISPOSITION",
             "use_boundary": "NOT_FOR_HUMAN_USE",
             "experimental_status": "NO_WET_LAB_OR_ANIMAL_EXPERIMENTS_RECORDED",
             "claim_boundary": "This dossier organises research hypotheses and experimental pathway planning. It does not claim discovery, efficacy, safety, dose, or regulatory approval of any medicine.",
@@ -233,7 +232,7 @@ def main() -> None:
             dossier = build_dossier(key)
             assert dossier["schema_id"] == SCHEMA
             assert dossier["epistemic_status"]["use_boundary"] == "NOT_FOR_HUMAN_USE"
-            assert dossier["epistemic_status"]["human_authority"] == "PENDING_OPTIONAL_HUMAN_DISPOSITION"
+            assert "human_authority" not in dossier["epistemic_status"]
             assert "TARTEEB" in dossier["methodology_trace"]
             assert "ISTIDLAL" in dossier["methodology_trace"]
             assert "TAHAQQIQ" in dossier["methodology_trace"]

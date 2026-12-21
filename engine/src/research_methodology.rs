@@ -127,7 +127,7 @@ pub fn evaluate_research_methodology_json(raw:&str)->Result<Value,String>{
         "umran":{"status":if causal.is_some(){"CAUSAL_STRUCTURE_REVIEWED"}else{"CONTEXT_RECORDED_CAUSAL_REVIEW_UNKNOWN"},
             "causal_review":causal,"causal_claim_authorized":false},
         "evidence_provenance":"Evidence references are researcher-supplied identifiers in this report; this command does not authenticate source packets or publisher identity.",
-        "epistemic_limitations":["This is a bounded structured research workflow, not universal scientific reasoning.","A declared DAG does not establish causal truth.","A surviving hypothesis is not formally proven.","The declared falsification condition is not independently timestamped; preregistration before data inspection is not established by this command.","Human review is required before acceptance or knowledge promotion."]
+        "epistemic_limitations":["This is a bounded structured research workflow, not universal scientific reasoning.","A declared DAG does not establish causal truth.","A surviving hypothesis is not formally proven.","The declared falsification condition is not independently timestamped; preregistration before data inspection is not established by this command.","No approval or acceptance state is part of this computational workflow; technical evidence remains distinct from empirical and clinical conclusions."]
     }))
 }
 #[cfg(test)] mod tests{

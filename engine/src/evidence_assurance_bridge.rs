@@ -127,7 +127,7 @@ pub fn sequence_claim_from_artifact(
     })
 }
 
-/// Verify a primary-source packet and bind a reviewer-entered clinical appraisal to
+/// Verify a primary-source packet and bind a researcher-supplied clinical appraisal to
 /// its exact source excerpts before creating a ledger claim. This is structural and
 /// provenance validation, not an independent clinical judgement.
 pub fn clinical_claim_from_source_and_appraisal(
@@ -194,14 +194,14 @@ pub fn clinical_claim_from_source_and_appraisal(
             Obligation::OperationalAcceptance,
             "clinical-appraisal.validate-and-bind.v1",
             &report_digest,
-            "The selected result-level appraisal schema was validated and every cited excerpt resolved to the verified source packet. Reviewer judgements were not independently recomputed.",
+            "The selected result-level appraisal schema was validated and every cited excerpt resolved to the verified source packet. Supplied appraisal judgements were not independently recomputed.",
         ),
         verified_evidence(
             "clinical-formalization-boundary",
             Obligation::FormalizationBoundary,
             "clinical-formalization.boundary-declared.v1",
             &report_digest,
-            "Formal theorem proving is not applicable to this clinical appraisal workflow; evidence synthesis and reviewer judgement are not represented as mathematical proof.",
+            "Formal theorem proving is not applicable to this clinical appraisal workflow; evidence synthesis and supplied appraisal judgements are not represented as mathematical proof.",
         ),
         unknown_evidence(
             "clinical-runtime-enforcement",

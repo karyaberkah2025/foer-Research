@@ -406,6 +406,7 @@ pub fn validate_study_data_extraction_json(
     }
     Ok(json!({
         "report_status":"CLINICAL_STUDY_DATA_EXTRACTION_VALIDATED_MULTI_EXTRACTOR_DATA_CAPTURED",
+        "source_authentication_status":"NOT_INDEPENDENTLY_AUTHENTICATED_BY_MIZAN",
         "schema_id":SCHEMA,"schema_version":1,"review_id":review_id,"template_id":template_id,
         "included_study_count":studies.len(),"included_report_count":included.len(),
         "reviewer_count":reviewer_ids.len(),"extraction_count":extraction_map.len(),

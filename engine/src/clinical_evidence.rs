@@ -534,7 +534,7 @@ mod tests {
                 "risk_of_bias": "NOT_ASSESSED",
                 "replication_status": "NOT_ASSESSED",
                 "follow_up": "NOT_REPORTED_IN_REGISTRY_METADATA",
-                "jurisdiction": "United States guideline source; jurisdiction and currency require human review",
+                "jurisdiction": "United States guideline source; jurisdiction and currency are not independently verified by MIZAN",
                 "limitations": "Synthetic unit-test record; no study results or clinical outcomes represented."
             }]
         })
