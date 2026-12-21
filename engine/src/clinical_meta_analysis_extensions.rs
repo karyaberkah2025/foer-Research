@@ -399,7 +399,6 @@ pub(crate) fn subgroup_analysis(
             "variable":variable,
             "groups_with_insufficient_studies":too_small,
             "between_subgroup_test":null,
-            "human_review_required":true
         }));
     }
     let mut fits = Vec::new();
