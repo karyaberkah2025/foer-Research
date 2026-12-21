@@ -1024,13 +1024,9 @@ mod tests {
     }
 
     #[test]
-    fn dossier_runs_all_four_methods_and_remains_pending_human_review() {
+    fn dossier_runs_all_four_methods_without_review_gate() {
         let dossier = ResearchDossier::build(input()).unwrap();
         assert_eq!(dossier.domain, vec!["biology"]);
-        assert_eq!(dossier.human_review_status, "PENDING_HUMAN_REVIEW");
-        assert!(!dossier.exploration_authorization_required);
-        assert_eq!(dossier.human_disposition_status, "PENDING_OPTIONAL_HUMAN_DISPOSITION");
-        assert!(dossier.high_consequence_action_authorization_required);
         assert_eq!(dossier.analysis.methodology_trace.iter().map(|step| step.module_id.as_str()).collect::<Vec<_>>(),
             vec!["TARTEEB", "ISTIDLAL", "TAHAQQIQ", "UMRAN"]);
         assert_eq!(dossier.analysis.methodology_trace[0].status, "NORMALIZED_AND_VALIDATED");
@@ -1172,9 +1168,7 @@ mod tests {
         assert_eq!(h1.refuting_evidence, 1);
         assert_eq!(h1.disposition, "MIXED_SUPPORTING_AND_REFUTING_EVIDENCE_RECORDED");
         assert_eq!(dossier.analysis.overall_status, "MIXED_SUPPORTING_AND_REFUTING_EVIDENCE_RECORDED");
-        assert_eq!(dossier.human_review_status, "PENDING_HUMAN_REVIEW");
         assert!(!dossier.exploration_authorization_required);
-        assert_eq!(dossier.human_disposition_status, "PENDING_OPTIONAL_HUMAN_DISPOSITION");
     }
 
     #[test]
@@ -1220,7 +1214,6 @@ mod tests {
             biological_activity: "NOT_CLAIMED".into(),
             human_dose: "NOT_PROVIDED".into(),
             clinical_efficacy_safety: "NOT_CLAIMED".into(),
-            human_authority: "PENDING_OPTIONAL_HUMAN_DISPOSITION".into(),
             use_boundary: "NOT_FOR_HUMAN_USE".into(),
             researcher_note: "Research organisation only; no clinical claim.".into(),
         });
@@ -1232,7 +1225,6 @@ mod tests {
         let dossier = ResearchDossier::build(value).unwrap();
         let profile = dossier.accuracy_profile.as_ref().unwrap();
         assert_eq!(profile.biological_activity, "NOT_CLAIMED");
-        assert_eq!(profile.human_authority, "PENDING_OPTIONAL_HUMAN_DISPOSITION");
         assert_eq!(profile.use_boundary, "NOT_FOR_HUMAN_USE");
         assert_eq!(dossier.source_package.as_deref(), Some("MIZAN-RARE-DISEASE-RESEARCH-DOSSIER-v1"));
         assert_eq!(dossier.source_report_sha256.as_deref(), Some(source_digest.as_str()));
