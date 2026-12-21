@@ -308,6 +308,7 @@ fn run_cli() -> i32 {
                 "disease_id": args[1],
                 "dossier": dossier,
                 "record_sha256": record_sha256,
+                "execution_boundary": "RESEARCH_ONLY_NO_AUTONOMOUS_WET_LAB_ANIMAL_OR_PATIENT_ACTION",
                 "no_clinical_recommendation": true
             })).expect("serialize disease research starter"));
             0

@@ -615,11 +615,15 @@ jobs:
           assert starter["status"] == "RESEARCH_STARTER_CREATED_NO_EVIDENCE"
           assert "human_review_required" not in starter
           assert "human_disposition_status" not in starter
-          assert starter["high_consequence_action_authorization_required"] is True
+          assert "human_review_status" not in starter
+          assert "high_consequence_action_authorization_required" not in starter
+          assert "exploration_authorization_required" not in starter
           assert "human_review_status" not in dossier
-          assert dossier["exploration_authorization_required"] is False
           assert "human_disposition_status" not in dossier
-          assert dossier["high_consequence_action_authorization_required"] is True
+          assert "high_consequence_action_authorization_required" not in dossier
+          assert "exploration_authorization_required" not in dossier
+          assert dossier["execution_boundary"] == "RESEARCH_ONLY_NO_AUTONOMOUS_WET_LAB_ANIMAL_OR_PATIENT_ACTION"
+          assert starter["execution_boundary"] == dossier["execution_boundary"]
           assert dossier["analysis"]["overall_status"] == "HYPOTHESES_RECORDED_NO_EVIDENCE"
           assert len(dossier["analysis"]["methodology_trace"]) == 4
           assert dossier["evidence"] == [] and dossier["drug_development"] is None
