@@ -226,8 +226,8 @@ pub fn prioritize_assay_candidates_json(input_raw: &str) -> Result<Value, String
     required_text(study, "source_locator", "study")?;
     required_text(study, "license", "study")?;
     let transcription_status = required_text(study, "transcription_status", "study")?;
-    if transcription_status != "SOURCE_TABLE_TRANSCRIBED_REQUIRES_INDEPENDENT_REVIEW" {
-        return Err("study transcription_status must preserve the independent-review boundary".into());
+    if transcription_status != "SOURCE_TABLE_TRANSCRIBED_NOT_INDEPENDENTLY_VERIFIED_BY_MIZAN" {
+        return Err("study transcription_status must state that MIZAN has not independently verified the source-table transcription".into());
     }
 
     let target = input.get("target").ok_or("drug-discovery input requires target metadata")?;
@@ -362,7 +362,7 @@ pub fn prioritize_assay_candidates_json(input_raw: &str) -> Result<Value, String
             "top_synthesized_ic50_fold_higher_than_osimertinib": fold_higher_ic50_than_osimertinib,
             "interpretation": "The selected synthesized analogue has the lowest exact mutant IC50 among the new analogues in this study. It is less potent than the osimertinib reference on the mutant assay. Its wild-type selectivity ratio is a lower bound on reported central point estimates only; measurement uncertainty is not propagated and this is not a statistical confidence bound."
         },
-        "independent_transcription_review": "REQUIRED",
+        "source_transcription_status": "NOT_INDEPENDENTLY_VERIFIED_BY_MIZAN",
         "clinical_efficacy": "NOT_ESTABLISHED",
         "clinical_safety": "NOT_ESTABLISHED",
         "patient_benefit": "NOT_ESTABLISHED",
@@ -418,7 +418,7 @@ pub fn build_research_dossier(report: &Value) -> Result<ResearchDossier, String>
         url: required_text(study, "source_url", "study")?.to_string(),
         license: required_text(study, "license", "study")?.to_string(),
         source_class: "PRIMARY_EXPERIMENTAL_STUDY".into(),
-        epistemic_status: "PUBLISHED_IN_VITRO_TABLE_TRANSCRIBED_REQUIRES_INDEPENDENT_REVIEW".into(),
+        epistemic_status: "PUBLISHED_IN_VITRO_TABLE_TRANSCRIBED_NOT_INDEPENDENTLY_VERIFIED_BY_MIZAN".into(),
         witness_id: None,
         page_or_folio: Some(required_text(study, "source_locator", "study")?.to_string()),
         text_verification_status: None,
@@ -453,7 +453,7 @@ pub fn build_research_dossier(report: &Value) -> Result<ResearchDossier, String>
             },
         ],
         assumptions: vec![
-            "The input table values are transcribed from the cited primary study and must be independently checked before acceptance.".into(),
+            "The input table values are supplied transcribed inputs; MIZAN reproduces the submitted values but does not independently verify their correspondence to the original article table.".into(),
             "Only measurements from the same Table 2 are compared; no cross-study pooling is performed.".into(),
             "The computed selectivity index is a biochemical assay ratio, not a clinical safety margin.".into(),
             "The study's EGFR L858R/T790M model is not assumed to represent EGFRvIII glioblastoma.".into(),
@@ -534,7 +534,7 @@ pub fn build_research_dossier(report: &Value) -> Result<ResearchDossier, String>
             causal_mechanism: "Inhibition of mutant EGFR kinase activity, measured using IC50; no human tumour target engagement is inferred.".into(),
             confounders: vec![
                 "Assay conditions and reagent lots.".into(),
-                "Source-table transcription requires independent review.".into(),
+                "Source-table transcription fidelity is not independently verified by MIZAN.".into(),
                 "Biochemical activity may not translate to cell activity, tumour penetration, pharmacokinetics, or safety.".into(),
                 "The mutant model is not interchangeable with EGFRvIII or other EGFR alterations.".into(),
             ],

@@ -399,11 +399,11 @@ def run(output, count, offline=False, cache_dir=None):
                 ],
             },
             "governance": {
+                "execution_boundary": "RESEARCH_ONLY_NO_AUTONOMOUS_WET_LAB_ANIMAL_OR_PATIENT_ACTION",
+                "physical_intervention_executed_by_mizan": False,
                 "clinical_efficacy": "NOT_ESTABLISHED", "clinical_safety": "NOT_ESTABLISHED",
                 "patient_benefit": "NOT_ESTABLISHED",
-                "exploration_authorization_required": False,
-                "high_consequence_action_authorization_required": True,
-                "human_use_status": "NOT_FOR_HUMAN_USE", "treatment_or_experiment_execution_authorized": False,
+                "human_use_status": "NOT_FOR_HUMAN_USE",
             },
             "provenance": {
                 "disease_sources": DISEASE["evidence_sources"],

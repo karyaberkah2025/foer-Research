@@ -339,8 +339,9 @@ fn run_cli() -> i32 {
                 "triage_report": triage_report,
                 "dossier": dossier,
                 "dossier_record_sha256": dossier_record_sha256,
-                "clinical_recommendation_generated": false,
-                "treatment_or_experiment_execution_authorized": false
+                "execution_boundary": dossier.execution_boundary.clone(),
+                "physical_intervention_executed_by_mizan": false,
+                "clinical_recommendation_generated": false
             })).expect("serialize drug-discovery triage output"));
             0
         }
@@ -371,8 +372,8 @@ fn run_cli() -> i32 {
                 "candidate_id": dossier.drug_development.as_ref().map(|plan| plan.candidate_id.clone()),
                 "dossier": dossier,
                 "dossier_record_sha256": dossier_record_sha256,
-                "execution_boundary": "RESEARCH_ONLY_NO_AUTONOMOUS_PHYSICAL_INTERVENTIONS",
-                "experiment_or_treatment_authorized": false
+                "execution_boundary": dossier.execution_boundary.clone(),
+                "physical_intervention_executed_by_mizan": false
             })).expect("serialize computational discovery integration output"));
             0
         }
