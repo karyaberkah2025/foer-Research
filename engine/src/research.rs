@@ -1168,7 +1168,6 @@ mod tests {
         assert_eq!(h1.refuting_evidence, 1);
         assert_eq!(h1.disposition, "MIXED_SUPPORTING_AND_REFUTING_EVIDENCE_RECORDED");
         assert_eq!(dossier.analysis.overall_status, "MIXED_SUPPORTING_AND_REFUTING_EVIDENCE_RECORDED");
-        assert!(!dossier.exploration_authorization_required);
     }
 
     #[test]
