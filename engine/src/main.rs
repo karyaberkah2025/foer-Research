@@ -414,13 +414,8 @@ fn run_cli() -> i32 {
             }
         }
         "clinical-grade-derive" => {
-            if args.len() != 3 && args.len() != 4 {
-                eprintln!("clinical-grade-derive syntax: clinical-grade-derive <assessment.json> <verified-source-reports.json> [--allow-synthetic-fixtures]");
-                return 2;
-            }
-            let allow_synthetic = args.len() == 4 && args[3] == "--allow-synthetic-fixtures";
-            if args.len() == 4 && !allow_synthetic {
-                eprintln!("unsupported clinical-grade-derive option {}; expected --allow-synthetic-fixtures", args[3]);
+            if args.len() != 3 {
+                eprintln!("clinical-grade-derive syntax: clinical-grade-derive <assessment.json> <verified-source-reports.json>");
                 return 2;
             }
             let input_raw = match std::fs::read_to_string(&args[1]) {
@@ -437,7 +432,7 @@ fn run_cli() -> i32 {
                 Err(error) => { eprintln!("cannot read disease/target/source registry {}: {error}", registry_path.display()); return 2; }
             };
             match clinical_grade::derive_grade_certainty_json(
-                &input_raw, &registry_raw, &reports_raw, allow_synthetic
+                &input_raw, &registry_raw, &reports_raw, false
             ) {
                 Ok(report) => { println!("{}", serde_json::to_string_pretty(&report).unwrap()); 0 }
                 Err(error) => { eprintln!("GRADE certainty derivation rejected: {error}"); 1 }
@@ -462,13 +457,8 @@ fn run_cli() -> i32 {
             }
         }
         "clinical-appraisal-bind-verify" => {
-            if args.len() != 5 && args.len() != 6 {
-                eprintln!("clinical-appraisal-bind-verify syntax: clinical-appraisal-bind-verify <AUTO|ROB_2|ROBINS_I|GRADE> <assessment.json> <registry.json> <verified-source-reports.json> [--allow-synthetic-fixtures]");
-                return 2;
-            }
-            let allow_synthetic = args.get(5).is_some_and(|value| value == "--allow-synthetic-fixtures");
-            if args.len() == 6 && !allow_synthetic {
-                eprintln!("the only optional flag is --allow-synthetic-fixtures");
+            if args.len() != 5 {
+                eprintln!("clinical-appraisal-bind-verify syntax: clinical-appraisal-bind-verify <AUTO|ROB_2|ROBINS_I|GRADE> <assessment.json> <registry.json> <verified-source-reports.json>");
                 return 2;
             }
             let assessment_raw = match std::fs::read_to_string(&args[2]) {
@@ -484,7 +474,7 @@ fn run_cli() -> i32 {
                 Err(error) => { eprintln!("cannot read verified source reports {}: {error}", args[4]); return 2; }
             };
             match clinical_evidence_binding::validate_and_bind_appraisal_json(
-                &args[1], &assessment_raw, &registry_raw, &reports_raw, allow_synthetic
+                &args[1], &assessment_raw, &registry_raw, &reports_raw, false
             ) {
                 Ok(report) => { println!("{}", serde_json::to_string_pretty(&report).unwrap()); 0 }
                 Err(error) => { eprintln!("clinical appraisal/evidence binding rejected: {error}"); 1 }
@@ -1171,11 +1161,11 @@ fn print_usage() {
     println!("        mizan clinical-source-verify PACKET_JSON ORIGINAL_BYTES EXTRACTED_TEXT");
     println!("        mizan research-methodology RESEARCH_INPUT_JSON");
     println!("        mizan causal-review CAUSAL_MODEL_JSON");
-    println!("        mizan clinical-appraisal-bind-verify <AUTO|ROB_2|ROBINS_I|GRADE> ASSESSMENT REGISTRY VERIFIED_SOURCE_REPORTS [--allow-synthetic-fixtures]");
+    println!("        mizan clinical-appraisal-bind-verify <AUTO|ROB_2|ROBINS_I|GRADE> ASSESSMENT REGISTRY VERIFIED_SOURCE_REPORTS");
     println!("        mizan clinical-rob2-validate ASSESSMENT_JSON");
     println!("        mizan clinical-robins-i-validate ASSESSMENT_JSON REGISTRY_JSON");
     println!("        mizan clinical-grade-validate ASSESSMENT_JSON");
-    println!("        mizan clinical-grade-derive ASSESSMENT_JSON VERIFIED_SOURCE_REPORTS_JSON [--allow-synthetic-fixtures]");
+    println!("        mizan clinical-grade-derive ASSESSMENT_JSON VERIFIED_SOURCE_REPORTS_JSON");
     println!("        mizan clinical-study-data-extraction-validate EXTRACTION_JSON SCREENING_RECONCILIATION_REPORT_JSON VERIFIED_SOURCE_REPORTS_JSON");
     println!("        mizan clinical-research-pipeline BUNDLE_JSON VERIFIED_SOURCE_REPORTS_JSON OUTPUT_ARTIFACT_JSON");
     println!("        mizan clinical-research-workspace WORKSPACE_JSON VERIFIED_SOURCE_REPORTS_JSON");
