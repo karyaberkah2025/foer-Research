@@ -198,7 +198,7 @@ jobs:
           )
           PY
           cargo run --locked -- research-report .mizan/research-dossier-report-input.json > .mizan/research-dossier-report.txt
-          grep -q "Otorisasi manusia untuk eksplorasi : TIDAK DIPERLUKAN" .mizan/research-dossier-report.txt
+          grep -q "Eksplorasi, analisis, verifikasi komputasional, dan penyimpanan temuan lokal berjalan tanpa gerbang persetujuan manusia" .mizan/research-dossier-report.txt
           ! grep -Eqi "PENDING_HUMAN|PENDING_OPTIONAL_HUMAN|human review|human authorization" .mizan/research-dossier-report.txt
           grep -q "NOT_ESTIMABLE" .mizan/research-dossier-report.txt
           grep -q "Prediction confidence : NOT_ESTIMABLE" .mizan/research-dossier-report.txt
