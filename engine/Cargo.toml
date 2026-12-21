@@ -6,11 +6,6 @@ edition = "2021"
 description = "MIZAN offline-first formal reasoning and knowledge engine"
 license = "MIT"
 
-[features]
-default = []
-# Debug-only CI harness; forbidden in optimized/release builds.
-test-trust-anchor = []
-
 [dependencies]
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
