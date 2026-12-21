@@ -1,6 +1,6 @@
 //! End-to-end orchestration for the existing clinical research validators.
 //! This module validates user-supplied research data and deterministic analysis artifacts;
-//! it does not impose an in-engine human acceptance or disposition gate.
+//! it does not impose an in-engine acceptance or disposition gate.
 use crate::capability_assurance::{
     CapabilityClaim, EvidenceRecord, EvidenceStatus, FormalizationStatus, Obligation,
 };
@@ -27,7 +27,7 @@ pub fn run_pipeline_json(bundle_raw: &str, registry_raw: &str, reports_raw: &str
     let reconciliation = crate::systematic_review_reconciliation::reconcile_prisma_screening_json(&reconciliation_raw)?;
     let review_id = required_text(&reconciliation, "review_id", "validated reconciliation")?;
 
-    let extraction_input = bundle.get("extraction").ok_or("pipeline requires dual-review extraction input")?;
+    let extraction_input = bundle.get("extraction").ok_or("pipeline requires study data extraction input")?;
     let extraction_raw = serde_json::to_string(extraction_input).map_err(|e| e.to_string())?;
     let extraction = crate::clinical_data_extraction::validate_study_data_extraction_json(
         &extraction_raw, &serde_json::to_string(&reconciliation).map_err(|e| e.to_string())?, reports_raw, false
@@ -69,14 +69,14 @@ pub fn run_pipeline_json(bundle_raw: &str, registry_raw: &str, reports_raw: &str
             "module_id":"TARTEEB","intellectual_anchor":"Al-Khwarizmi",
             "status":"APPLIED_WITHIN_PIPELINE",
             "operation":"Validate schema, stable research/study/workspace identities, supplied extraction records, and cross-stage disease/target binding.",
-            "evidence":["PRISMA reconciliation validated","dual-review extraction validated","workspace validated"],
+            "evidence":["PRISMA reconciliation validated","study data extraction validated","workspace validated"],
             "limitation":"This is pipeline-contract normalization, not universal normalization for every scientific discipline."
         },
         {
             "module_id":"ISTIDLAL","intellectual_anchor":"Ibn Sina",
             "status":"BOUNDED_RESEARCH_EVIDENCE_SYNTHESIS",
             "operation":"Bind supplied extraction and appraisal/GRADE data to verified source excerpts and recomputed workspace outputs.",
-            "evidence":["dual-review extraction report","clinical workspace synthesis report"],
+            "evidence":["study data extraction report","clinical workspace synthesis report"],
             "limitation":"Input assessment values are provenance-labelled as supplied data; source authenticity, extraction fidelity, and clinical truth are not inferred from schema validation."
         },
         {
@@ -101,7 +101,7 @@ pub fn run_pipeline_json(bundle_raw: &str, registry_raw: &str, reports_raw: &str
         "workspace_id":workspace_id,
         "stage_status":"PIPELINE_VALIDATED",
         "screening_reconciliation":reconciliation,
-        "dual_reviewer_extraction":extraction,
+        "study_data_extraction":extraction,
         "clinical_research_workspace":workspace,
         "methodology_trace":methodology,
         "epistemic_limits":[
@@ -162,7 +162,7 @@ pub fn reproducibility_manifest_json(
         },
         "validated_stages":{
             "screening_reconciliation":stage_digest("screening_reconciliation")?,
-            "dual_reviewer_extraction":stage_digest("dual_reviewer_extraction")?,
+            "study_data_extraction":stage_digest("study_data_extraction")?,
             "clinical_research_workspace":stage_digest("clinical_research_workspace")?,
             "evidence_to_decision":{"status":"NOT_PART_OF_AUTONOMOUS_PIPELINE_V1"}
         },
@@ -192,7 +192,7 @@ pub fn assurance_claim(artifact_sha256: &str) -> CapabilityClaim {
         schema_version: 1,
         capability_id: "clinical-research-pipeline-v1".into(),
         domain: "clinical_research".into(),
-        declared_scope: "PRISMA reconciliation, dual-review extraction, verified-source-bound workspace synthesis, optional EtD validation, deterministic replay".into(),
+        declared_scope: "PRISMA reconciliation, study data extraction, verified-source-bound workspace synthesis, deterministic replay".into(),
         supported: true,
         formalization_status: FormalizationStatus::Unknown,
         required_obligations: Obligation::ALL.to_vec(),
@@ -240,7 +240,7 @@ mod tests {
         let reports = r#"{"reports":[]}"#;
         let artifact = json!({
             "screening_reconciliation":{"review_id":"review-1"},
-            "dual_reviewer_extraction":{"studies":[{"study_id":"study-1"}]},
+            "study_data_extraction":{"studies":[{"study_id":"study-1"}]},
             "clinical_research_workspace":{"workspace_id":"workspace-1"},
             "evidence_to_decision":null
         });
