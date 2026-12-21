@@ -39,18 +39,5 @@ pub struct VerificationReport {
     pub statement_sha256: String,
     pub axiom_dependencies: Vec<String>,
     pub diagnostics: Vec<String>,
-    pub human_action_required: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct HumanDecision {
-    pub run_id: String,
-    pub decision: String,
-    pub actor: String,
-    pub rationale: String,
-    pub created_at_unix_ms: u64,
-    pub source_sha256: String,
-    pub statement_sha256: String,
-    pub report_sha256: String,
-    pub signature_hex: String,
-}
