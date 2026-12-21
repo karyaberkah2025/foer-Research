@@ -20,7 +20,6 @@ mod clinical_grade;
 mod clinical_research_workspace;
 mod clinical_meta_analysis_extensions;
 mod clinical_data_extraction;
-mod clinical_etd;
 mod systematic_review_prisma;
 mod systematic_review_decisions;
 mod systematic_review_reconciliation;
@@ -667,44 +666,6 @@ fn run_cli() -> i32 {
             println!("ASSURANCE STATUS: {:?}", assurance.status);
             if assurance.status == capability_assurance::AssuranceStatus::Pass { 0 } else { 1 }
         }
-        "clinical-etd-validate" => {
-            if args.len() != 4 && args.len() != 5 {
-                eprintln!("clinical-etd-validate syntax: clinical-etd-validate <decision.json> <workspace.json> <verified-source-reports.json> [--allow-synthetic-fixtures]");
-                return 2;
-            }
-            let allow_synthetic = args.len() == 5 && args[4] == "--allow-synthetic-fixtures";
-            if args.len() == 5 && !allow_synthetic {
-                eprintln!("unsupported clinical-etd-validate option {}; expected --allow-synthetic-fixtures", args[4]);
-                return 2;
-            }
-            if allow_synthetic && !cfg!(debug_assertions) {
-                eprintln!("--allow-synthetic-fixtures is disabled in optimized release builds");
-                return 2;
-            }
-            let decision_raw = match std::fs::read_to_string(&args[1]) {
-                Ok(value) => value,
-                Err(error) => { eprintln!("cannot read EtD decision {}: {error}", args[1]); return 2; }
-            };
-            let workspace_raw = match std::fs::read_to_string(&args[2]) {
-                Ok(value) => value,
-                Err(error) => { eprintln!("cannot read clinical workspace {}: {error}", args[2]); return 2; }
-            };
-            let reports_raw = match std::fs::read_to_string(&args[3]) {
-                Ok(value) => value,
-                Err(error) => { eprintln!("cannot read verified source reports {}: {error}", args[3]); return 2; }
-            };
-            let registry_path = engine_dir.join("corpus/disease_research_targets.json");
-            let registry_raw = match std::fs::read_to_string(&registry_path) {
-                Ok(value) => value,
-                Err(error) => { eprintln!("cannot read disease/target/source registry {}: {error}", registry_path.display()); return 2; }
-            };
-            match clinical_etd::validate_clinical_etd_json(
-                &decision_raw, &workspace_raw, &registry_raw, &reports_raw, allow_synthetic
-            ) {
-                Ok(report) => { println!("{}", serde_json::to_string_pretty(&report).unwrap()); 0 }
-                Err(error) => { eprintln!("clinical EtD decision rejected: {error}"); 1 }
-            }
-        }
         "clinical-research-workspace" => {
             if args.len() != 3 {
                 eprintln!("clinical-research-workspace syntax: clinical-research-workspace <workspace.json> <verified-source-reports.json>");
@@ -1217,7 +1178,6 @@ fn print_usage() {
     println!("        mizan clinical-grade-derive ASSESSMENT_JSON VERIFIED_SOURCE_REPORTS_JSON [--allow-synthetic-fixtures]");
     println!("        mizan clinical-study-data-extraction-validate EXTRACTION_JSON SCREENING_RECONCILIATION_REPORT_JSON VERIFIED_SOURCE_REPORTS_JSON");
     println!("        mizan clinical-research-pipeline BUNDLE_JSON VERIFIED_SOURCE_REPORTS_JSON OUTPUT_ARTIFACT_JSON");
-    println!("        mizan clinical-etd-validate DECISION_JSON WORKSPACE_JSON VERIFIED_SOURCE_REPORTS_JSON [--allow-synthetic-fixtures]");
     println!("        mizan clinical-research-workspace WORKSPACE_JSON VERIFIED_SOURCE_REPORTS_JSON");
     println!("        mizan systematic-review-prisma-validate REVIEW_FLOW_JSON");
     println!("        mizan systematic-review-reconciliation-validate RECONCILIATION_JSON");
