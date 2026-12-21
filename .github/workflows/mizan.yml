@@ -892,7 +892,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p .mizan
-          cargo run --locked -- discover-prove-sequence 2,6,18,54,162 > .mizan/geometric-sequence.json
+          cargo run --locked -- research-sequence 2,6,18,54,162 .mizan/geometric-sequence.json > .mizan/geometric-sequence-report.txt
           cargo run --locked -- proofs 100 > .mizan/geometric-proof-history.json
           python3 - <<'PY'
           import json, pathlib
@@ -918,8 +918,8 @@ jobs:
       - name: Verify recurrence discovery, Lean proofs, and SQLite persistence end to end
         shell: bash
         run: |
-          cargo run --locked -- discover-prove-sequence 1,2,0,4,-4,12,-20,44,-84 > .mizan/recurrence-order-two.json
-          cargo run --locked -- discover-prove-sequence 0,0,1,1,2,4,7,13 > .mizan/recurrence-order-three.json
+          cargo run --locked -- research-sequence 1,2,0,4,-4,12,-20,44,-84 .mizan/recurrence-order-two.json > .mizan/recurrence-order-two-report.txt
+          cargo run --locked -- research-sequence 0,0,1,1,2,4,7,13 .mizan/recurrence-order-three.json > .mizan/recurrence-order-three-report.txt
           cargo run --locked -- proofs 100 > .mizan/recurrence-proof-history.json
           python3 - <<'PY'
           import json, pathlib
