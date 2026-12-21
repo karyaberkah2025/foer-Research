@@ -249,7 +249,7 @@ mod tests {
             manifest["inputs"]["pipeline_bundle"]["sha256"],
             format!("{:x}", Sha256::digest(bundle.as_bytes()))
         );
-        assert_eq!(manifest["validated_stages"]["evidence_to_decision"]["status"], "NOT_RUN");
+        assert_eq!(manifest["validated_stages"]["evidence_to_decision"]["status"], "NOT_PART_OF_AUTONOMOUS_PIPELINE_V1");
         assert_eq!(
             manifest["engine"]["git_revision"],
             option_env!("MIZAN_GIT_COMMIT").unwrap_or("UNDECLARED_BUILD_REVISION")
