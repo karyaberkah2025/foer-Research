@@ -150,7 +150,7 @@ The CI test module `clinical_research_workspace::tests` covers:
 - current registry disease/target/source referential integrity
 - end-to-end GRADE evidence binding, meta-analysis, evidence-backed translation planning, and rejection of synthetic source fixtures by the production policy
 
-The CI workflow separately tests the GRADE derivation arithmetic, all three upgrade constraints, downgrade caps, incomplete-domain rejection, legacy-field non-use, source-excerpt binding, EtD criteria completeness, researcher-supplied GRADE domain provenance and deterministic certainty arithmetic. A GREEN CI result demonstrates these bounded software behaviors. It does not establish clinical efficacy, complete guideline compliance, or completion of the full medical research domain.
+The CI workflow separately tests the GRADE derivation arithmetic, all three upgrade constraints, downgrade caps, incomplete-domain rejection, legacy-field non-use, source-excerpt binding, researcher-supplied GRADE domain provenance, and deterministic certainty arithmetic. A GREEN CI result demonstrates these bounded software behaviors. It does not establish clinical efficacy, complete guideline compliance, or completion of the full medical research domain.
 
 ## Systematic review selection and PRISMA 2020 flow accounting
 
