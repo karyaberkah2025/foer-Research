@@ -68,7 +68,7 @@ For any `FORMALLY_PROVEN` result or Witness attestation:
 2. Before issuing it to a client, Verifier registers the challenge with Witness through authenticated IPC. Witness persists state `ISSUED` with issued_at, expires_at, run_id, statement_hash, report_hash, action_type, nonce and authenticated Verifier identity.
 3. TTL is 10 minutes; clock skew tolerance is 5 minutes. Challenges bind `(challenge_id, challenge, run_id, statement_hash, report_hash, action_type)`.
 4. Witness uses UTC wall clock synchronized by the configured NTP service for persisted timestamps; it rejects new authorization if synchronization/offset is unverifiable. CLOCK_MONOTONIC is used only for in-process elapsed time.
-5. Challenge freshness applies to new authorization actions. Historical signed reports remain auditable after expiry.
+5. Challenge freshness applies to new technical attestations only. Historical signed reports remain auditable after expiry.
 6. A challenge cannot be transferred to another statement, run, report, authenticated Verifier or action.
 
 ## 6. Atomic consume, nonce and attestation persistence

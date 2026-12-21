@@ -112,7 +112,7 @@
 | X-02 | Canonical bytes stable | Independent JCS implementations. | Same canonical bytes/hash. | Duplicate key/unicode edge. |
 | X-03 | Artifact retrieval verified | Clean second machine fetches all references. | Exact lengths and hashes match. | Missing/substituted artifact. |
 | X-04 | Clean-room source rebuild | Third party uses report, artifact store, spec and manifest-matched Lean binary only. | Rebuilds closure and reproduces kernel result/axioms without original host. | Remove source/manifest artifact. |
-| X-05 | Historical report remains auditable | Verify old report after challenge expiry. | Historical audit allowed; new approval blocked. | Expired challenge approval. |
+| X-05 | Historical report remains auditable | Verify old report after challenge expiry. | Historical audit allowed; new technical attestation rejected. | Expired attestation challenge. |
 | X-06 | Statement canonical hash reproducible | Recompute JCS binding from module/declaration/exact source bytes. | Exact digest match; whitespace changes digest. | Ambiguous normalization. |
 | X-07 | Axiom policy bytes retrievable | Fetch policy artifact and recompute JCS hash. | Exact policy hash match. | Hash-only policy. |
 | X-08 | Manifest artifacts retrievable | Fetch toolchain/Mathlib manifest refs and verify signatures. | Third party can reproduce trust decision. | Dangling manifest URI. |
