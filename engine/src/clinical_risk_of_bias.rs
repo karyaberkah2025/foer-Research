@@ -306,7 +306,7 @@ mod tests {
     }
 
     #[test]
-    fn records_human_domain_judgements_without_claiming_algorithmic_scoring() {
+    fn records_researcher_supplied_domain_judgements_without_claiming_algorithmic_scoring() {
         let mut input = worksheet();
         for domain in input["domains"].as_array_mut().unwrap() {
             for question in domain["signalling_questions"].as_array_mut().unwrap() {
@@ -321,7 +321,7 @@ mod tests {
             "evidence_excerpt_ids":["synthetic-excerpt-1"]
         })).collect::<Vec<_>>();
         input["researcher_assessment"] = json!({
-            "researcher_reference":"ci-synthetic-reviewer","assessed_on":"2026-12-13",
+            "researcher_reference":"ci-synthetic-researcher","assessed_on":"2026-12-13",
             "domain_judgements":domain_judgements,"overall_judgement":"SOME_CONCERNS",
             "overall_justification":"Synthetic overall judgement only.",
             "overall_evidence_excerpt_ids":["synthetic-excerpt-1"]
