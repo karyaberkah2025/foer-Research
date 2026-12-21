@@ -1,7 +1,7 @@
 use crate::{
     capability_assurance::{
         CapabilityClaim, EvidenceRecord, EvidenceStatus, FormalizationStatus,
-        HumanDisposition, Obligation, ASSURANCE_SCHEMA_VERSION,
+        Obligation, ASSURANCE_SCHEMA_VERSION,
     },
     clinical_evidence, clinical_evidence_binding,
     config::MizanConfig,
@@ -124,7 +124,6 @@ pub fn sequence_claim_from_artifact(
         formalization_status,
         required_obligations: Obligation::ALL.to_vec(),
         evidence,
-        human_disposition: HumanDisposition::Pending,
     })
 }
 
@@ -223,7 +222,6 @@ pub fn clinical_claim_from_source_and_appraisal(
         formalization_status: FormalizationStatus::NotApplicable,
         required_obligations: Obligation::ALL.to_vec(),
         evidence,
-        human_disposition: HumanDisposition::Pending,
     })
 }
 
@@ -250,10 +248,8 @@ mod tests {
             formalization_status: FormalizationStatus::Bounded,
             required_obligations: Obligation::ALL.to_vec(),
             evidence,
-            human_disposition: HumanDisposition::Pending,
-        };
+            };
         assert_eq!(evaluate_claim(&claim).status, AssuranceStatus::Incomplete);
-        assert_eq!(evaluate_claim(&claim).human_disposition, HumanDisposition::Pending);
     }
 
     #[test]
