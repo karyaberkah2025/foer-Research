@@ -1,8 +1,11 @@
 // Medical provenance enforcement is versioned with the dossier schema below.
-use crate::{authority, methodology::MethodologyStep};
+use crate::methodology::MethodologyStep;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+fn now_unix_ms() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ResearchDossierInput {
@@ -194,7 +197,6 @@ pub struct ResearchAccuracyProfile {
     pub biological_activity: String,
     pub human_dose: String,
     pub clinical_efficacy_safety: String,
-    pub human_authority: String,
     pub use_boundary: String,
     pub researcher_note: String,
 }
@@ -244,43 +246,20 @@ pub struct ResearchDossier {
     #[serde(default)]
     pub candidate_count: Option<usize>,
     pub analysis: ResearchAnalysis,
-    /// Legacy-compatible disposition label. It never blocks local exploration or research recording.
-    pub human_review_status: String,
-    /// Human authorization is not a prerequisite for scientific exploration.
-    #[serde(default)]
-    pub exploration_authorization_required: bool,
-    /// Human disposition is optional for continued research and separate from technical verification.
-    #[serde(default = "default_human_disposition_status")]
-    pub human_disposition_status: String,
-    /// Separate authorization may be required for high-consequence high-consequence external actions.
-    #[serde(default = "default_high_consequence_action_authorization_required")]
-    pub high_consequence_action_authorization_required: bool,
+    /// Operational boundary of this research software.
+    #[serde(default = "default_execution_boundary")]
+    pub execution_boundary: String,
 }
 
-fn default_human_disposition_status() -> String {
-    "PENDING_OPTIONAL_HUMAN_DISPOSITION".into()
-}
-
-fn default_high_consequence_action_authorization_required() -> bool {
-    true
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct ResearchHumanDecision {
-    pub dossier_id: String,
-    pub dossier_record_sha256: String,
-    pub decision: String,
-    pub actor: String,
-    pub rationale: String,
-    pub created_at_unix_ms: u64,
-    pub signature_hex: String,
+fn default_execution_boundary() -> String {
+    "RESEARCH_ONLY_NO_AUTONOMOUS_WET_LAB_ANIMAL_OR_PATIENT_ACTION".into()
 }
 
 impl ResearchDossier {
     pub fn build(input: ResearchDossierInput) -> Result<Self, String> {
         let normalized = normalize(input)?;
         let analysis = analyze(&normalized);
-        let created_at_unix_ms = authority::now_unix_ms();
+        let created_at_unix_ms = now_unix_ms();
         let identity_bytes = serde_json::to_vec(&normalized)
             .map_err(|e| format!("cannot canonicalize research input: {e}"))?;
         let mut identity = Sha256::new();
@@ -289,7 +268,7 @@ impl ResearchDossier {
         identity.update(created_at_unix_ms.to_be_bytes());
         let digest = format!("{:x}", identity.finalize());
         Ok(Self {
-            schema_version: 1,
+            schema_version: 2,
             dossier_id: format!("dossier-{}", &digest[..24]),
             created_at_unix_ms,
             question: normalized.question,
@@ -308,11 +287,7 @@ impl ResearchDossier {
             bridge_generated_at_utc: normalized.bridge_generated_at_utc,
             candidate_count: normalized.candidate_count,
             analysis,
-            // Retained for existing consumers; this is a disposition state, not an exploration gate.
-            human_review_status: "PENDING_HUMAN_REVIEW".into(),
-            exploration_authorization_required: false,
-            human_disposition_status: default_human_disposition_status(),
-            high_consequence_action_authorization_required: true,
+            execution_boundary: default_execution_boundary(),
         })
     }
 
@@ -457,7 +432,6 @@ fn normalize(mut input: ResearchDossierInput) -> Result<ResearchDossierInput, St
         profile.biological_activity = profile.biological_activity.trim().to_ascii_uppercase();
         profile.human_dose = profile.human_dose.trim().to_ascii_uppercase();
         profile.clinical_efficacy_safety = profile.clinical_efficacy_safety.trim().to_ascii_uppercase();
-        profile.human_authority = profile.human_authority.trim().to_ascii_uppercase();
         profile.use_boundary = profile.use_boundary.trim().to_ascii_uppercase();
         profile.researcher_note = profile.researcher_note.trim().to_string();
         if [
@@ -466,14 +440,10 @@ fn normalize(mut input: ResearchDossierInput) -> Result<ResearchDossierInput, St
             &profile.biological_activity,
             &profile.human_dose,
             &profile.clinical_efficacy_safety,
-            &profile.human_authority,
             &profile.use_boundary,
             &profile.researcher_note,
         ].iter().any(|value| value.is_empty()) {
             return Err("medical accuracy profile requires every field to be explicit".into());
-        }
-        if !["PENDING_HUMAN_REVIEW", "PENDING_OPTIONAL_HUMAN_DISPOSITION"].contains(&profile.human_authority.as_str()) {
-            return Err("medical dossier disposition must be PENDING_HUMAN_REVIEW (legacy) or PENDING_OPTIONAL_HUMAN_DISPOSITION".into());
         }
         if profile.use_boundary != "NOT_FOR_HUMAN_USE" {
             return Err("medical package bridge inputs must remain NOT_FOR_HUMAN_USE".into());
@@ -900,7 +870,7 @@ fn analyze(input: &ResearchDossierInput) -> ResearchAnalysis {
         hypothesis_assessments: assessments,
         methodology_trace,
         overall_status: overall_status.into(),
-        epistemic_limit: "This dossier records research exploration and evidence-linked hypothesis assessment; it is not an autonomous declaration of scientific truth. Human authorization is not required to continue exploration or record findings. Independent verification remains separate, and human authority applies to high-consequence external actions that require human responsibility or authorization.".into(),
+        epistemic_limit: "This dossier records research exploration and evidence-linked hypothesis assessment; it is not an autonomous declaration of scientific truth. Independent verification remains separate. This software records and analyzes research; it does not autonomously perform wet-lab, animal, patient-care, or other physical interventions.".into(),
     }
 }
 
