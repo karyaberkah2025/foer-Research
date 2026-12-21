@@ -623,13 +623,12 @@ jobs:
           starter=json.loads(pathlib.Path(".mizan/pdcd-disease-starter.json").read_text())
           dossier=starter["dossier"]
           assert starter["status"] == "RESEARCH_STARTER_CREATED_NO_EVIDENCE"
-          assert starter["human_review_required"] is False
-          assert starter["human_review_required_for_exploration"] is False
-          assert starter["human_disposition_status"] == "PENDING_OPTIONAL_HUMAN_DISPOSITION"
+          assert "human_review_required" not in starter
+          assert "human_disposition_status" not in starter
           assert starter["high_consequence_action_authorization_required"] is True
-          assert dossier["human_review_status"] == "PENDING_HUMAN_REVIEW"
+          assert "human_review_status" not in dossier
           assert dossier["exploration_authorization_required"] is False
-          assert dossier["human_disposition_status"] == "PENDING_OPTIONAL_HUMAN_DISPOSITION"
+          assert "human_disposition_status" not in dossier
           assert dossier["high_consequence_action_authorization_required"] is True
           assert dossier["analysis"]["overall_status"] == "HYPOTHESES_RECORDED_NO_EVIDENCE"
           assert len(dossier["analysis"]["methodology_trace"]) == 4
@@ -640,7 +639,7 @@ jobs:
           assert any(item["dossier_id"]==dossier["dossier_id"] for item in history["dossiers"])
           verify=json.loads(pathlib.Path(".mizan/research-chain-verify.json").read_text())
           assert verify["status"] == "RESEARCH_DOSSIER_CHAIN_VALID"
-          print("registry-linked research dossier, four methodologies, no exploration approval gate, optional human disposition, and append-only ledger verification passed")
+          print("registry-linked research dossier, four methodologies, no approval gate, and append-only ledger verification passed")
           PY
       - name: Reproduce published EGFR mutant assay triage and persist lead dossier
         shell: bash
@@ -657,9 +656,8 @@ jobs:
           triage = run["triage_report"]
           dossier = run["dossier"]
           assert run["status"] == "DRUG_DISCOVERY_ASSAY_TRIAGE_RECORDED"
-          assert run["human_review_required"] is False
-          assert run["human_review_required_for_exploration"] is False
-          assert run["human_disposition"] == "PENDING_OPTIONAL_HUMAN_DISPOSITION"
+          assert "human_review_required" not in run
+          assert "human_disposition" not in run
           assert run["high_consequence_action_authorization_required"] is True
           assert run["clinical_recommendation_generated"] is False
           assert run["treatment_or_experiment_execution_authorized"] is False
@@ -680,7 +678,7 @@ jobs:
           assert six_a["selectivity_index"]["statistical_confidence_bound"] == "NOT_ESTABLISHED"
           assert six_a["selectivity_index"]["value"] > 217.0
           assert six_a["synthesized_analog_rank"] == 1
-          assert dossier["human_review_status"] == "PENDING_HUMAN_REVIEW"
+          assert "human_review_status" not in dossier
           assert dossier["drug_development"]["development_stage"] == "IN_VITRO"
           assert dossier["drug_development"]["human_use_status"] == "NOT_FOR_HUMAN_USE"
           assert len(dossier["analysis"]["methodology_trace"]) == 4
@@ -689,7 +687,7 @@ jobs:
           assert any(item["dossier_id"] == dossier["dossier_id"] for item in history["dossiers"])
           verify = json.loads((root / "research-verify-after-drug-triage.json").read_text())
           assert verify["status"] == "RESEARCH_DOSSIER_CHAIN_VALID"
-          print("published EGFR assay table reproduced; 6a ranked as top synthesized analogue; osimertinib remains more potent; source bounds preserved; human-pending dossier appended and ledger verified")
+          print("published EGFR assay table reproduced; 6a ranked as top synthesized analogue; osimertinib remains more potent; source bounds preserved; approval-free dossier appended and ledger verified")
           PY
       - name: Validate external S3 Object Lock WORM anchor client
         shell: bash
@@ -735,7 +733,7 @@ jobs:
           data=json.loads(manifest.read_text(encoding="utf-8"))
           chunks=[json.loads(line) for line in (manifest.parent/"chunks.jsonl").read_text(encoding="utf-8").splitlines()]
           assert data["page_count"]==2 and data["chunk_count"]==2
-          assert all(c["eligible_as_formal_proof"] is False and c["human_review_status"]=="PENDING_SCHOLAR_COLLATION" for c in chunks)
+          assert all(c["eligible_as_formal_proof"] is False and c["text_verification_status"] in ("IMAGE_ONLY_NOT_TRANSCRIBED", "OCR_UNVERIFIED", "TRANSCRIPTION_UNVERIFIED") for c in chunks)
           assert all(c["methodology_module"]=="TARTEEB" for c in chunks)
           assert {c["page_or_folio"] for c in chunks}=={"1r","1v"}
           assert any("x² + 2x = 3" in c["chunk_text"] for c in chunks)
@@ -1121,21 +1119,21 @@ jobs:
           assert report["structures"]["HER2_COUNTERSCREEN"]["pdb"] == "3PP0"
           assert report["admet"]["status"] == "DESCRIPTOR_HEURISTICS_ONLY_FULL_ADMET_UNKNOWN"
           assert report["experimental_validation"]["wet_lab_execution_by_mizan"] is False
-          assert report["governance"]["human_review_status"] == "PENDING_HUMAN_REVIEW"
+          assert report["governance"]["execution_boundary"] == "RESEARCH_ONLY_NO_AUTONOMOUS_WET_LAB_ANIMAL_OR_PATIENT_ACTION"
           assert integrated["status"] == "COMPUTATIONAL_DISCOVERY_DOSSIER_RECORDED"
-          assert integrated["human_review_status"] == "PENDING_HUMAN_REVIEW"
-          assert integrated["human_disposition_status"] == "PENDING_OPTIONAL_HUMAN_DISPOSITION"
+          assert "human_review_status" not in integrated
+          assert "human_disposition_status" not in integrated
           assert integrated["exploration_authorization_required"] is False
           assert integrated["high_consequence_action_authorization_required"] is True
           assert integrated["human_use_status"] == "NOT_FOR_HUMAN_USE"
           assert integrated["experiment_or_treatment_authorized"] is False
           assert len(integrated["dossier_record_sha256"]) == 64
-          assert integrated["dossier"]["human_review_status"] == "PENDING_HUMAN_REVIEW"
+          assert "human_review_status" not in integrated["dossier"]
           assert integrated["dossier"]["drug_development"]["development_stage"] == "TARGET_CONCEPT"
           assert ledger_verification["status"] == "RESEARCH_DOSSIER_CHAIN_VALID"
           assert ledger_verification["verified_records"] == ledger_history["count"]
           assert any(item["dossier_id"] == integrated["dossier"]["dossier_id"] for item in ledger_history["dossiers"])
-          print("392 structures, explicit four-model EGFR altloc docking, dual-receptor Vina screen, ADMET unknowns, adversarial evidence, open exploration, separate high-consequence authority, and dossier ledger persistence verified")
+          print("Existing molecular discovery: 392 structures, explicit four-model EGFR altloc docking, dual-receptor Vina screen, ADMET unknowns, adversarial evidence, approval-free research dossier, and ledger persistence verified")
           PY
 
       - name: Verify integrated mathematics and GBM research campaign
