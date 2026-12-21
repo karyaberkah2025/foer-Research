@@ -182,6 +182,7 @@
 | HD-06 | Human Sovereignty remains intact | Create and persist generated dossier without human signature. | Exploration succeeds; disposition remains optional; use boundary is NOT_FOR_HUMAN_USE. | Missing human signature blocks local research, or discovery authorizes treatment/experiments. |
 | HD-07 | Unsupported source metadata is explicit | Use a registry source without a license field. | License is NOT_STATED_IN_REGISTRY; no open-license inference. | Missing license is silently replaced with an assumed license. |
 | HD-08 | End-to-end ledger/report integration | Generate, research-create, research-report, and research-verify. | Source-bound hypotheses are persisted, human-readable, and present in a valid dossier chain. | Script-only output passes while persistence/report integration is absent. |
+| HD-09 | Falsification design is not overstated | Generate hypotheses from a registry with no protocol fields. | Each candidate explicitly records NOT_DESIGNED and no operational test protocol is claimed. | Registry-derived candidate is reported as experimentally testable or validated without measurable outcomes, comparator, and preregistered criteria. |
 
 
 ## 10. D — Signed EtD panel credentials, member attestations, and approval ledger
