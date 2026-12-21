@@ -185,7 +185,7 @@ fn evaluate_obligation(
 
 /// Evaluate all four proof obligations. Missing obligations are always INCOMPLETE.
 /// Unsupported capability claims are UNSUPPORTED, never PASS.
-/// FORMALLY_PROVEN is not equivalent to human acceptance.
+/// FORMALLY_PROVEN is a bounded formal result; it does not establish empirical or clinical truth.
 pub fn evaluate_claim(claim: &CapabilityClaim) -> AssuranceReport {
     let mut limitations = Vec::new();
     if claim.schema_version != ASSURANCE_SCHEMA_VERSION {
