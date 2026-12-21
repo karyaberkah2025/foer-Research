@@ -1,9 +1,14 @@
-use crate::{capability_assurance::{evaluate_claim, AssuranceReport, AssuranceStatus, CapabilityClaim, HumanDisposition}, authority, discovery::SequenceConjecture, formalization::SequenceProofReport, model::{HumanDecision, VerificationReport}, research::{ResearchDossier, ResearchHumanDecision}};
+use crate::{capability_assurance::{evaluate_claim, AssuranceReport, AssuranceStatus, CapabilityClaim}, discovery::SequenceConjecture, formalization::SequenceProofReport, model::VerificationReport, research::ResearchDossier};
 use rusqlite::{params, types::ValueRef, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+fn now_unix_ms() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64
+}
 
 pub struct Ledger { connection: Connection }
 
@@ -14,24 +19,6 @@ pub struct CapabilityAssuranceEntry {
     pub record_sha256: String,
     pub claim: CapabilityClaim,
     pub report: AssuranceReport,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct CapabilityAssuranceDecision {
-    pub record_sha256: String,
-    pub report_sha256: String,
-    pub decision: String,
-    pub actor: String,
-    pub rationale: String,
-    pub created_at_unix_ms: u64,
-    pub signature_hex: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct CapabilityAssuranceDecisionEntry {
-    pub previous_sha256: String,
-    pub decision_sha256: String,
-    pub decision: CapabilityAssuranceDecision,
 }
 
 #[derive(Serialize)]
@@ -56,8 +43,6 @@ pub struct LedgerCheckpoint {
     pub conjectures_sha256: String,
     pub proof_reports: u64,
     pub proof_reports_sha256: String,
-    pub human_decisions: u64,
-    pub human_decisions_sha256: String,
     pub knowledge_sources: u64,
     pub knowledge_sources_sha256: String,
     pub knowledge_chunks: u64,
@@ -79,7 +64,7 @@ pub struct CorpusManifest {
     pub chunk_count: u64,
     pub evidence_type: String,
     pub epistemic_status: String,
-    pub human_review_status: String,
+    pub text_verification_status: String,
     pub eligible_as_formal_proof: bool,
     pub ingested_at_utc: String,
 }
@@ -156,14 +141,6 @@ impl Ledger {
                 created_at_unix_ms INTEGER NOT NULL, status TEXT NOT NULL, report_json TEXT NOT NULL
              );
              CREATE INDEX IF NOT EXISTS idx_sequence_proof_reports_created ON sequence_proof_reports(created_at_unix_ms DESC);
-             CREATE TABLE IF NOT EXISTS human_decisions (
-                decision_id INTEGER PRIMARY KEY AUTOINCREMENT,
-                run_id TEXT NOT NULL REFERENCES verification_runs(run_id),
-                decision TEXT NOT NULL CHECK(decision IN ('ACCEPTED', 'REJECTED')),
-                actor TEXT NOT NULL, rationale TEXT NOT NULL, created_at_unix_ms INTEGER NOT NULL,
-                source_sha256 TEXT NOT NULL DEFAULT '', statement_sha256 TEXT NOT NULL DEFAULT '', report_sha256 TEXT NOT NULL DEFAULT '',
-                signature_hex TEXT NOT NULL DEFAULT 'LEGACY_UNSIGNED', UNIQUE(run_id)
-             );
              CREATE TRIGGER IF NOT EXISTS immutable_verification_runs_update
              BEFORE UPDATE ON verification_runs BEGIN SELECT RAISE(ABORT, 'verification runs are append-only'); END;
              CREATE TRIGGER IF NOT EXISTS immutable_verification_runs_delete
@@ -172,10 +149,6 @@ impl Ledger {
              BEFORE UPDATE ON sequence_proof_reports BEGIN SELECT RAISE(ABORT, 'sequence proof reports are append-only'); END;
              CREATE TRIGGER IF NOT EXISTS immutable_sequence_proof_reports_delete
              BEFORE DELETE ON sequence_proof_reports BEGIN SELECT RAISE(ABORT, 'sequence proof reports are append-only'); END;
-             CREATE TRIGGER IF NOT EXISTS immutable_human_decisions_update
-             BEFORE UPDATE ON human_decisions BEGIN SELECT RAISE(ABORT, 'human decisions are append-only'); END;
-             CREATE TRIGGER IF NOT EXISTS immutable_human_decisions_delete
-             BEFORE DELETE ON human_decisions BEGIN SELECT RAISE(ABORT, 'human decisions are append-only'); END;
              CREATE TABLE IF NOT EXISTS knowledge_sources (
                 source_id TEXT NOT NULL, source_sha256 TEXT NOT NULL, scholar TEXT NOT NULL,
                 methodology_module TEXT NOT NULL, work TEXT NOT NULL, source_url TEXT NOT NULL,
@@ -214,16 +187,6 @@ impl Ledger {
              BEFORE UPDATE ON research_dossiers BEGIN SELECT RAISE(ABORT, 'research dossiers are append-only'); END;
              CREATE TRIGGER IF NOT EXISTS immutable_research_dossiers_delete
              BEFORE DELETE ON research_dossiers BEGIN SELECT RAISE(ABORT, 'research dossiers are append-only'); END;
-             CREATE TABLE IF NOT EXISTS research_dossier_decisions (
-                decision_id INTEGER PRIMARY KEY AUTOINCREMENT,
-                dossier_id TEXT NOT NULL UNIQUE REFERENCES research_dossiers(dossier_id),
-                previous_sha256 TEXT NOT NULL, record_sha256 TEXT NOT NULL UNIQUE,
-                decision_json TEXT NOT NULL
-             );
-             CREATE TRIGGER IF NOT EXISTS immutable_research_dossier_decisions_update
-             BEFORE UPDATE ON research_dossier_decisions BEGIN SELECT RAISE(ABORT, 'research dossier decisions are append-only'); END;
-             CREATE TRIGGER IF NOT EXISTS immutable_research_dossier_decisions_delete
-             BEFORE DELETE ON research_dossier_decisions BEGIN SELECT RAISE(ABORT, 'research dossier decisions are append-only'); END;
              CREATE TABLE IF NOT EXISTS capability_assurance_records (
                 record_id INTEGER PRIMARY KEY AUTOINCREMENT,
                 created_at_unix_ms INTEGER NOT NULL,
@@ -246,47 +209,22 @@ impl Ledger {
              BEFORE UPDATE ON capability_assurance_artifacts BEGIN SELECT RAISE(ABORT, 'capability assurance artifact bindings are append-only'); END;
              CREATE TRIGGER IF NOT EXISTS immutable_capability_assurance_artifacts_delete
              BEFORE DELETE ON capability_assurance_artifacts BEGIN SELECT RAISE(ABORT, 'capability assurance artifact bindings are append-only'); END;
-             CREATE TABLE IF NOT EXISTS capability_assurance_decisions (
-                decision_id INTEGER PRIMARY KEY AUTOINCREMENT,
-                record_sha256 TEXT NOT NULL UNIQUE REFERENCES capability_assurance_records(record_sha256),
-                previous_sha256 TEXT NOT NULL,
-                decision_sha256 TEXT NOT NULL UNIQUE,
-                decision_json TEXT NOT NULL
-             );
-             CREATE TRIGGER IF NOT EXISTS immutable_capability_assurance_decisions_update
-             BEFORE UPDATE ON capability_assurance_decisions BEGIN SELECT RAISE(ABORT, 'capability assurance decisions are append-only'); END;
-             CREATE TRIGGER IF NOT EXISTS immutable_capability_assurance_decisions_delete
-             BEFORE DELETE ON capability_assurance_decisions BEGIN SELECT RAISE(ABORT, 'capability assurance decisions are append-only'); END;
-             CREATE TABLE IF NOT EXISTS clinical_etd_panel_decisions (
-                decision_row_id INTEGER PRIMARY KEY AUTOINCREMENT,
-                decision_id TEXT NOT NULL UNIQUE,
-                workspace_id TEXT NOT NULL,
-                registry_epoch INTEGER NOT NULL CHECK(registry_epoch > 0),
-                registry_sha256 TEXT NOT NULL,
-                created_at_unix_ms INTEGER NOT NULL,
-                previous_sha256 TEXT NOT NULL,
-                chain_sha256 TEXT NOT NULL UNIQUE,
-                record_json TEXT NOT NULL
-             );
-             CREATE INDEX IF NOT EXISTS idx_clinical_etd_panel_decisions_created
-             ON clinical_etd_panel_decisions(created_at_unix_ms DESC);
-             CREATE TRIGGER IF NOT EXISTS immutable_clinical_etd_panel_decisions_update
-             BEFORE UPDATE ON clinical_etd_panel_decisions BEGIN SELECT RAISE(ABORT, 'signed EtD panel decisions are append-only'); END;
-             CREATE TRIGGER IF NOT EXISTS immutable_clinical_etd_panel_decisions_delete
-             BEFORE DELETE ON clinical_etd_panel_decisions BEGIN SELECT RAISE(ABORT, 'signed EtD panel decisions are append-only'); END;"
+"
         ).map_err(|e| format!("cannot initialize MIZAN ledger: {e}"))?;
-        ensure_column(&connection, "human_decisions", "source_sha256", "TEXT NOT NULL DEFAULT ''")?;
-        ensure_column(&connection, "human_decisions", "statement_sha256", "TEXT NOT NULL DEFAULT ''")?;
-        ensure_column(&connection, "human_decisions", "report_sha256", "TEXT NOT NULL DEFAULT ''")?;
-        ensure_column(&connection, "human_decisions", "signature_hex", "TEXT NOT NULL DEFAULT 'LEGACY_UNSIGNED'")?;
+        connection.execute_batch(
+            "DROP TABLE IF EXISTS clinical_etd_panel_decisions;
+             DROP TABLE IF EXISTS capability_assurance_decisions;
+             DROP TABLE IF EXISTS research_dossier_decisions;
+             DROP TABLE IF EXISTS human_decisions;"
+        ).map_err(|error| format!("cannot remove legacy human-review tables: {error}"))?;
         Ok(Self { connection })
     }
 
     pub fn checkpoint(&self) -> Result<LedgerCheckpoint, String> {
         let tables = checkpoint_queries();
         let mut root = Sha256::new();
-        let mut counts = [0_u64; 7];
-        let mut digests = [String::new(), String::new(), String::new(), String::new(), String::new(), String::new(), String::new()];
+        let mut counts = [0_u64; 6];
+        let mut digests = [String::new(), String::new(), String::new(), String::new(), String::new(), String::new()];
         for (index, (name, sql)) in tables.iter().enumerate() {
             let (count, digest) = digest_query(&self.connection, name, sql)?;
             counts[index] = count;
@@ -297,21 +235,20 @@ impl Ledger {
             root.update(digest.as_bytes());
         }
         Ok(LedgerCheckpoint {
-            domain: "MIZAN-LEDGER-CHECKPOINT-v3".into(), schema_version: 3,
-            created_at_unix_ms: authority::now_unix_ms(),
+            domain: "MIZAN-LEDGER-CHECKPOINT-v4".into(), schema_version: 4,
+            created_at_unix_ms: now_unix_ms(),
             database_sha256: format!("{:x}", root.finalize()),
             schema_objects: counts[0], schema_sha256: digests[0].clone(),
             verification_runs: counts[1], verification_runs_sha256: digests[1].clone(),
             conjectures: counts[2], conjectures_sha256: digests[2].clone(),
             proof_reports: counts[3], proof_reports_sha256: digests[3].clone(),
-            human_decisions: counts[4], human_decisions_sha256: digests[4].clone(),
-            knowledge_sources: counts[5], knowledge_sources_sha256: digests[5].clone(),
-            knowledge_chunks: counts[6], knowledge_chunks_sha256: digests[6].clone(),
+            knowledge_sources: counts[4], knowledge_sources_sha256: digests[4].clone(),
+            knowledge_chunks: counts[5], knowledge_chunks_sha256: digests[5].clone(),
         })
     }
 
     pub fn matches_checkpoint(&self, checkpoint: &LedgerCheckpoint) -> Result<bool, String> {
-        validate_checkpoint_v3(checkpoint)?;
+        validate_checkpoint_v4(checkpoint)?;
         let current = self.checkpoint()?;
         Ok(current.database_sha256 == checkpoint.database_sha256
             && current.schema_objects == checkpoint.schema_objects
@@ -322,8 +259,6 @@ impl Ledger {
             && current.conjectures_sha256 == checkpoint.conjectures_sha256
             && current.proof_reports == checkpoint.proof_reports
             && current.proof_reports_sha256 == checkpoint.proof_reports_sha256
-            && current.human_decisions == checkpoint.human_decisions
-            && current.human_decisions_sha256 == checkpoint.human_decisions_sha256
             && current.knowledge_sources == checkpoint.knowledge_sources
             && current.knowledge_sources_sha256 == checkpoint.knowledge_sources_sha256
             && current.knowledge_chunks == checkpoint.knowledge_chunks
@@ -336,12 +271,11 @@ impl Ledger {
         validate_checkpoint_v3(checkpoint)?;
         let tables = checkpoint_queries();
         let expected_counts = [checkpoint.schema_objects, checkpoint.verification_runs,
-            checkpoint.conjectures, checkpoint.proof_reports, checkpoint.human_decisions,
+            checkpoint.conjectures, checkpoint.proof_reports,
             checkpoint.knowledge_sources, checkpoint.knowledge_chunks];
         let expected_digests = [&checkpoint.schema_sha256, &checkpoint.verification_runs_sha256,
             &checkpoint.conjectures_sha256, &checkpoint.proof_reports_sha256,
-            &checkpoint.human_decisions_sha256, &checkpoint.knowledge_sources_sha256,
-            &checkpoint.knowledge_chunks_sha256];
+            &checkpoint.knowledge_sources_sha256, &checkpoint.knowledge_chunks_sha256];
         for (index, (name, sql)) in tables.iter().enumerate() {
             let (count, digest) = if index == 0 {
                 digest_query(&self.connection, name, sql)?
@@ -694,7 +628,7 @@ impl Ledger {
             return Err("manifest page/chunk counts do not match imported chunk data".into());
         }
         if manifest.epistemic_status != "INGESTED_UNVERIFIED"
-            || manifest.human_review_status != "PENDING_SCHOLAR_COLLATION"
+            || manifest.human_review_status != "TRANSCRIPTION_NOT_VERIFIED"
             || manifest.eligible_as_formal_proof
         {
             return Err("unreviewed corpus data must remain INGESTED_UNVERIFIED and ineligible as formal proof".into());
@@ -1501,20 +1435,19 @@ fn sha256_hex(value: &[u8]) -> String {
     format!("{:x}", Sha256::digest(value))
 }
 
-fn checkpoint_queries() -> [(&'static str, &'static str); 7] {
+fn checkpoint_queries() -> [(&'static str, &'static str); 6] {
     [
-        ("schema_objects", "SELECT type, name, tbl_name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND name NOT LIKE 'research_dossiers%' AND name NOT LIKE 'immutable_research_dossiers_%' AND name NOT LIKE 'research_dossier_decisions%' AND name NOT LIKE 'immutable_research_dossier_decisions_%' AND name NOT LIKE 'capability_assurance_records%' AND name NOT LIKE 'immutable_capability_assurance_%' AND name NOT LIKE 'clinical_etd_panel_decisions%' AND name NOT LIKE 'idx_clinical_etd_panel_decisions_%' AND name NOT LIKE 'immutable_clinical_etd_panel_decisions_%' AND type IN ('table', 'index', 'trigger') ORDER BY type, name"),
+        ("schema_objects", "SELECT type, name, tbl_name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND type IN ('table', 'index', 'trigger') ORDER BY type, name"),
         ("verification_runs", "SELECT run_id, created_at_unix_ms, project, module_name, theorem_name, status, source_sha256, report_json FROM verification_runs ORDER BY rowid"),
         ("sequence_conjectures", "SELECT conjecture_id, created_at_unix_ms, status, method, conjecture_json FROM sequence_conjectures ORDER BY rowid"),
         ("sequence_proof_reports", "SELECT proof_id, conjecture_id, created_at_unix_ms, status, report_json FROM sequence_proof_reports ORDER BY rowid"),
-        ("human_decisions", "SELECT decision_id, run_id, decision, actor, rationale, created_at_unix_ms, source_sha256, statement_sha256, report_sha256, signature_hex FROM human_decisions ORDER BY rowid"),
         ("knowledge_sources", "SELECT source_id, source_sha256, scholar, methodology_module, work, source_url, license, evidence_type, epistemic_status, human_review_status, page_count, chunk_count, ingested_at_utc FROM knowledge_sources ORDER BY rowid"),
         ("knowledge_chunks", "SELECT chunk_id, source_id, source_sha256, scholar, methodology_module, work, domain_json, language, page_or_folio, chunk_index_on_page, chunk_text, chunk_sha256, license, source_url, evidence_type, epistemic_status, human_review_status, eligible_as_formal_proof, ingested_at_utc FROM knowledge_chunks ORDER BY rowid"),
     ]
 }
 
-fn validate_checkpoint_v3(checkpoint: &LedgerCheckpoint) -> Result<(), String> {
-    if checkpoint.domain != "MIZAN-LEDGER-CHECKPOINT-v3" || checkpoint.schema_version != 3 {
+fn validate_checkpoint_v4(checkpoint: &LedgerCheckpoint) -> Result<(), String> {
+    if checkpoint.domain != "MIZAN-LEDGER-CHECKPOINT-v4" || checkpoint.schema_version != 4 {
         return Err("unsupported or invalid MIZAN ledger checkpoint domain/version".into());
     }
     Ok(())
