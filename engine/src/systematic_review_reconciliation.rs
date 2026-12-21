@@ -157,7 +157,7 @@ pub fn reconcile_prisma_screening_json(raw:&str)->Result<Value,String>{
   "record_report_links":normalized,"cross_checks":{"review_ids_match":true,"aggregate_counts_match":true,
    "database_and_other_methods_exclusion_reasons_match":true,"included_report_study_mappings_match":true,
    "all_ledger_records_linked_exactly_once":true,"automation_tools_declared":true},
-  "human_authority":{"selection_decisions_authenticated":false,"eligibility_decisions_inferred_by_mizan":false,"human_review_required":true},
+
   "limitations":["Reconciles researcher-entered records and identifiers; it does not search, screen, retrieve, or assess eligibility.",
    "Other-methods records are represented with the ledger's documented reviewer stages and reconciled against the separate PRISMA other-methods pathway.",
    "Crosswalk identifiers, automation outcomes, and exclusion reasons are researcher-supplied metadata, not independently authenticated.",
