@@ -102,7 +102,7 @@ pub fn filter_disease_target_registry_json(raw: &str, query: Option<&str>) -> Re
     let mut disease_source_sets=std::collections::BTreeMap::<&str,std::collections::BTreeSet<&str>>::new();
     for disease in diseases {
         let did=disease.get("disease_id").and_then(Value::as_str).ok_or_else(||"disease is missing disease_id".to_string())?;
-        for field in ["disease_name","subtype","unmet_need","known_care_summary","research_focus","review_status"] {
+        for field in ["disease_name","subtype","unmet_need","known_care_summary","research_focus","source_validation_status"] {
             if disease.get(field).and_then(Value::as_str).map(str::trim).filter(|value|!value.is_empty()).is_none() {
                 return Err(format!("disease {did} is missing non-empty {field}"));
             }
@@ -170,7 +170,7 @@ mod tests {
         let raw=include_str!("../corpus/disease_research_targets.json");
         let all=filter_disease_target_registry_json(raw,None).unwrap();
         assert_eq!(all["disease_count"],15); assert_eq!(all["target_count"],21);
-        assert_eq!(all["diseases"].as_array().unwrap().iter().filter(|row|row["review_status"]=="PENDING_HUMAN_SOURCE_REVIEW").count(),6);
+        assert_eq!(all["diseases"].as_array().unwrap().iter().filter(|row|row["source_validation_status"]=="SOURCE_CLAIMS_NOT_INDEPENDENTLY_AUTHENTICATED").count(),6);
         let target=filter_disease_target_registry_json(raw,Some("GFAP")).unwrap();
         assert_eq!(target["disease_count"],1); assert_eq!(target["target_count"],1); assert_eq!(target["targets"][0]["target_id"],"alexander-gfap");
         let recent=filter_disease_target_registry_json(raw,Some("2026-12-11")).unwrap();
@@ -363,7 +363,7 @@ mod disease_starter_tests {
     use super::*;
 
     #[test]
-    fn disease_research_starter_is_source_linked_empty_of_evidence_and_human_pending() {
+    fn disease_research_starter_is_source_linked_empty_of_evidence() {
         use crate::research::ResearchDossier;
         let raw=include_str!("../corpus/disease_research_targets.json");
         let input=build_disease_research_input(raw,"primary-pyruvate-dehydrogenase-complex-deficiency").unwrap();
@@ -373,7 +373,7 @@ mod disease_starter_tests {
         assert!(input.drug_development.is_none());
         assert!(input.sources.iter().any(|source|source.source_id=="med-pdcd-fda" && source.source_class=="REGULATORY_DOCUMENT"));
         let dossier=ResearchDossier::build(input).unwrap();
-        assert_eq!(dossier.human_review_status,"PENDING_HUMAN_REVIEW");
+        assert_eq!(dossier.human_source_validation_status,"PENDING_HUMAN_REVIEW");
         assert_eq!(dossier.analysis.overall_status,"HYPOTHESES_RECORDED_NO_EVIDENCE");
         assert_eq!(dossier.analysis.methodology_trace.len(),4);
         assert!(dossier.analysis.methodology_trace.iter().any(|step|step.module_id=="TAHAQQIQ" && step.status=="FALSIFICATION_NOT_PERFORMED"));
