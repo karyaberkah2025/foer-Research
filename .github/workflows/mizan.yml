@@ -724,6 +724,63 @@ jobs:
           assert verify["status"] == "RESEARCH_DOSSIER_CHAIN_VALID"
           print("registry-linked research dossier, four methodologies, no exploration approval gate, optional human disposition, and append-only ledger verification passed")
           PY
+      - name: Generate source-bound clinical hypotheses and persist research dossier
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/mizan-clinical-hypothesis-discovery.py --self-test
+          python3 scripts/mizan-clinical-hypothesis-discovery.py \
+            --registry corpus/disease_research_targets.json \
+            --disease-id adult-glioblastoma \
+            --output .mizan/clinical-hypothesis-discovery.json
+          cargo run --locked -- research-create \
+            .mizan/clinical-hypothesis-discovery.json \
+            corpus/disease_research_targets.json \
+            > .mizan/clinical-hypothesis-discovery-dossier.json
+          cargo run --locked -- research-report \
+            .mizan/clinical-hypothesis-discovery-dossier.json \
+            > .mizan/clinical-hypothesis-discovery-report.md
+          cargo run --locked -- research-verify > .mizan/clinical-hypothesis-discovery-ledger-verify.json
+          cargo run --locked -- research-list 100 > .mizan/clinical-hypothesis-discovery-ledger-history.json
+          python3 - <<'PY'
+          import json, pathlib
+          root = pathlib.Path(".mizan")
+          generated = json.loads((root / "clinical-hypothesis-discovery.json").read_text())
+          created = json.loads((root / "clinical-hypothesis-discovery-dossier.json").read_text())
+          report = (root / "clinical-hypothesis-discovery-report.md").read_text()
+          verification = json.loads((root / "clinical-hypothesis-discovery-ledger-verify.json").read_text())
+          history = json.loads((root / "clinical-hypothesis-discovery-ledger-history.json").read_text())
+          dossier = created["dossier"]
+          assert created["source_report_integrity"] == "SOURCE_ARTIFACT_SHA256_MATCHED"
+          assert created["human_review_required_for_exploration"] is False
+          assert created["human_disposition_status"] == "PENDING_OPTIONAL_HUMAN_DISPOSITION"
+          assert created["high_consequence_action_authorization_required"] is True
+          assert dossier["domain"] == ["adult-glioblastoma", "medicine"]
+          assert len(dossier["hypotheses"]) == generated["candidate_count"] > 0
+          assert dossier["evidence"] == []
+          assert dossier["accuracy_profile"]["biological_activity"] == "NOT_TESTED"
+          assert dossier["accuracy_profile"]["clinical_efficacy_safety"] == "NOT_CLAIMED"
+          assert dossier["accuracy_profile"]["use_boundary"] == "NOT_FOR_HUMAN_USE"
+          assert all(any("Registry source IDs:" in premise for premise in hypothesis["premises"])
+                     for hypothesis in dossier["hypotheses"])
+          assert "EGFR" in report and len(report) > 200
+          assert verification["status"] == "RESEARCH_DOSSIER_CHAIN_VALID"
+          assert any(row["dossier_id"] == dossier["dossier_id"] for row in history["dossiers"])
+          print("source-bound clinical hypotheses, zero fabricated evidence, human-readable report, byte-bound registry provenance, and ledger persistence verified")
+          PY
+      - name: Upload clinical hypothesis discovery dossier and report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mizan-clinical-hypothesis-discovery
+          path: |
+            engine/.mizan/clinical-hypothesis-discovery.json
+            engine/.mizan/clinical-hypothesis-discovery-dossier.json
+            engine/.mizan/clinical-hypothesis-discovery-report.md
+            engine/.mizan/clinical-hypothesis-discovery-ledger-verify.json
+            engine/.mizan/clinical-hypothesis-discovery-ledger-history.json
+          if-no-files-found: warn
+          retention-days: 30
       - name: Reproduce published EGFR mutant assay triage and persist lead dossier
         shell: bash
         run: |

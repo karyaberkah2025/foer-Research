@@ -170,6 +170,20 @@
 | AUTO-09 | Epistemic metrics are not conflated | Render a general dossier without calibrated predictions or formal proof artifacts. | Prediction confidence, statistical confidence, evidence strength, reproducibility, formal verification, and calibration each carry distinct NOT_ESTIMABLE/NOT_GRADED/NOT_RECORDED statuses. | A source count, hash match, or proof status is converted into one universal accuracy score. |
 
 
+## Source-bound clinical hypothesis discovery (v1)
+
+| ID | Acceptance property | Test procedure | Expected result | Adversarial case |
+|---|---|---|---|---|
+| HD-01 | Disease selection is unambiguous | Generate from one registered disease ID. | Exactly the selected disease's registered targets become candidate hypotheses. | Unknown or duplicate disease ID is rejected. |
+| HD-02 | Hypotheses retain source traceability | Generate from the local disease/target registry. | Each hypothesis premises list its target source IDs; dossier source records include every referenced source. | Dangling or cross-disease source IDs are rejected. |
+| HD-03 | Generation does not fabricate evidence | Generate a candidate dossier. | Evidence list remains empty; biological activity is NOT_TESTED; efficacy/safety is NOT_CLAIMED. | Candidate count is misreported as evidence or validated findings. |
+| HD-04 | Biomarker and target roles remain distinct | Generate a biomarker-only target record. | Exact registry target role and safety boundary are retained in the candidate premises. | Biomarker is relabelled as a therapeutic drug target. |
+| HD-05 | Provenance is byte-bound | Modify registry bytes after bridge generation. | Rust research-create rejects source SHA-256 or bridge digest mismatch. | Modified registry accepted under old digest. |
+| HD-06 | Human Sovereignty remains intact | Create and persist generated dossier without human signature. | Exploration succeeds; disposition remains optional; use boundary is NOT_FOR_HUMAN_USE. | Missing human signature blocks local research, or discovery authorizes treatment/experiments. |
+| HD-07 | Unsupported source metadata is explicit | Use a registry source without a license field. | License is NOT_STATED_IN_REGISTRY; no open-license inference. | Missing license is silently replaced with an assumed license. |
+| HD-08 | End-to-end ledger/report integration | Generate, research-create, research-report, and research-verify. | Source-bound hypotheses are persisted, human-readable, and present in a valid dossier chain. | Script-only output passes while persistence/report integration is absent. |
+
+
 ## 10. D — Signed EtD panel credentials, member attestations, and approval ledger
 
 | ID | Acceptance property | Test procedure | Expected result | Adversarial case |
