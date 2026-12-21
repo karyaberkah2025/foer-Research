@@ -2,7 +2,7 @@ use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
 const SCHEMA: &str = "MIZAN-CLINICAL-STUDY-DATA-EXTRACTION-v1";
-const VERIFIED_PACKET_STATUS: &str = "PRIMARY_SOURCE_PACKET_INTEGRITY_CHECKED_PENDING_HUMAN_REVIEW";
+const VERIFIED_PACKET_STATUS: &str = "PRIMARY_SOURCE_PACKET_INTEGRITY_CHECKED_NOT_A_CLINICAL_APPRAISAL";
 
 fn req<'a>(value: &'a Value, key: &str, context: &str) -> Result<&'a str, String> {
     value.get(key).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty())
@@ -50,7 +50,7 @@ fn source_excerpt_index(
         for (field, expected) in [
             ("source_authentication_status", "NOT_INDEPENDENTLY_AUTHENTICATED_BY_MIZAN"),
             ("extraction_fidelity_status", "NOT_INDEPENDENTLY_VERIFIED"),
-            ("source_location_status", "USER_SUPPLIED_REQUIRES_HUMAN_CONFIRMATION"),
+            ("source_location_status", "USER_SUPPLIED_NOT_INDEPENDENTLY_VERIFIED"),
         ] {
             if req(&report, field, &packet)? != expected {
                 return Err(format!("source report {packet} has unsupported or overstated {field}"));
@@ -405,16 +405,14 @@ pub fn validate_study_data_extraction_json(
         }
     }
     Ok(json!({
-        "report_status":"CLINICAL_STUDY_DATA_EXTRACTION_VALIDATED_DUAL_REVIEWER_HUMAN_REPORTED",
+        "report_status":"CLINICAL_STUDY_DATA_EXTRACTION_VALIDATED_MULTI_EXTRACTOR_DATA_CAPTURED",
         "schema_id":SCHEMA,"schema_version":1,"review_id":review_id,"template_id":template_id,
         "included_study_count":studies.len(),"included_report_count":included.len(),
         "reviewer_count":reviewer_ids.len(),"extraction_count":extraction_map.len(),
         "field_count":field_map.len(),"disagreement_count":conflict_count,"adjudicated_field_count":adjudicated_count,
         "studies":final_studies,"reviewer_extractions":normalized_extractions,
-        "human_authority":{"extraction_values_inferred_by_mizan":false,"source_content_interpreted_by_mizan":false,
-            "adjudication_performed_by_mizan":false,"reviewer_identity_authenticated":false,"human_review_required":true},
         "limitations":[
-            "Validates reviewer-entered study data, field types, units, item-level excerpt references, and explicit adjudications; it does not read source documents or infer extracted values.",
+            "Validates extractor-supplied study data, field types, units, item-level excerpt references, and explicit adjudications; it does not read source documents or infer extracted values.",
             "A verified excerpt match establishes a supplied text anchor only; MIZAN does not independently authenticate the publisher, source location, or extraction fidelity.",
             "Study/report linkage is inherited from the supplied validated PRISMA reconciliation report; the validator does not decide study eligibility.",
             "This module does not calculate risk of bias, GRADE certainty, effect estimates, or clinical recommendations."
@@ -441,7 +439,7 @@ mod tests {
             "disease_id":"disease-1","target_id":"target-1",
             "source_authentication_status":"NOT_INDEPENDENTLY_AUTHENTICATED_BY_MIZAN",
             "extraction_fidelity_status":"NOT_INDEPENDENTLY_VERIFIED",
-            "source_location_status":"USER_SUPPLIED_REQUIRES_HUMAN_CONFIRMATION",
+            "source_location_status":"USER_SUPPLIED_NOT_INDEPENDENTLY_VERIFIED",
             "source_reference":{"source_id":source,"source_type":"PRIMARY_CLINICAL_STUDY"},
             "source_artifact_sha256":digest,"extracted_text_sha256":digest,"packet_json_sha256":digest,
             "rights_basis":"SYNTHETIC_TEST_FIXTURE","artifact_format":"SYNTHETIC_FIXTURE",
@@ -490,7 +488,7 @@ mod tests {
     #[test]
     fn accepts_dual_reviewer_extraction_for_included_study_with_multiple_reports() {
         let result=validate(&input(),true).unwrap();
-        assert_eq!(result["report_status"],"CLINICAL_STUDY_DATA_EXTRACTION_VALIDATED_DUAL_REVIEWER_HUMAN_REPORTED");
+        assert_eq!(result["report_status"],"CLINICAL_STUDY_DATA_EXTRACTION_VALIDATED_MULTI_EXTRACTOR_DATA_CAPTURED");
         assert_eq!(result["included_study_count"],1);
         assert_eq!(result["included_report_count"],2);
         assert_eq!(result["extraction_count"],2);
@@ -498,7 +496,7 @@ mod tests {
         let fields=result["studies"][0]["fields"].as_array().unwrap();
         let sample_size=fields.iter().find(|field|field["field_id"]=="sample_size").unwrap();
         assert_eq!(sample_size["resolution_status"],"REVIEWER_AGREEMENT");
-        assert_eq!(result["human_authority"]["adjudication_performed_by_mizan"],false);
+        assert_eq!(result["source_authentication_status"], "NOT_INDEPENDENTLY_AUTHENTICATED_BY_MIZAN");
     }
 
     #[test]
