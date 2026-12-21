@@ -243,7 +243,7 @@ mod tests {
             schema_version: ASSURANCE_SCHEMA_VERSION,
             capability_id: "bridge.regression".into(),
             domain: "test".into(),
-            declared_scope: "test-only bridge gate".into(),
+            declared_scope: "regression fixture: runtime enforcement absent".into(),
             supported: true,
             formalization_status: FormalizationStatus::Bounded,
             required_obligations: Obligation::ALL.to_vec(),
