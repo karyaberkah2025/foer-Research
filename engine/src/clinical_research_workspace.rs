@@ -544,7 +544,7 @@ fn translational_pipeline(plan: &Value, registry: &Value) -> Result<Value, Strin
         let status = by_stage.get(*stage).and_then(|row| row["status"].as_str()).unwrap_or("NOT_STARTED");
         if status == "COMPUTATIONALLY_READY" {
             if !prior_ready {
-                return Err(format!("stage {stage} cannot be marked computationally ready before preceding stages are ready"));
+                return Err(format!("stage {stage} cannot be marked computationally ready before all preceding stages are ready"));
             }
             ready_stage_count += 1;
         } else {
@@ -951,7 +951,7 @@ mod tests {
             "targets":[{
                 "target_id":"t2","disease_id":"d2","target_symbol":"GENE2",
                 "target_role":"RESEARCH_TARGET","evidence_state":"UNVALIDATED_RESEARCH_HYPOTHESIS",
-                "research_status":"REQUIRES_REVIEW","rationale":"Source-bounded rationale",
+                "research_status":"REQUIRES_ADDITIONAL_EVIDENCE","rationale":"Source-bounded rationale",
                 "source_ids":["s2"],"safety_boundary":"No treatment claim"
             }],
             "sources":[{
