@@ -38,7 +38,7 @@
       "source_ids": [
         "med-glioblastoma-nci"
       ],
-      "review_status": "SOURCE_BACKED_INITIAL_REGISTRY_ENTRY"
+      "source_validation_status": "SOURCE_BACKED_INITIAL_REGISTRY_ENTRY"
     },
     {
       "disease_id": "metastatic-pancreatic-ductal-adenocarcinoma",
@@ -53,7 +53,7 @@
         "med-pancreas-fda",
         "med-pancreas-polo-primary"
       ],
-      "review_status": "SOURCE_BACKED_INITIAL_REGISTRY_ENTRY"
+      "source_validation_status": "SOURCE_BACKED_INITIAL_REGISTRY_ENTRY"
     },
     {
       "disease_id": "huntington-disease",
@@ -65,7 +65,7 @@
       "source_ids": [
         "med-huntington-ninds"
       ],
-      "review_status": "SOURCE_BACKED_INITIAL_REGISTRY_ENTRY"
+      "source_validation_status": "SOURCE_BACKED_INITIAL_REGISTRY_ENTRY"
     },
     {
       "disease_id": "classic-creutzfeldt-jakob-disease",
@@ -77,7 +77,7 @@
       "source_ids": [
         "med-cjd-cdc"
       ],
-      "review_status": "SOURCE_BACKED_INITIAL_REGISTRY_ENTRY"
+      "source_validation_status": "SOURCE_BACKED_INITIAL_REGISTRY_ENTRY"
     },
     {
       "disease_id": "amyotrophic-lateral-sclerosis",
@@ -89,7 +89,7 @@
       "source_ids": [
         "med-als-ninds"
       ],
-      "review_status": "SOURCE_BACKED_INITIAL_REGISTRY_ENTRY"
+      "source_validation_status": "SOURCE_BACKED_INITIAL_REGISTRY_ENTRY"
     },
     {
       "disease_id": "dravet-syndrome",
@@ -102,7 +102,7 @@
         "med-dravet-ninds",
         "med-dravet-dsf"
       ],
-      "review_status": "SOURCE_BACKED_INITIAL_REGISTRY_ENTRY"
+      "source_validation_status": "SOURCE_BACKED_INITIAL_REGISTRY_ENTRY"
     },
     {
       "disease_id": "friedreich-ataxia",
@@ -114,7 +114,7 @@
       "source_ids": [
         "med-friedreich-fda"
       ],
-      "review_status": "SOURCE_BACKED_INITIAL_REGISTRY_ENTRY"
+      "source_validation_status": "SOURCE_BACKED_INITIAL_REGISTRY_ENTRY"
     },
     {
       "disease_id": "alexander-disease",
@@ -126,7 +126,7 @@
       "source_ids": [
         "med-alexander-fda"
       ],
-      "review_status": "SOURCE_BACKED_INITIAL_REGISTRY_ENTRY"
+      "source_validation_status": "SOURCE_BACKED_INITIAL_REGISTRY_ENTRY"
     },
     {
       "disease_id": "primary-pyruvate-dehydrogenase-complex-deficiency",
@@ -138,7 +138,7 @@
       "source_ids": [
         "med-pdcd-fda"
       ],
-      "review_status": "SOURCE_BACKED_INITIAL_REGISTRY_ENTRY"
+      "source_validation_status": "SOURCE_BACKED_INITIAL_REGISTRY_ENTRY"
     },
     {
       "disease_id": "breast-cancer",
@@ -150,7 +150,7 @@
       "source_ids": [
         "med-breast-nci"
       ],
-      "review_status": "PENDING_HUMAN_SOURCE_REVIEW"
+      "source_validation_status": "SOURCE_CLAIMS_NOT_INDEPENDENTLY_AUTHENTICATED"
     },
     {
       "disease_id": "colorectal-cancer",
@@ -162,7 +162,7 @@
       "source_ids": [
         "med-colorectal-nci"
       ],
-      "review_status": "PENDING_HUMAN_SOURCE_REVIEW"
+      "source_validation_status": "SOURCE_CLAIMS_NOT_INDEPENDENTLY_AUTHENTICATED"
     },
     {
       "disease_id": "type-2-diabetes",
@@ -174,7 +174,7 @@
       "source_ids": [
         "med-t2d-niddk"
       ],
-      "review_status": "PENDING_HUMAN_SOURCE_REVIEW"
+      "source_validation_status": "SOURCE_CLAIMS_NOT_INDEPENDENTLY_AUTHENTICATED"
     },
     {
       "disease_id": "coronary-artery-disease",
@@ -186,7 +186,7 @@
       "source_ids": [
         "med-cad-nhlbi"
       ],
-      "review_status": "PENDING_HUMAN_SOURCE_REVIEW"
+      "source_validation_status": "SOURCE_CLAIMS_NOT_INDEPENDENTLY_AUTHENTICATED"
     },
     {
       "disease_id": "tuberculosis",
@@ -198,7 +198,7 @@
       "source_ids": [
         "med-tb-who"
       ],
-      "review_status": "PENDING_HUMAN_SOURCE_REVIEW"
+      "source_validation_status": "SOURCE_CLAIMS_NOT_INDEPENDENTLY_AUTHENTICATED"
     },
     {
       "disease_id": "rheumatoid-arthritis",
@@ -210,7 +210,7 @@
       "source_ids": [
         "med-ra-niams"
       ],
-      "review_status": "PENDING_HUMAN_SOURCE_REVIEW"
+      "source_validation_status": "SOURCE_CLAIMS_NOT_INDEPENDENTLY_AUTHENTICATED"
     }
   ],
   "targets": [
