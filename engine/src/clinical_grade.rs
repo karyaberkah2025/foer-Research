@@ -451,7 +451,7 @@ pub fn derive_grade_certainty_from_validated_profile_json(
         "risk_of_bias_recalculated": false,
         "clinical_conclusion_inferred": false,
         "clinical_recommendation_generated": false,
-        "warning": "This provisional certainty is a deterministic aggregation of explicit researcher-supplied GRADE domain levels under the documented MIZAN v1 policy. MIZAN does not infer clinical domain judgements, authenticate reviewers, or replace expert GRADE deliberation. The derived rating is a deterministic research result from the supplied domain levels, not an independently generated clinical judgement."
+        "warning": "This provisional certainty is a deterministic aggregation of explicit researcher-supplied GRADE domain levels under the documented MIZAN v1 policy. MIZAN does not infer clinical domain judgements, authenticate researcher identities, or replace expert GRADE deliberation. The derived rating is a deterministic research result from the supplied domain levels, not an independently generated clinical judgement."
     }))
 }
 
@@ -507,7 +507,7 @@ mod tests {
         input.as_object_mut().unwrap().remove("final_certainty");
         let report = run_derivation(&input).unwrap();
         assert_eq!(report["derived_certainty"], "HIGH");
-        assert_eq!(report["legacy_reviewer_final_certainty_ignored"], Value::Null);
+        assert_eq!(report["legacy_researcher_final_certainty_ignored"], Value::Null);
     }
 
     #[test]
@@ -518,7 +518,7 @@ mod tests {
         assert_eq!(report["derived_certainty"], "HIGH");
         assert_eq!(report["downgrade_levels_applied"], 0);
         assert_eq!(report["upgrade_levels_applied"], 0);
-        assert_eq!(report["legacy_reviewer_final_certainty_ignored"], "VERY_LOW");
+        assert_eq!(report["legacy_researcher_final_certainty_ignored"], "VERY_LOW");
         assert_eq!(report["clinical_recommendation_generated"], false);
     }
 
