@@ -499,7 +499,7 @@ pub fn verify_primary_source_packet_json(
         "verified_excerpts": verified_excerpts,
         "source_authentication_status": "NOT_INDEPENDENTLY_AUTHENTICATED_BY_MIZAN",
         "extraction_fidelity_status": "NOT_INDEPENDENTLY_VERIFIED",
-        "source_location_status": "USER_SUPPLIED_REQUIRES_HUMAN_CONFIRMATION",
+        "source_location_status": "USER_SUPPLIED_NOT_INDEPENDENTLY_VERIFIED",
         "clinical_interpretation_status": "NOT_PERFORMED",
         "clinical_conclusion_inferred": false,
         "clinical_recommendation_generated": false,
@@ -589,7 +589,7 @@ mod tests {
         let packet = primary_source_packet();
         let registry = source_packet_registry();
         let report = verify_packet(&packet, &registry, SYNTHETIC_ARTIFACT, SYNTHETIC_EXTRACT).unwrap();
-        assert_eq!(report["report_status"], "PRIMARY_SOURCE_PACKET_INTEGRITY_CHECKED_PENDING_HUMAN_REVIEW");
+        assert_eq!(report["report_status"], "PRIMARY_SOURCE_PACKET_INTEGRITY_CHECKED_NOT_A_CLINICAL_APPRAISAL");
         assert_eq!(report["source_identity_status"], "REGISTRY_SOURCE_AND_BIBLIOGRAPHIC_IDENTIFIERS_MATCHED");
         assert_eq!(report["source_reference"]["doi"], "10.1056/NEJMoa1903387");
         assert_eq!(report["source_reference"]["pmid"], "31157963");
