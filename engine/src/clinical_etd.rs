@@ -718,7 +718,7 @@ pub fn validate_clinical_etd_json(
         "clinical_recommendation_generated_by_mizan": false,
         "treatment_or_experiment_execution_authorized": false,
         "panel_identity_status": "NOT_AUTHENTICATED_BY_MIZAN",
-        "human_authority_required_for_adoption": true,
+        "execution_boundary": "EVIDENCE_TO_DECISION_RESEARCH_ANALYSIS_ONLY_NO_CLINICAL_ADOPTION_OR_PATIENT_ACTION",
         "source_authentication_status": workspace_report["provenance_boundary"]["source_report_authentication"],
         "extraction_fidelity_status": workspace_report["provenance_boundary"]["extraction_fidelity"],
         "report_status": "ETD_HUMAN_PANEL_DECISION_VALIDATED_PENDING_EXTERNAL_ADOPTION",
@@ -770,7 +770,7 @@ mod tests {
 
     fn verified_reports() -> String {
         json!([{
-            "report_status": "PRIMARY_SOURCE_PACKET_INTEGRITY_CHECKED_PENDING_HUMAN_REVIEW",
+            "report_status": "PRIMARY_SOURCE_PACKET_INTEGRITY_CHECKED_NOT_A_CLINICAL_DECISION",
             "packet_id": "synthetic-polo-packet",
             "disease_id": "metastatic-pancreatic-ductal-adenocarcinoma",
             "target_id": "pdac-brca1-brca2-palb2",
