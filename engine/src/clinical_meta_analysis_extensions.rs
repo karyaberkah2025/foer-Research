@@ -451,7 +451,7 @@ pub(crate) fn subgroup_analysis(
             "p_value":p_value,"i_squared_percent":i_squared
         },
         "interpretation":"The interaction test compares subgroup effects directly. Separate within-group significance tests do not establish an interaction. Study-level subgroup comparisons are observational and can be confounded.",
-        "human_review_required":true,"grade_certainty_changed":false
+        "grade_certainty_changed":false
     }))
 }
 
@@ -586,7 +586,7 @@ pub(crate) fn meta_regression(analysis: &Value, parsed: &[ParsedStudy], effect_m
         "overall_moderator_test":{"method":"MODIFIED_KNAPP_HARTUNG_OMNIBUS_F_TEST","statistic":f_stat,"numerator_degrees_of_freedom":predictor_count,"denominator_degrees_of_freedom":residual_df,"p_value":overall_p},
         "protocol_reference":protocol,"pre_specified":true,
         "interpretation":"Study-level moderator associations are observational and vulnerable to ecological bias, confounding, model misspecification, and sparse-data instability. They do not establish individual-level effect modification or causality.",
-        "human_review_required":true,"grade_certainty_changed":false
+        "grade_certainty_changed":false
     }))
 }
 
@@ -843,7 +843,7 @@ fn small_study_effects(
         "study_count":parsed.len(),"study_variance_ratio":max_var/min_var,
         "begg_mazumdar":begg,"effect_specific_test":specific,
         "interpretation":"Funnel asymmetry can arise from non-reporting bias, true heterogeneity, methodological differences, chance, or artefacts. Non-significance does not exclude missing evidence. Interpret tests with funnel-plot inspection, protocol, registry searches, and ROB-ME assessment.",
-        "human_review_required":true,"grade_certainty_changed":false
+        "grade_certainty_changed":false
     })
 }
 
@@ -906,7 +906,7 @@ pub(crate) fn publication_bias_assessment(studies:&[Value],parsed:&[ParsedStudy]
             }
         },
         "risk_of_missing_evidence_assessment":"NOT_REPLACED_BY_ASYMMETRY_TESTS; use source registries and ROB-ME",
-        "human_review_required":true,
+        
         "grade_certainty_changed":false
     })
 }
