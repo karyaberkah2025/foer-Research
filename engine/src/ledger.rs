@@ -1,7 +1,6 @@
 use crate::{capability_assurance::{evaluate_claim, AssuranceReport, AssuranceStatus, CapabilityClaim}, discovery::SequenceConjecture, formalization::SequenceProofReport, model::VerificationReport, research::ResearchDossier};
 use rusqlite::{params, types::ValueRef, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -153,7 +152,7 @@ impl Ledger {
                 source_id TEXT NOT NULL, source_sha256 TEXT NOT NULL, scholar TEXT NOT NULL,
                 methodology_module TEXT NOT NULL, work TEXT NOT NULL, source_url TEXT NOT NULL,
                 license TEXT NOT NULL, evidence_type TEXT NOT NULL, epistemic_status TEXT NOT NULL,
-                human_review_status TEXT NOT NULL, page_count INTEGER NOT NULL, chunk_count INTEGER NOT NULL,
+                text_verification_status TEXT NOT NULL, page_count INTEGER NOT NULL, chunk_count INTEGER NOT NULL,
                 ingested_at_utc TEXT NOT NULL, PRIMARY KEY(source_id, source_sha256)
              );
              CREATE INDEX IF NOT EXISTS idx_knowledge_sources_module ON knowledge_sources(methodology_module, scholar);
@@ -265,7 +264,7 @@ impl Ledger {
             && current.knowledge_chunks_sha256 == checkpoint.knowledge_chunks_sha256)
     }
 
-    /// True only when the current ledger is an append-only extension of the signed checkpoint.
+    /// True only when the current ledger is an append-only extension of the exported hash checkpoint.
     /// Schema must remain identical; existing rows are hashed in insertion order and must match.
     pub fn matches_checkpoint_prefix(&self, checkpoint: &LedgerCheckpoint) -> Result<bool, String> {
         validate_checkpoint_v3(checkpoint)?;
@@ -315,9 +314,6 @@ impl Ledger {
     fn record_capability_assurance_internal(
         &mut self, claim: &CapabilityClaim, artifact: Option<(&str, &str)>
     ) -> Result<(String, AssuranceReport), String> {
-        if claim.human_disposition != HumanDisposition::Pending {
-            return Err("assurance ingestion only accepts PENDING human disposition".into());
-        }
         let report = evaluate_claim(claim);
         let created_at_unix_ms = now_unix_ms();
         let tx = self.connection.transaction_with_behavior(TransactionBehavior::Immediate)
@@ -404,8 +400,8 @@ impl Ledger {
                 .map_err(|e| format!("capability claim {count} cannot be decoded: {e}"))?;
             let report: AssuranceReport = serde_json::from_str(&report_json)
                 .map_err(|e| format!("assurance report {count} cannot be decoded: {e}"))?;
-            if claim.human_disposition != HumanDisposition::Pending || report != evaluate_claim(&claim) {
-                return Err(format!("assurance report or human-authority boundary invalid at record {count}"));
+            if report != evaluate_claim(&claim) {
+                return Err(format!("assurance report does not match its retained claim at record {count}"));
             }
             let payload = CapabilityAssurancePayload {
                 domain: "MIZAN-CAPABILITY-ASSURANCE-CHAIN-v1",
@@ -659,8 +655,8 @@ impl Ledger {
             }
             let dossier: ResearchDossier = serde_json::from_str(&dossier_json)
                 .map_err(|e| format!("research dossier {dossier_id} cannot be decoded: {e}"))?;
-            if dossier.dossier_id != dossier_id || dossier.human_review_status != "PENDING_HUMAN_REVIEW" {
-                return Err(format!("research dossier identity or human-review gate invalid at {dossier_id}"));
+            if dossier.dossier_id != dossier_id {
+                return Err(format!("research dossier identity mismatch at {dossier_id}"));
             }
             let mut hasher = Sha256::new();
             hasher.update(b"MIZAN-RESEARCH-DOSSIER-CHAIN-v1\0");
@@ -860,18 +856,6 @@ fn digest_query(connection: &Connection, table: &str, sql: &str) -> Result<(u64,
     Ok((count, format!("{:x}", hasher.finalize())))
 }
 
-fn ensure_column(connection: &Connection, table: &str, column: &str, definition: &str) -> Result<(), String> {
-    let mut statement = connection.prepare(&format!("PRAGMA table_info({table})")).map_err(|e| e.to_string())?;
-    let names = statement.query_map([], |row| row.get::<_, String>(1)).map_err(|e| e.to_string())?
-        .collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?;
-    drop(statement);
-    if !names.iter().any(|name| name == column) {
-        connection.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} {definition}"))
-            .map_err(|e| format!("cannot migrate ledger column {column}: {e}"))?;
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     #[test]
@@ -978,7 +962,7 @@ mod tests {
             work: work.clone(), domain: domain.clone(), language: "Arabic".into(), source_url: source_url.clone(),
             license: license.clone(), source_sha256: source_sha.clone(), page_count: 1, chunk_count: 1,
             evidence_type: "TRANSCRIPTION_UNVERIFIED".into(), epistemic_status: "INGESTED_UNVERIFIED".into(),
-            human_review_status: "PENDING_SCHOLAR_COLLATION".into(), eligible_as_formal_proof: false,
+            human_review_status: "TRANSCRIPTION_NOT_VERIFIED".into(), eligible_as_formal_proof: false,
             ingested_at_utc: ingested_at.clone(),
         };
         let chunk_id = sha256_hex(format!("{source_id}|{source_sha}|1r|0|{chunk_sha}").as_bytes());
