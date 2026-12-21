@@ -78,13 +78,11 @@ fn run_cli() -> i32 {
             if report.status.is_proven() { 0 } else { 1 }
         }
         "discover-prove-sequence" => {
-            let human = args.iter().any(|arg| arg == "--human");
-            let sequence_args = args.iter().skip(1).filter(|arg| arg.as_str() != "--human").collect::<Vec<_>>();
-            if sequence_args.len() != 1 {
-                eprintln!("discover-prove-sequence syntax: discover-prove-sequence <comma-separated-integer-terms> [--human]");
+            if args.len() != 2 {
+                eprintln!("discover-prove-sequence syntax: discover-prove-sequence <comma-separated-integer-terms>");
                 return 2;
             }
-            let values = match sequence_args[0].split(',').map(|v| v.trim().parse::<i128>()).collect::<Result<Vec<_>, _>>() {
+            let values = match args[1].split(',').map(|v| v.trim().parse::<i128>()).collect::<Result<Vec<_>, _>>() {
                 Ok(v) => v, Err(e) => { eprintln!("invalid integer sequence: {e}"); return 2; }
             };
             match discover_sequence(&values) {
@@ -94,14 +92,7 @@ fn run_cli() -> i32 {
                         eprintln!("discovery/proof ledger transaction failed: {e}");
                         return 2;
                     }
-                    if human {
-                        print!("{}", sequence_research_report(&candidate, Some(&proof)));
-                    } else {
-                        println!("{}", serde_json::to_string_pretty(&serde_json::json!({
-                            "conjecture": candidate,
-                            "proof": proof
-                        })).expect("serialize discovery proof output"));
-                    }
+                    print!("{}", sequence_research_report(&candidate, Some(&proof)));
                     if proof.is_proven() { 0 } else { 1 }
                 }
                 Err(e) => { eprintln!("MIZAN did not emit a conjecture: {e}"); 1 }
