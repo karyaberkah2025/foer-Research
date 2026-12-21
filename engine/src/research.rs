@@ -350,7 +350,7 @@ fn normalize(mut input: ResearchDossierInput) -> Result<ResearchDossierInput, St
                 return Err(format!("classical medical source {} requires a manuscript witness, page/folio, and text verification status", source.source_id));
             }
             if !["IMAGE_ONLY_NOT_TRANSCRIBED", "OCR_UNVERIFIED", "TRANSCRIPTION_UNVERIFIED"].contains(&source.text_verification_status.as_deref().unwrap_or("")) {
-                return Err(format!("classical medical source {} cannot claim specialist collation until a signed corpus collation review exists", source.source_id));
+                return Err(format!("classical medical source {} cannot claim specialist collation until a reproducible, source-linked collation record exists", source.source_id));
             }
         }
         if !source_ids.insert(source.source_id.clone()) {
