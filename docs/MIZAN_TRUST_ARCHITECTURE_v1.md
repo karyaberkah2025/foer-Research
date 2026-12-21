@@ -45,7 +45,7 @@ The following decisions remain normative and MUST NOT be changed by implementati
 5. **Determinism:** semantic reproducibility is primary; byte-identical proof output is not required. Statement, kernel acceptance, axiom policy, toolchain provenance and result must be consistent.
 6. **Axiom policy:** domain-aware profiles (e.g. pure_arith, classical_math, verified_computation) each contain domain_id, policy_version, allowed_axioms, forbidden_axioms, policy_hash and policy_provenance. Actual transitive axioms are inspected. An axiom outside the profile yields CONDITIONAL with AXIOM_OUT_OF_DOMAIN.
 7. **Freshness:** 10-minute challenge TTL; 32-byte CSPRNG challenge; single-use; 5-minute clock-skew tolerance. Historical reports remain auditable; freshness gates new authorization actions only.
-8. **Human acceptance:** fail-closed until separate test/production keypairs, sign→verify→approve→ledger readback E2E, CI replay test, post-signature tamper rejection and auditable production key provisioning/custody all pass. Multi-actor approval is tested when governance policy requires it. FORMALLY_PROVEN is not equivalent to empirical or clinical truth.
+8. **No approval state:** the research and proof-verification pipeline emits technical statuses only. There is no HUMAN_ACCEPTED state, signed human disposition, panel approval, or human-review gate. FORMALLY_PROVEN is not equivalent to empirical or clinical truth.
 9. **Technical corrections:** `ldd` alone is insufficient; Mathlib tag must be supplemented by tree hash and artifact digest; `--map-root-user` does not remove host-access risk; exit 137 is not automatically OOM; report schema is versioned, canonical and explicitly migrated.
 10. **Implementation order:** Spec v1 → A1 → A2 → A3 → A4 → B → C → D. Pantograph and Goedel-Architect do not enter the trust environment before A and B pass.
 
@@ -88,7 +88,7 @@ The following decisions remain normative and MUST NOT be changed by implementati
 - For `FORMALLY_PROVEN` and Witness attestation, the only accepted mode is `REBUILD_FROM_SOURCE`.
 - Witness MUST create a clean workspace, fetch the complete signed/pinned source closure (including all imported project and Mathlib source dependencies), verify every artifact hash, and rebuild dependencies from source using the pinned Lean/Lake toolchain. It MUST NOT trust or import Generator/Verifier-supplied `.olean` files as inputs to the proof check.
 - Witness then elaborates the exact target source in that rebuilt workspace, checks the declaration and actual transitive axioms, and records the generated OLean closure as output evidence. Any prebuilt OLean supplied by Generator/Verifier is untrusted input and MUST be ignored or rejected.
-- `LOAD_OLEAN` may be represented in a report for diagnostic/history purposes, but it MUST NOT yield `FORMALLY_PROVEN`, Witness attestation, or HUMAN_ACCEPTED status.
+- `LOAD_OLEAN` may be represented in a report for diagnostic/history purposes, but it MUST NOT yield `FORMALLY_PROVEN`, Witness attestation, or a claim of empirical/clinical truth.
 - The report's `proof_artifact_hash` is the SHA-256 of the exact target source artifact; `source_closure_hash` binds the complete source bundle. It is not a hash of a purported portable Lean Expr.
 
 **Failure model**
@@ -253,7 +253,7 @@ The following decisions remain normative and MUST NOT be changed by implementati
 - A Lean kernel proof is relative to exact definitions, imported artifacts, axioms and toolchain reported. It is not a guarantee that formalization matches real-world intent.
 - `FORMALLY_PROVEN` means the proof was rebuilt from source and accepted by the named Lean kernel under the reported environment and axiom policy.
 - `INDEPENDENTLY_CHECKED` requires a separately executed Witness clean rebuild and kernel check.
-- `HUMAN_ACCEPTED` requires a distinct, authenticated human decision. It cannot be inferred from proof or Witness signature.
+- No HUMAN_ACCEPTED status or human-decision ledger event is defined. Proof and Witness signatures retain only their technical scope.
 - Domain policy checks actual transitive axioms, not merely a declared domain label.
 - Useful lemma status is algorithm-, target-, config- and budget-relative, not universal.
 - TARTEEB, TAHAQQIQ, ISTIDLAL and UMRAN are research-method analogues; naming a module does not prove a methodology is fully implemented.
