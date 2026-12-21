@@ -660,7 +660,7 @@ fn run_cli() -> i32 {
                 "reproducibility_manifest_sha256": manifest_digest,
                 "replay": {"status":"IDENTICAL_OUTPUT", "runs":2},
                 
-                "authority_boundary":"Technical validation and replay do not constitute human acceptance."
+                "verification_boundary":"Technical validation and deterministic replay verify the recorded computational artifact only."
             });
             let output_raw = match serde_json::to_vec_pretty(&output) {
                 Ok(value) => value, Err(error) => { eprintln!("cannot serialize pipeline output: {error}"); return 2; }
@@ -903,7 +903,6 @@ fn run_cli() -> i32 {
                     println!("{}", serde_json::json!({
                         "status": "CAPABILITY_ASSURANCE_CHAIN_VALID",
                         "verified_records": count,
-                        "human_acceptance_inferred": false
                     }));
                     0
                 }
@@ -1000,7 +999,7 @@ fn run_cli() -> i32 {
                 Ok(dossiers) => {
                     println!("{}", serde_json::to_string_pretty(&serde_json::json!({
                         "count": dossiers.len(), "dossiers": dossiers,
-                                        "authority_boundary": "Pending human disposition does not block discovery, testing, report generation, or local research recording."
+                                        "execution_boundary": "Research computation and local recording only; no physical intervention is executed."
                     })).expect("serialize research dossier history"));
                     0
                 }
@@ -1014,7 +1013,7 @@ fn run_cli() -> i32 {
                     println!("{}", serde_json::json!({
                         "status": "RESEARCH_DOSSIER_CHAIN_VALID",
                         "verified_records": count,
-                        "integrity_domain": "APPEND_ONLY_SHA256_CHAIN_NOT_OWNER_SIGNED"
+                        "integrity_domain": "APPEND_ONLY_SHA256_CHAIN_SHA256_ONLY"
                     }));
                     0
                 }
