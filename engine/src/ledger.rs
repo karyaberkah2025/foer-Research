@@ -466,14 +466,19 @@ impl Ledger {
         if manifest.page_count == 0 || manifest.chunk_count == 0 || chunks.len() as u64 != manifest.chunk_count {
             return Err("manifest page/chunk counts do not match imported chunk data".into());
         }
+        let text_status_matches_evidence = match manifest.evidence_type.as_str() {
+            "TRANSCRIPTION_UNVERIFIED" => matches!(
+                manifest.text_verification_status.as_str(),
+                "TRANSCRIPTION_UNVERIFIED" | "TRANSCRIPTION_NOT_VERIFIED"
+            ),
+            "OCR_UNVERIFIED" => manifest.text_verification_status == "OCR_UNVERIFIED",
+            _ => false,
+        };
         if manifest.epistemic_status != "INGESTED_UNVERIFIED"
-            || manifest.text_verification_status != "TRANSCRIPTION_NOT_VERIFIED"
+            || !text_status_matches_evidence
             || manifest.eligible_as_formal_proof
         {
-            return Err("unreviewed corpus data must remain INGESTED_UNVERIFIED and ineligible as formal proof".into());
-        }
-        if !["TRANSCRIPTION_UNVERIFIED", "OCR_UNVERIFIED"].contains(&manifest.evidence_type.as_str()) {
-            return Err("unsupported corpus evidence type".into());
+            return Err("corpus data must retain its matching unverified text status and remain ineligible as formal proof".into());
         }
 
         let tx = self.connection.transaction().map_err(|e| format!("cannot begin corpus import transaction: {e}"))?;
@@ -510,7 +515,7 @@ impl Ledger {
                 || chunk.license != manifest.license || chunk.source_url != manifest.source_url
                 || chunk.evidence_type != manifest.evidence_type
                 || chunk.epistemic_status != "INGESTED_UNVERIFIED"
-                || chunk.text_verification_status != "TRANSCRIPTION_NOT_VERIFIED"
+                || chunk.text_verification_status != manifest.text_verification_status
                 || chunk.eligible_as_formal_proof
             {
                 return Err("corpus chunk provenance or epistemic status differs from its manifest".into());
