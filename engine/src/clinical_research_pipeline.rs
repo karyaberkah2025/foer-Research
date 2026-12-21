@@ -1,7 +1,8 @@
 //! End-to-end orchestration for the existing clinical research validators.
-//! This module coordinates existing contracts; it does not replace reviewer judgement.
+//! This module validates user-supplied research data and deterministic analysis artifacts;
+//! it does not impose an in-engine human acceptance or disposition gate.
 use crate::capability_assurance::{
-    CapabilityClaim, EvidenceRecord, EvidenceStatus, FormalizationStatus, HumanDisposition, Obligation,
+    CapabilityClaim, EvidenceRecord, EvidenceStatus, FormalizationStatus, Obligation,
 };
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -13,7 +14,7 @@ fn required_text<'a>(value: &'a Value, key: &str, context: &str) -> Result<&'a s
 
 /// Bundle schema:
 /// {schema_id:"MIZAN-CLINICAL-RESEARCH-PIPELINE-v1",schema_version:1,
-///  reconciliation:{...}, extraction:{...}, workspace:{...}, etd_decision?:{...}}
+///  reconciliation:{...}, extraction:{...}, workspace:{...}}
 pub fn run_pipeline_json(bundle_raw: &str, registry_raw: &str, reports_raw: &str) -> Result<Value, String> {
     let bundle: Value = serde_json::from_str(bundle_raw)
         .map_err(|e| format!("invalid clinical pipeline bundle JSON: {e}"))?;
@@ -51,16 +52,6 @@ pub fn run_pipeline_json(bundle_raw: &str, registry_raw: &str, reports_raw: &str
         return Err("workspace identity changed during validation".into());
     }
 
-    let etd = match bundle.get("etd_decision") {
-        Some(decision) => {
-            let decision_raw = serde_json::to_string(decision).map_err(|e| e.to_string())?;
-            Some(crate::clinical_etd::validate_clinical_etd_json(
-                &decision_raw, &workspace_raw, registry_raw, reports_raw, false
-            )?)
-        }
-        None => None,
-    };
-
     let extraction_studies = extraction.get("studies").and_then(Value::as_array)
         .ok_or("validated extraction omitted studies")?;
     let study_ids = extraction_studies.iter().map(|study|
@@ -77,16 +68,16 @@ pub fn run_pipeline_json(bundle_raw: &str, registry_raw: &str, reports_raw: &str
         {
             "module_id":"TARTEEB","intellectual_anchor":"Al-Khwarizmi",
             "status":"APPLIED_WITHIN_PIPELINE",
-            "operation":"Validate schema, stable review/study/workspace identities, reviewer records, and cross-stage disease/target binding.",
+            "operation":"Validate schema, stable research/study/workspace identities, supplied extraction records, and cross-stage disease/target binding.",
             "evidence":["PRISMA reconciliation validated","dual-review extraction validated","workspace validated"],
             "limitation":"This is pipeline-contract normalization, not universal normalization for every scientific discipline."
         },
         {
             "module_id":"ISTIDLAL","intellectual_anchor":"Ibn Sina",
-            "status":"BOUNDED_REVIEWER_EVIDENCE_SYNTHESIS",
-            "operation":"Bind reviewer-entered extraction and appraisal/GRADE assessment to verified source excerpts and recomputed workspace outputs.",
+            "status":"BOUNDED_RESEARCH_EVIDENCE_SYNTHESIS",
+            "operation":"Bind supplied extraction and appraisal/GRADE data to verified source excerpts and recomputed workspace outputs.",
             "evidence":["dual-review extraction report","clinical workspace synthesis report"],
-            "limitation":"MIZAN does not autonomously invent clinical hypotheses, choose treatment effects, or replace expert interpretation."
+            "limitation":"Input assessment values are provenance-labelled as supplied data; source authenticity, extraction fidelity, and clinical truth are not inferred from schema validation."
         },
         {
             "module_id":"TAHAQQIQ","intellectual_anchor":"Ibn al-Haytham",
@@ -97,9 +88,9 @@ pub fn run_pipeline_json(bundle_raw: &str, registry_raw: &str, reports_raw: &str
         },
         {
             "module_id":"UMRAN","intellectual_anchor":"Ibn Khaldun",
-            "status": if etd.is_some() {"CONTEXT_BOUND_ETD_VALIDATED"} else {"WORKSPACE_CONTEXT_VALIDATED_ETD_PENDING"},
-            "operation":"Validate disease/target scope, population/comparator/outcome context, and optionally the bound Evidence-to-Decision record.",
-            "evidence": if etd.is_some() {vec!["clinical workspace","validated Evidence-to-Decision"]} else {vec!["clinical workspace"]},
+            "status":"WORKSPACE_CONTEXT_VALIDATED",
+            "operation":"Validate disease/target scope and population/comparator/outcome context for the declared research analysis.",
+            "evidence":["clinical workspace"],
             "limitation":"Context validation does not establish external validity or causal truth beyond the supplied studies."
         }
     ]);
@@ -112,17 +103,10 @@ pub fn run_pipeline_json(bundle_raw: &str, registry_raw: &str, reports_raw: &str
         "screening_reconciliation":reconciliation,
         "dual_reviewer_extraction":extraction,
         "clinical_research_workspace":workspace,
-        "evidence_to_decision":etd,
         "methodology_trace":methodology,
-        "human_authority":{
-            "reviewer_decisions_made_by_mizan":false,
-            "extracted_values_inferred_by_mizan":false,
-            "clinical_recommendation_authorized_by_mizan":false,
-            "human_acceptance":"PENDING"
-        },
         "epistemic_limits":[
             "Input source verification remains bounded by the supplied verified-source reports and source packet implementation.",
-            "Reviewer-entered RoB/GRADE judgements are not silently converted into autonomous human decisions.",
+            "Researcher-supplied RoB/GRADE judgements remain labelled as supplied input and are not silently represented as independently calculated by MIZAN.",
             "A successful pipeline is not a clinical efficacy conclusion, formal mathematical proof, or production runtime security claim.",
             "Formalization and runtime enforcement remain outside this clinical pipeline's demonstrated scope."
         ]
@@ -180,7 +164,7 @@ pub fn reproducibility_manifest_json(
             "screening_reconciliation":stage_digest("screening_reconciliation")?,
             "dual_reviewer_extraction":stage_digest("dual_reviewer_extraction")?,
             "clinical_research_workspace":stage_digest("clinical_research_workspace")?,
-            "evidence_to_decision":stage_digest("evidence_to_decision")?
+            "evidence_to_decision":{"status":"NOT_PART_OF_AUTONOMOUS_PIPELINE_V1"}
         },
         "pipeline_artifact":{
             "sha256":format!("{:x}",Sha256::digest(&artifact_bytes)),
@@ -191,11 +175,7 @@ pub fn reproducibility_manifest_json(
             "runs":2,
             "scope":"Deterministic software replay only; not independent replication of a clinical study."
         },
-        "authority":{
-            "human_disposition":"PENDING",
-            "machine_acceptance":"NOT_AUTHORIZED",
-            "scientific_truth_claim":"NOT_ESTABLISHED_BY_HASHES"
-        },
+        "execution_boundary":"RESEARCH_ONLY_NO_AUTONOMOUS_WET_LAB_ANIMAL_OR_PATIENT_ACTION",
         "limitations":[
             "SHA-256 establishes byte identity relative to the retained inputs, not publisher authenticity or scientific truth.",
             "A declared source report is only as trustworthy as its upstream verification and authentication controls.",
@@ -206,7 +186,7 @@ pub fn reproducibility_manifest_json(
 }
 
 /// Build a fail-closed technical claim. Clinical formal proof and runtime enforcement
-/// are explicitly UNKNOWN; human disposition remains PENDING.
+/// are explicitly UNKNOWN; the artifact is a technical evidence record, not a clinical conclusion.
 pub fn assurance_claim(artifact_sha256: &str) -> CapabilityClaim {
     CapabilityClaim {
         schema_version: 1,
@@ -240,7 +220,6 @@ pub fn assurance_claim(artifact_sha256: &str) -> CapabilityClaim {
                 reproduced:false, notes:"This feature makes no new host runtime enforcement claim.".into()
             }
         ],
-        human_disposition:HumanDisposition::Pending,
     }
 }
 
@@ -275,7 +254,7 @@ mod tests {
             manifest["engine"]["git_revision"],
             option_env!("MIZAN_GIT_COMMIT").unwrap_or("UNDECLARED_BUILD_REVISION")
         );
-        assert_eq!(manifest["authority"]["human_disposition"], "PENDING");
+        assert_eq!(manifest["execution_boundary"], "RESEARCH_ONLY_NO_AUTONOMOUS_WET_LAB_ANIMAL_OR_PATIENT_ACTION");
         assert_eq!(manifest["replay_contract"]["runs"], 2);
         let changed = reproducibility_manifest_json(
             &format!("{bundle} "), registry, reports, &artifact
@@ -287,9 +266,8 @@ mod tests {
     }
 
     #[test]
-    fn assurance_keeps_formalization_and_runtime_unknown_and_human_pending() {
+    fn assurance_keeps_formalization_and_runtime_unknown_without_disposition_gate() {
         let claim = assurance_claim(&"a".repeat(64));
-        assert_eq!(claim.human_disposition, HumanDisposition::Pending);
         assert_eq!(claim.evidence.iter().find(|e| e.obligation == Obligation::FormalizationBoundary).unwrap().status, EvidenceStatus::Unknown);
         assert_eq!(claim.evidence.iter().find(|e| e.obligation == Obligation::RuntimeEnforcement).unwrap().status, EvidenceStatus::Unknown);
     }
