@@ -162,7 +162,7 @@ impl Ledger {
                 domain_json TEXT NOT NULL, language TEXT NOT NULL, page_or_folio TEXT NOT NULL,
                 chunk_index_on_page INTEGER NOT NULL, chunk_text TEXT NOT NULL, chunk_sha256 TEXT NOT NULL,
                 license TEXT NOT NULL, source_url TEXT NOT NULL, evidence_type TEXT NOT NULL,
-                epistemic_status TEXT NOT NULL, human_review_status TEXT NOT NULL,
+                epistemic_status TEXT NOT NULL, text_verification_status TEXT NOT NULL,
                 eligible_as_formal_proof INTEGER NOT NULL CHECK(eligible_as_formal_proof = 0),
                 ingested_at_utc TEXT NOT NULL,
                 FOREIGN KEY(source_id, source_sha256) REFERENCES knowledge_sources(source_id, source_sha256)
@@ -467,7 +467,7 @@ impl Ledger {
             return Err("manifest page/chunk counts do not match imported chunk data".into());
         }
         if manifest.epistemic_status != "INGESTED_UNVERIFIED"
-            || manifest.human_review_status != "TRANSCRIPTION_NOT_VERIFIED"
+            || manifest.text_verification_status != "TRANSCRIPTION_NOT_VERIFIED"
             || manifest.eligible_as_formal_proof
         {
             return Err("unreviewed corpus data must remain INGESTED_UNVERIFIED and ineligible as formal proof".into());
@@ -480,11 +480,11 @@ impl Ledger {
         tx.execute(
             "INSERT OR IGNORE INTO knowledge_sources
              (source_id, source_sha256, scholar, methodology_module, work, source_url, license, evidence_type,
-              epistemic_status, human_review_status, page_count, chunk_count, ingested_at_utc)
+              epistemic_status, text_verification_status, page_count, chunk_count, ingested_at_utc)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
             params![manifest.source_id, manifest.source_sha256, manifest.scholar, manifest.methodology_module,
                 manifest.work, manifest.source_url, manifest.license, manifest.evidence_type,
-                manifest.epistemic_status, manifest.human_review_status, manifest.page_count as i64,
+                manifest.epistemic_status, manifest.text_verification_status, manifest.page_count as i64,
                 manifest.chunk_count as i64, manifest.ingested_at_utc]
         ).map_err(|e| format!("cannot persist corpus source metadata: {e}"))?;
         let existing: (String, String, String, String, String, String, String, i64, i64) = tx.query_row(
@@ -510,7 +510,7 @@ impl Ledger {
                 || chunk.license != manifest.license || chunk.source_url != manifest.source_url
                 || chunk.evidence_type != manifest.evidence_type
                 || chunk.epistemic_status != "INGESTED_UNVERIFIED"
-                || chunk.human_review_status != "TRANSCRIPTION_NOT_VERIFIED"
+                || chunk.text_verification_status != "TRANSCRIPTION_NOT_VERIFIED"
                 || chunk.eligible_as_formal_proof
             {
                 return Err("corpus chunk provenance or epistemic status differs from its manifest".into());
@@ -527,12 +527,12 @@ impl Ledger {
                 "INSERT OR IGNORE INTO knowledge_chunks
                  (chunk_id, source_id, source_sha256, scholar, methodology_module, work, domain_json, language,
                   page_or_folio, chunk_index_on_page, chunk_text, chunk_sha256, license, source_url, evidence_type,
-                  epistemic_status, human_review_status, eligible_as_formal_proof, ingested_at_utc)
+                  epistemic_status, text_verification_status, eligible_as_formal_proof, ingested_at_utc)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, 0, ?18)",
                 params![chunk.chunk_id, chunk.source_id, chunk.source_sha256, chunk.scholar, chunk.methodology_module,
                     chunk.work, domain_json, chunk.language, chunk.page_or_folio, chunk.chunk_index_on_page as i64,
                     chunk.chunk_text, chunk.chunk_sha256, chunk.license, chunk.source_url, chunk.evidence_type,
-                    chunk.epistemic_status, chunk.human_review_status, chunk.ingested_at_utc]
+                    chunk.epistemic_status, chunk.text_verification_status, chunk.ingested_at_utc]
             ).map_err(|e| format!("cannot persist corpus chunk: {e}"))?;
             if changed == 0 {
                 let existing_hash: String = tx.query_row(
@@ -795,8 +795,8 @@ fn checkpoint_queries() -> [(&'static str, &'static str); 6] {
         ("verification_runs", "SELECT run_id, created_at_unix_ms, project, module_name, theorem_name, status, source_sha256, report_json FROM verification_runs ORDER BY rowid"),
         ("sequence_conjectures", "SELECT conjecture_id, created_at_unix_ms, status, method, conjecture_json FROM sequence_conjectures ORDER BY rowid"),
         ("sequence_proof_reports", "SELECT proof_id, conjecture_id, created_at_unix_ms, status, report_json FROM sequence_proof_reports ORDER BY rowid"),
-        ("knowledge_sources", "SELECT source_id, source_sha256, scholar, methodology_module, work, source_url, license, evidence_type, epistemic_status, human_review_status, page_count, chunk_count, ingested_at_utc FROM knowledge_sources ORDER BY rowid"),
-        ("knowledge_chunks", "SELECT chunk_id, source_id, source_sha256, scholar, methodology_module, work, domain_json, language, page_or_folio, chunk_index_on_page, chunk_text, chunk_sha256, license, source_url, evidence_type, epistemic_status, human_review_status, eligible_as_formal_proof, ingested_at_utc FROM knowledge_chunks ORDER BY rowid"),
+        ("knowledge_sources", "SELECT source_id, source_sha256, scholar, methodology_module, work, source_url, license, evidence_type, epistemic_status, text_verification_status, page_count, chunk_count, ingested_at_utc FROM knowledge_sources ORDER BY rowid"),
+        ("knowledge_chunks", "SELECT chunk_id, source_id, source_sha256, scholar, methodology_module, work, domain_json, language, page_or_folio, chunk_index_on_page, chunk_text, chunk_sha256, license, source_url, evidence_type, epistemic_status, text_verification_status, eligible_as_formal_proof, ingested_at_utc FROM knowledge_chunks ORDER BY rowid"),
     ]
 }
 
@@ -962,7 +962,7 @@ mod tests {
             work: work.clone(), domain: domain.clone(), language: "Arabic".into(), source_url: source_url.clone(),
             license: license.clone(), source_sha256: source_sha.clone(), page_count: 1, chunk_count: 1,
             evidence_type: "TRANSCRIPTION_UNVERIFIED".into(), epistemic_status: "INGESTED_UNVERIFIED".into(),
-            human_review_status: "TRANSCRIPTION_NOT_VERIFIED".into(), eligible_as_formal_proof: false,
+            text_verification_status: "TRANSCRIPTION_NOT_VERIFIED".into(), eligible_as_formal_proof: false,
             ingested_at_utc: ingested_at.clone(),
         };
         let chunk_id = sha256_hex(format!("{source_id}|{source_sha}|1r|0|{chunk_sha}").as_bytes());
@@ -971,7 +971,7 @@ mod tests {
             domain, language: "Arabic".into(), page_or_folio: "1r".into(), chunk_index_on_page: 0,
             chunk_text: text, source_sha256: source_sha, chunk_sha256: chunk_sha, license, source_url,
             evidence_type: "TRANSCRIPTION_UNVERIFIED".into(), epistemic_status: "INGESTED_UNVERIFIED".into(),
-            human_review_status: "PENDING_SCHOLAR_COLLATION".into(), eligible_as_formal_proof: false,
+            text_verification_status: "TRANSCRIPTION_NOT_VERIFIED".into(), eligible_as_formal_proof: false,
             ingested_at_utc: ingested_at,
         };
         (manifest, vec![chunk])
@@ -999,7 +999,7 @@ mod tests {
             work: work.clone(), domain: domain.clone(), language: "Arabic".into(), source_url: source_url.clone(),
             license: "PUBLIC-DOMAIN".into(), source_sha256: source_sha.clone(), page_count: 1, chunk_count: 1,
             evidence_type: "TRANSCRIPTION_UNVERIFIED".into(), epistemic_status: "INGESTED_UNVERIFIED".into(),
-            human_review_status: "PENDING_SCHOLAR_COLLATION".into(), eligible_as_formal_proof: false,
+            text_verification_status: "TRANSCRIPTION_NOT_VERIFIED".into(), eligible_as_formal_proof: false,
             ingested_at_utc: ingested_at.clone(),
         };
         let chunk_id = sha256_hex(format!("{source_id}|{source_sha}|87v|0|{chunk_sha}").as_bytes());
@@ -1010,7 +1010,7 @@ mod tests {
             chunk_text: text, source_sha256: source_sha, chunk_sha256: chunk_sha.clone(),
             license: "PUBLIC-DOMAIN".into(), source_url: source_url.clone(),
             evidence_type: "TRANSCRIPTION_UNVERIFIED".into(), epistemic_status: "INGESTED_UNVERIFIED".into(),
-            human_review_status: "PENDING_SCHOLAR_COLLATION".into(), eligible_as_formal_proof: false,
+            text_verification_status: "TRANSCRIPTION_NOT_VERIFIED".into(), eligible_as_formal_proof: false,
             ingested_at_utc: ingested_at,
         };
         ledger.import_knowledge(&manifest, &[chunk]).unwrap();
