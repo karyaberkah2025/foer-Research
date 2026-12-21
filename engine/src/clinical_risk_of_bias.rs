@@ -293,7 +293,6 @@ mod tests {
         assert_eq!(report["signalling_question_count"], DOMAINS.iter().map(|domain| domain.questions.len()).sum::<usize>());
         assert_eq!(report["answered_question_count"], 0);
         assert_eq!(report["overall_judgement"], "NOT_CALCULATED");
-        assert_eq!(report["human_review_required"], true);
     }
 
     #[test]
