@@ -150,7 +150,10 @@ def build_campaign(math_path: Path, molecular_path: Path, integration_path: Path
         raise ValueError("integrated dossier violates the declared computational execution boundary")
     if integration.get("candidate_id") != lead.get("candidate_id"):
         raise ValueError("integrated dossier candidate differs from the molecular lead")
-    drug_plan = integration.get("dossier", {}).get("drug_development", {})
+    dossier = integration.get("dossier", {})
+    if dossier.get("execution_boundary") != EXECUTION_BOUNDARY:
+        raise ValueError("integrated dossier has an invalid physical-execution boundary")
+    drug_plan = dossier.get("drug_development", {})
     if drug_plan.get("development_stage") != "TARGET_CONCEPT" or drug_plan.get("human_use_status") != "NOT_FOR_HUMAN_USE":
         raise ValueError("integrated dossier has an invalid development-stage or human-use boundary")
     if integration.get("disease_id") != molecular.get("disease", {}).get("disease_id"):

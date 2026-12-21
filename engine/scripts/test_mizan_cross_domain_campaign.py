@@ -8,6 +8,9 @@ from pathlib import Path
 from mizan_cross_domain_campaign import build_campaign
 
 
+EXECUTION_BOUNDARY = "RESEARCH_ONLY_NO_AUTONOMOUS_WET_LAB_ANIMAL_OR_PATIENT_ACTION"
+
+
 def digest(raw: bytes) -> str:
     return hashlib.sha256(raw).hexdigest()
 
@@ -29,9 +32,8 @@ def math_report():
         "proof_search_exhausted_count": 0,
         "unknown_count": 0,
         "allowed_axioms": ["propext", "Classical.choice", "Quot.sound"],
-        "human_review_status": "PENDING_HUMAN_REVIEW",
-        "human_disposition_status": "PENDING_OPTIONAL_HUMAN_DISPOSITION",
-        "exploration_authorization_required": False,
+        "execution_boundary": EXECUTION_BOUNDARY,
+        "physical_intervention_executed_by_mizan": False,
         "results": [{
             "problem_id": "test-theorem", "domain": "algebra", "status": "FORMALLY_PROVEN",
             "theorem_name": "mizan_discovered_test", "statement": "∀ a : Int, a = a",
@@ -59,12 +61,9 @@ def molecular_report():
         "admet": {"status": "DESCRIPTOR_HEURISTICS_ONLY_FULL_ADMET_UNKNOWN"},
         "experimental_validation": {"wet_lab_execution_by_mizan": False, "status": "PROPOSED_NOT_EXECUTED"},
         "governance": {
-            "human_review_status": "PENDING_HUMAN_REVIEW",
-            "human_disposition_status": "PENDING_OPTIONAL_HUMAN_DISPOSITION",
-            "exploration_authorization_required": False,
-            "high_consequence_action_authorization_required": True,
+            "execution_boundary": EXECUTION_BOUNDARY,
+            "physical_intervention_executed_by_mizan": False,
             "human_use_status": "NOT_FOR_HUMAN_USE",
-            "treatment_or_experiment_execution_authorized": False,
             "clinical_efficacy": "NOT_ESTABLISHED", "clinical_safety": "NOT_ESTABLISHED",
         },
         "ranked_by_egfr_wt_kinase_vina_score": [{
@@ -94,13 +93,12 @@ class CrossDomainCampaignTests(unittest.TestCase):
         self.integration = write_json(self.root / "integration.json", {
             "status": "COMPUTATIONAL_DISCOVERY_DOSSIER_RECORDED",
             "candidate_id": "MZ-test", "disease_id": "adult-glioblastoma",
-            "human_review_status": "PENDING_HUMAN_REVIEW",
-            "human_disposition_status": "PENDING_OPTIONAL_HUMAN_DISPOSITION",
-            "exploration_authorization_required": False,
-            "human_use_status": "NOT_FOR_HUMAN_USE",
-            "experiment_or_treatment_authorized": False, "dossier_record_sha256": "d" * 64,
+            "execution_boundary": EXECUTION_BOUNDARY,
+            "physical_intervention_executed_by_mizan": False,
+            "dossier_record_sha256": "d" * 64,
             "dossier": {
                 "dossier_id": "dossier-test",
+                "execution_boundary": EXECUTION_BOUNDARY,
                 "drug_development": {"development_stage": "TARGET_CONCEPT", "human_use_status": "NOT_FOR_HUMAN_USE"},
             },
         })
@@ -124,6 +122,10 @@ class CrossDomainCampaignTests(unittest.TestCase):
         self.assertEqual(result["mathematics"]["formally_proven_count"], 1)
         self.assertEqual(result["medicine"]["lead_candidate_id"], "MZ-test")
         self.assertEqual(result["governance"]["human_use_status"], "NOT_FOR_HUMAN_USE")
+        self.assertEqual(result["governance"]["execution_boundary"], EXECUTION_BOUNDARY)
+        self.assertFalse(result["governance"]["physical_intervention_executed_by_mizan"])
+        self.assertNotIn("human_review_status", result["governance"])
+        self.assertNotIn("human_disposition_status", result["governance"])
         self.assertTrue(any("does not imply" in item for item in result["claim_boundary"]))
 
     def test_rejects_wildtype_structure_relabelled_as_mutant(self):
@@ -133,18 +135,18 @@ class CrossDomainCampaignTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "relabelled or mismatched"):
             self.run_campaign()
 
-    def test_rejects_unapproved_human_use(self):
+    def test_rejects_human_use_boundary_overclaim(self):
         report = molecular_report()
         report["governance"]["human_use_status"] = "FOR_HUMAN_USE"
         write_json(self.molecular, report)
-        with self.assertRaisesRegex(ValueError, "high-consequence authority boundary"):
+        with self.assertRaisesRegex(ValueError, "declared computational execution boundary"):
             self.run_campaign()
 
-    def test_rejects_human_approval_gate_on_exploration(self):
+    def test_rejects_reintroduced_approval_metadata(self):
         report = molecular_report()
-        report["governance"]["exploration_authorization_required"] = True
+        report["governance"]["human_disposition_status"] = "PENDING_HUMAN_REVIEW"
         write_json(self.molecular, report)
-        with self.assertRaisesRegex(ValueError, "open-exploration"):
+        with self.assertRaisesRegex(ValueError, "retired approval metadata"):
             self.run_campaign()
 
     def test_rejects_invalid_ledger_or_missing_dossier_record(self):

@@ -652,11 +652,19 @@ jobs:
           assert run["status"] == "DRUG_DISCOVERY_ASSAY_TRIAGE_RECORDED"
           assert "human_review_required" not in run
           assert "human_disposition" not in run
-          assert run["high_consequence_action_authorization_required"] is True
+          assert "human_review_status" not in run
+          assert "human_disposition_status" not in run
+          assert "high_consequence_action_authorization_required" not in run
+          assert "exploration_authorization_required" not in run
+          assert run["execution_boundary"] == "RESEARCH_ONLY_NO_AUTONOMOUS_WET_LAB_ANIMAL_OR_PATIENT_ACTION"
+          assert run["physical_intervention_executed_by_mizan"] is False
           assert run["clinical_recommendation_generated"] is False
-          assert run["treatment_or_experiment_execution_authorized"] is False
-          assert dossier["exploration_authorization_required"] is False
-          assert dossier["high_consequence_action_authorization_required"] is True
+          assert "treatment_or_experiment_execution_authorized" not in run
+          assert "exploration_authorization_required" not in dossier
+          assert "high_consequence_action_authorization_required" not in dossier
+          assert dossier["execution_boundary"] == run["execution_boundary"]
+          assert triage["source_transcription_status"] == "NOT_INDEPENDENTLY_VERIFIED_BY_MIZAN"
+          assert "independent_transcription_review" not in triage
           assert triage["report_status"] == "ASSAY_BASED_CANDIDATE_TRIAGE_REPRODUCED"
           assert triage["candidate_count"] == 18
           assert triage["summary"]["top_synthesized_analogue"] == "6a"
@@ -1094,13 +1102,21 @@ jobs:
           assert report["admet"]["status"] == "DESCRIPTOR_HEURISTICS_ONLY_FULL_ADMET_UNKNOWN"
           assert report["experimental_validation"]["wet_lab_execution_by_mizan"] is False
           assert report["governance"]["execution_boundary"] == "RESEARCH_ONLY_NO_AUTONOMOUS_WET_LAB_ANIMAL_OR_PATIENT_ACTION"
+          assert report["governance"]["physical_intervention_executed_by_mizan"] is False
+          assert "exploration_authorization_required" not in report["governance"]
+          assert "high_consequence_action_authorization_required" not in report["governance"]
           assert integrated["status"] == "COMPUTATIONAL_DISCOVERY_DOSSIER_RECORDED"
           assert "human_review_status" not in integrated
           assert "human_disposition_status" not in integrated
-          assert integrated["exploration_authorization_required"] is False
-          assert integrated["high_consequence_action_authorization_required"] is True
-          assert integrated["human_use_status"] == "NOT_FOR_HUMAN_USE"
-          assert integrated["experiment_or_treatment_authorized"] is False
+          assert "exploration_authorization_required" not in integrated
+          assert "high_consequence_action_authorization_required" not in integrated
+          assert "experiment_or_treatment_authorized" not in integrated
+          assert integrated["execution_boundary"] == "RESEARCH_ONLY_NO_AUTONOMOUS_WET_LAB_ANIMAL_OR_PATIENT_ACTION"
+          assert integrated["physical_intervention_executed_by_mizan"] is False
+          assert integrated["dossier"]["execution_boundary"] == integrated["execution_boundary"]
+          assert "high_consequence_action_authorization_required" not in integrated["dossier"]
+          assert "exploration_authorization_required" not in integrated["dossier"]
+          assert integrated["dossier"]["drug_development"]["human_use_status"] == "NOT_FOR_HUMAN_USE"
           assert len(integrated["dossier_record_sha256"]) == 64
           assert "human_review_status" not in integrated["dossier"]
           assert integrated["dossier"]["drug_development"]["development_stage"] == "TARGET_CONCEPT"

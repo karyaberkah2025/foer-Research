@@ -660,6 +660,8 @@ mod tests {
     #[test]
     fn research_dossier_records_support_refutation_without_acceptance_gate() {
         let report = prioritize_assay_candidates_json(fixture()).unwrap();
+        assert_eq!(report["source_transcription_status"], "NOT_INDEPENDENTLY_VERIFIED_BY_MIZAN");
+        assert!(report.get("independent_transcription_review").is_none());
         let dossier = build_research_dossier(&report).unwrap();
         assert_eq!(dossier.drug_development.as_ref().unwrap().development_stage, "IN_VITRO");
         assert_eq!(dossier.drug_development.as_ref().unwrap().human_use_status, "NOT_FOR_HUMAN_USE");

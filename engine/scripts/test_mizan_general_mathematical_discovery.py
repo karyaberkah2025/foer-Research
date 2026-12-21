@@ -83,6 +83,10 @@ class GeneralMathematicalDiscoveryTests(unittest.TestCase):
             import hashlib
             self.assertEqual(hashlib.sha256(retained.read_bytes()).hexdigest(), report["results"][0]["generated_lean_sha256"])
             self.assertEqual(report["results"][0]["status"], "FORMALLY_PROVEN")
+            self.assertEqual(report["execution_boundary"], "RESEARCH_ONLY_NO_AUTONOMOUS_WET_LAB_ANIMAL_OR_PATIENT_ACTION")
+            self.assertIs(report["physical_intervention_executed_by_mizan"], False)
+            for retired in ("human_review_status", "human_disposition_status", "human_acceptance", "exploration_authorization_required"):
+                self.assertNotIn(retired, report)
             self.assertEqual(len(report["results"][0]["generated_lean_sha256"]), 64)
             self.assertEqual(len(report["report_sha256"]), 64)
             stored = json.loads((root / ".mizan/report.json").read_text(encoding="utf-8"))
