@@ -80,7 +80,7 @@ fn validate_domain_rows(
     Ok(output)
 }
 
-/// Validate a human-entered GRADE evidence profile for one outcome.
+/// Validate a researcher-supplied GRADE evidence profile for one outcome.
 /// It does not pool effects or calculate certainty from domain judgements.
 pub fn validate_grade_outcome_json(input_raw: &str, registry_raw: &str) -> Result<Value, String> {
     let input: Value = serde_json::from_str(input_raw)
@@ -98,10 +98,10 @@ pub fn validate_grade_outcome_json(input_raw: &str, registry_raw: &str) -> Resul
     let comparator = required_text(&input, "comparator", assessment_id)?;
     let timepoint = required_text(&input, "timepoint_or_analysis", assessment_id)?;
     let effect_measure = required_text(&input, "effect_measure", assessment_id)?;
-    let reviewer_id = required_text(&input, "reviewer_id", assessment_id)?;
-    let reviewed_on = required_text(&input, "reviewed_on", assessment_id)?;
-    if !valid_iso_date(reviewed_on) {
-        return Err("GRADE reviewed_on must be a valid calendar date in YYYY-MM-DD format".into());
+    let researcher_reference = required_text(&input, "researcher_reference", assessment_id)?;
+    let assessed_on = required_text(&input, "assessed_on", assessment_id)?;
+    if !valid_iso_date(assessed_on) {
+        return Err("GRADE assessed_on must be a valid calendar date in YYYY-MM-DD format".into());
     }
 
     let registry: Value = serde_json::from_str(registry_raw)
@@ -196,7 +196,7 @@ pub fn validate_grade_outcome_json(input_raw: &str, registry_raw: &str) -> Resul
             "confidence_interval": {"lower": lower, "upper": upper},
             "evidence_excerpt_ids": excerpt_ids,
             "source_link_status": "SOURCE_LINKED_TO_DISEASE_AND_TARGET",
-            "risk_of_bias_judgement_provenance": "REVIEWER_SUPPLIED_NOT_RECOMPUTED_OR_AUTHENTICATED"
+            "risk_of_bias_judgement_provenance": "RESEARCHER_SUPPLIED_NOT_RECOMPUTED_BY_MIZAN"
         }));
     }
 
@@ -232,7 +232,7 @@ pub fn validate_grade_outcome_json(input_raw: &str, registry_raw: &str) -> Resul
     }
     let fixture_marker = input.get("fixture_marker").and_then(Value::as_str);
     Ok(json!({
-        "report_status": "GRADE_OUTCOME_PROFILE_VALIDATED_REVIEWER_ENTERED_NOT_ALGORITHM_DERIVED",
+        "report_status": "GRADE_OUTCOME_PROFILE_VALIDATED_RESEARCHER_SUPPLIED_NOT_ALGORITHM_DERIVED",
         "assessment_scope": "OUTCOME_LEVEL_EVIDENCE_PROFILE_AND_RESEARCHER_SUPPLIED_ASSESSMENTS",
         "assessment_id": assessment_id,
         "disease_id": disease_id,
@@ -258,7 +258,7 @@ pub fn validate_grade_outcome_json(input_raw: &str, registry_raw: &str) -> Resul
         },
         "overall_rationale": overall_rationale,
         "overall_evidence_excerpt_ids": overall_evidence,
-        "reviewer": {"reviewer_id": reviewer_id, "reviewed_on": reviewed_on, "identity_authenticated": false},
+        "researcher_input": {"researcher_reference": researcher_reference, "assessed_on": assessed_on},
         "effect_pooling_status": "NOT_PERFORMED",
         "meta_analysis_status": "NOT_IMPLEMENTED",
         "risk_of_bias_recalculated": false,
@@ -267,7 +267,7 @@ pub fn validate_grade_outcome_json(input_raw: &str, registry_raw: &str) -> Resul
         "fixture_marker": fixture_marker,
         "clinical_conclusion_inferred": false,
         "clinical_recommendation_generated": false,
-        "warning": "This is an outcome-level evidence-profile and researcher-supplied assessment validator. It does not perform meta-analysis, calculate domain judgements, authenticate reviewers, resolve excerpt IDs against verified source text, or issue clinical recommendations."
+        "warning": "This is an outcome-level evidence-profile and researcher-supplied assessment validator. It does not perform meta-analysis, calculate domain judgements, authenticate researchers, resolve excerpt IDs against verified source text, or issue clinical recommendations."
     }))
 }
 
@@ -445,13 +445,13 @@ pub fn derive_grade_certainty_from_validated_profile_json(
             "upgrade_blocked_when_any_downgrade_is_applied": true,
             "unassessed_domains_block_derivation": true
         },
-        "legacy_reviewer_final_certainty_ignored": input["final_certainty"],
+        "legacy_researcher_final_certainty_ignored": input["final_certainty"],
         "final_certainty_provenance": "MIZAN_POLICY_ARITHMETIC_FROM_RESEARCHER_SUPPLIED_DOMAIN_LEVELS_NOT_AUTOMATIC_CLINICAL_JUDGEMENT",
-        "reviewer_domain_judgements_algorithmically_inferred": false,
+        "researcher_domain_judgements_algorithmically_inferred": false,
         "risk_of_bias_recalculated": false,
         "clinical_conclusion_inferred": false,
         "clinical_recommendation_generated": false,
-        "warning": "This provisional certainty is a deterministic aggregation of explicit reviewer-assigned GRADE domain levels under the documented MIZAN v1 policy. MIZAN does not infer clinical domain judgements, authenticate reviewers, or replace expert GRADE deliberation. The derived rating is a deterministic research result from the supplied domain levels, not an independently generated clinical judgement."
+        "warning": "This provisional certainty is a deterministic aggregation of explicit researcher-supplied GRADE domain levels under the documented MIZAN v1 policy. MIZAN does not infer clinical domain judgements, authenticate reviewers, or replace expert GRADE deliberation. The derived rating is a deterministic research result from the supplied domain levels, not an independently generated clinical judgement."
     }))
 }
 
@@ -715,7 +715,7 @@ mod tests {
     #[test]
     fn rejects_impossible_review_date() {
         let mut input = fixture();
-        input["reviewed_on"] = json!("2026-02-30");
+        input["assessed_on"] = json!("2026-02-30");
         assert!(validate(&input).unwrap_err().contains("valid calendar date"));
     }
 
