@@ -7,7 +7,7 @@
 
 ## 1. Purpose and trust semantics
 
-This report is an evidence envelope, not a human decision. `FORMALLY_PROVEN` is permitted only when the exact target Lean source has been rebuilt from the complete pinned source closure and accepted by the named Lean kernel under the declared options, toolchain, Mathlib and axiom policy.
+This report is a technical evidence envelope; it is not an approval or authorization object. `FORMALLY_PROVEN` is permitted only when the exact target Lean source has been rebuilt from the complete pinned source closure and accepted by the named Lean kernel under the declared options, toolchain, Mathlib and axiom policy.
 
 The `proof_term` property is a content-addressed Lean source artifact containing the theorem declaration to elaborate. It is NOT a serialized Lean Expr or a portable kernel-proof binary. A supplied `.olean` is not accepted as the source of truth for FORMALLY_PROVEN.
 
@@ -51,7 +51,7 @@ V1 deliberately does not claim semantic normalization, alpha-equivalence or whit
 - Witness MUST rebuild the complete source closure in a clean workspace from pinned project/Mathlib source. It MUST NOT consume untrusted prebuilt OLean artifacts from Generator/Verifier or reuse untrusted build caches.
 - `proof_artifact_hash` is SHA-256 of exact target source bytes. `source_closure.closure_sha256` binds every source dependency and lock/manifest artifact used for rebuild.
 - `olean_closure` records the outputs produced by the trusted clean build. It is useful for audit/reproducibility but is not a substitute for source rebuild.
-- A report marked LOAD_OLEAN may be retained as diagnostic evidence, but it cannot be FORMALLY_PROVEN, Witness-attested or HUMAN_ACCEPTED.
+- A report marked LOAD_OLEAN may be retained as diagnostic evidence, but it cannot be FORMALLY_PROVEN, Witness-attested or promoted into empirical/clinical truth.
 
 ## 5. Elaboration options
 
@@ -69,7 +69,6 @@ The effective environment is constructed from a minimal allowlist. LEAN_PATH, LD
 - domain_id and policy_version;
 - allowed_axioms and forbidden_axioms (sorted, unique identifiers);
 - policy rules for transitive axioms and conditional outcomes;
-- human approval identifier, approver key ID and approval timestamp.
 
 The exact policy document bytes MUST be retrievable through `policy_artifact`, and the consumer recomputes the hash. A hash without policy bytes is insufficient. Actual transitive axioms are separately reported and checked; domain label does not determine the axiom set.
 
@@ -94,7 +93,7 @@ Toolchain and Mathlib objects MUST include retrievable manifest artifact referen
 3. Every artifact is addressed by SHA-256 of exact bytes.
 4. Detached manifest signatures cover exact UTF-8 manifest bytes under the manifest's specified final-LF convention.
 5. Witness payload binds report_hash, statement canonical hash, proof_artifact_hash, source_closure_hash, olean_closure_hash, elaboration_options_hash, toolchain_hash, mathlib_hash, axiom_policy_hash, proof_artifact_mode, verification_result, timestamp, challenge and nonce.
-6. Human acceptance is a separate signed decision object.
+6. No human-acceptance or approval object is part of this schema.
 
 ## 9. Versioning and migration
 
@@ -114,7 +113,7 @@ Toolchain and Mathlib objects MUST include retrievable manifest artifact referen
 6. Recompute statement canonical hash and elaboration options hash.
 7. Run Lean on exact target source and compare actual transitive axioms to retrieved policy bytes.
 8. Verify Witness signature and challenge/nonce evidence.
-9. Evaluate human acceptance separately.
+9. Evaluate empirical and clinical claims using their own evidence and validation methods.
 
 ## 11. Yang belum dibuktikan
 
