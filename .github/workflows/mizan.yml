@@ -763,6 +763,8 @@ jobs:
           assert dossier["accuracy_profile"]["use_boundary"] == "NOT_FOR_HUMAN_USE"
           assert all(any("Registry source IDs:" in premise for premise in hypothesis["premises"])
                      for hypothesis in dossier["hypotheses"])
+          assert all(any("Falsification protocol: NOT_DESIGNED" in premise for premise in hypothesis["premises"])
+                     for hypothesis in dossier["hypotheses"])
           assert "EGFR" in report and len(report) > 200
           assert verification["status"] == "RESEARCH_DOSSIER_CHAIN_VALID"
           assert any(row["dossier_id"] == dossier["dossier_id"] for row in history["dossiers"])
