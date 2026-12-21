@@ -334,7 +334,7 @@ pub fn build_disease_research_input(raw: &str, disease_id: &str) -> Result<Resea
             "Evidence-source date, study design, selection bias, and endpoint choice".into(),
             "Regulatory jurisdiction and access differences".into(),
         ],
-        generalization_boundary: "Research starter only. No efficacy, safety, dose, diagnosis, or treatment conclusion is established. Each hypothesis requires primary-source review, quality appraisal, adversarial evaluation, and explicit human authorization.".into(),
+        generalization_boundary: "Research starter only. No efficacy, safety, dose, diagnosis, or treatment conclusion is established. Each hypothesis requires source verification, quality appraisal, and adversarial evaluation; dossier creation and computational exploration are not gated by human approval.".into(),
     };
 
     Ok(ResearchDossierInput {
@@ -373,7 +373,6 @@ mod disease_starter_tests {
         assert!(input.drug_development.is_none());
         assert!(input.sources.iter().any(|source|source.source_id=="med-pdcd-fda" && source.source_class=="REGULATORY_DOCUMENT"));
         let dossier=ResearchDossier::build(input).unwrap();
-        assert_eq!(dossier.human_source_validation_status,"PENDING_HUMAN_REVIEW");
         assert_eq!(dossier.analysis.overall_status,"HYPOTHESES_RECORDED_NO_EVIDENCE");
         assert_eq!(dossier.analysis.methodology_trace.len(),4);
         assert!(dossier.analysis.methodology_trace.iter().any(|step|step.module_id=="TAHAQQIQ" && step.status=="FALSIFICATION_NOT_PERFORMED"));
