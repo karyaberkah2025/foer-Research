@@ -317,10 +317,6 @@ fn run_cli() -> i32 {
                 "disease_id": args[1],
                 "dossier": dossier,
                 "record_sha256": record_sha256,
-                "human_review_required": false,
-                "human_review_required_for_exploration": false,
-                "human_disposition_status": "PENDING_OPTIONAL_HUMAN_DISPOSITION",
-                "high_consequence_action_authorization_required": true,
                 "no_clinical_recommendation": true
             })).expect("serialize disease research starter"));
             0
@@ -351,10 +347,6 @@ fn run_cli() -> i32 {
                 "triage_report": triage_report,
                 "dossier": dossier,
                 "dossier_record_sha256": dossier_record_sha256,
-                "human_review_required": false,
-                "human_review_required_for_exploration": false,
-                "human_disposition": "PENDING_OPTIONAL_HUMAN_DISPOSITION",
-                "high_consequence_action_authorization_required": true,
                 "clinical_recommendation_generated": false,
                 "treatment_or_experiment_execution_authorized": false
             })).expect("serialize drug-discovery triage output"));
@@ -387,11 +379,7 @@ fn run_cli() -> i32 {
                 "candidate_id": dossier.drug_development.as_ref().map(|plan| plan.candidate_id.clone()),
                 "dossier": dossier,
                 "dossier_record_sha256": dossier_record_sha256,
-                "human_review_status": "PENDING_HUMAN_REVIEW",
-                "human_disposition_status": "PENDING_OPTIONAL_HUMAN_DISPOSITION",
-                "exploration_authorization_required": false,
-                "high_consequence_action_authorization_required": true,
-                "human_use_status": "NOT_FOR_HUMAN_USE",
+                "execution_boundary": "RESEARCH_ONLY_NO_AUTONOMOUS_PHYSICAL_INTERVENTIONS",
                 "experiment_or_treatment_authorized": false
             })).expect("serialize computational discovery integration output"));
             0
@@ -671,7 +659,7 @@ fn run_cli() -> i32 {
                 "reproducibility_manifest": manifest,
                 "reproducibility_manifest_sha256": manifest_digest,
                 "replay": {"status":"IDENTICAL_OUTPUT", "runs":2},
-                "human_disposition":"PENDING",
+                
                 "authority_boundary":"Technical validation and replay do not constitute human acceptance."
             });
             let output_raw = match serde_json::to_vec_pretty(&output) {
@@ -837,8 +825,7 @@ fn run_cli() -> i32 {
                 Ok((record_sha256, report)) => {
                     println!("{}", serde_json::to_string_pretty(&serde_json::json!({
                         "record_sha256": record_sha256, "claim": claim, "report": report,
-                        "human_disposition": "PENDING",
-                        "note": "Runtime enforcement remains UNKNOWN until a capability-specific host probe is recorded."
+                                "note": "Runtime enforcement remains UNKNOWN until a capability-specific host probe is recorded."
                     })).expect("serialize sequence assurance bridge result"));
                     if report.status == capability_assurance::AssuranceStatus::Pass { 0 } else { 1 }
                 }
@@ -862,8 +849,7 @@ fn run_cli() -> i32 {
                 Ok((record_sha256, report)) => {
                     println!("{}", serde_json::to_string_pretty(&serde_json::json!({
                         "record_sha256": record_sha256, "claim": claim, "report": report,
-                        "human_disposition": "PENDING",
-                        "note": "This validates source packet integrity and appraisal structure/binding, not clinical truth, independent RoB/GRADE judgement, publisher authentication, extraction fidelity, or runtime enforcement."
+                                "note": "This validates source packet integrity and appraisal structure/binding, not clinical truth, independent RoB/GRADE judgement, publisher authentication, extraction fidelity, or runtime enforcement."
                     })).expect("serialize clinical assurance bridge result"));
                     if report.status == capability_assurance::AssuranceStatus::Pass { 0 } else { 1 }
                 }
@@ -888,8 +874,7 @@ fn run_cli() -> i32 {
                     println!("{}", serde_json::to_string_pretty(&serde_json::json!({
                         "record_sha256": record_sha256,
                         "report": report,
-                        "human_disposition": "PENDING",
-                        "note": "Technical assurance is not human acceptance."
+                                "note": "Technical assurance is not human acceptance."
                     })).expect("serialize assurance record"));
                     if report.status == capability_assurance::AssuranceStatus::Pass { 0 } else { 1 }
                 }
@@ -975,13 +960,9 @@ fn run_cli() -> i32 {
             println!("{}", serde_json::to_string_pretty(&serde_json::json!({
                 "dossier": dossier,
                 "record_sha256": record_sha256,
-                "integrity_domain": "APPEND_ONLY_SHA256_CHAIN_NOT_OWNER_SIGNED",
+                "integrity_domain": "APPEND_ONLY_SHA256_CHAIN_SHA256_ONLY",
                 "source_report_integrity": if source_report_verified { "SOURCE_ARTIFACT_SHA256_MATCHED" } else { "NOT_APPLICABLE" },
-                "human_review_required": false,
-                "human_review_required_for_exploration": false,
-                "human_disposition_status": "PENDING_OPTIONAL_HUMAN_DISPOSITION",
-                "high_consequence_action_authorization_required": true,
-                "authority_boundary": "Human disposition is optional for continued local research; separate authorization applies only to high-consequence external actions that require human responsibility or authorization."
+                "execution_boundary": "RESEARCH_ONLY_NO_AUTONOMOUS_WET_LAB_ANIMAL_OR_PATIENT_ACTION"
             })).expect("serialize research dossier result"));
             0
         }
@@ -1003,7 +984,7 @@ fn run_cli() -> i32 {
                 Ok(value) => value,
                 Err(error) => { eprintln!("research dossier report input does not match the dossier schema: {error}"); return 2; }
             };
-            if dossier.schema_version != 1 || dossier.dossier_id.trim().is_empty() {
+            if dossier.schema_version != 2 || dossier.dossier_id.trim().is_empty() {
                 eprintln!("unsupported research dossier schema or empty dossier_id");
                 return 2;
             }
@@ -1019,10 +1000,7 @@ fn run_cli() -> i32 {
                 Ok(dossiers) => {
                     println!("{}", serde_json::to_string_pretty(&serde_json::json!({
                         "count": dossiers.len(), "dossiers": dossiers,
-                        "human_review_required": false,
-                        "human_review_required_for_exploration": false,
-                        "human_disposition_status": "OPTIONAL_AND_SEPARATE_FROM_TECHNICAL_VERIFICATION",
-                        "authority_boundary": "Pending human disposition does not block discovery, testing, report generation, or local research recording."
+                                        "authority_boundary": "Pending human disposition does not block discovery, testing, report generation, or local research recording."
                     })).expect("serialize research dossier history"));
                     0
                 }
@@ -1213,7 +1191,7 @@ fn print_usage() {
         mizan verify\n\
         mizan history [1..100]\n\
         mizan discover-sequence CSV\n\
-        mizan discover-prove-sequence CSV [--human]\\n\\
+        mizan discover-prove-sequence CSV\\n\\
         mizan explain-sequence CSV\n\
         mizan candidates [1..100]\n\
         mizan proofs [1..100]\n\
@@ -1222,11 +1200,6 @@ fn print_usage() {
         mizan research-list [1..100]\n\
         mizan research-verify\n\
         mizan checkpoint-payload\n\
-        mizan checkpoint-sign CHECKPOINT_JSON_FILE ENCRYPTED_PRIVATE_KEY_FILE\n\
-        mizan checkpoint-verify CHECKPOINT_JSON_FILE SIGNATURE_HEX\n\\
-        mizan decision-payload RUN_ID accept|reject RATIONALE...\n\
-        mizan accept RUN_ID TIMESTAMP_MS SIGNATURE_HEX RATIONALE...\n\
-        mizan reject RUN_ID TIMESTAMP_MS SIGNATURE_HEX RATIONALE...\n\
         mizan help");
     println!("        mizan research-sequence CSV ARTIFACT_JSON");
     println!("        mizan verify-sequence-artifact ARTIFACT_JSON");
@@ -1245,8 +1218,6 @@ fn print_usage() {
     println!("        mizan drug-discovery-integrate COMPUTATIONAL_REPORT_JSON");
     println!("        mizan clinical-evidence-assess RECORDS_JSON");
     println!("        mizan clinical-source-verify PACKET_JSON ORIGINAL_BYTES EXTRACTED_TEXT");
-    println!("        mizan clinical-source-attestation-challenge VERIFIED_REPORTS_JSON SIGNER_ID");
-    println!("        mizan clinical-source-attestation-verify SIGNED_REPORTS_ENVELOPE_JSON");
     println!("        mizan research-methodology RESEARCH_INPUT_JSON");
     println!("        mizan causal-review CAUSAL_MODEL_JSON");
     println!("        mizan clinical-appraisal-bind-verify <AUTO|ROB_2|ROBINS_I|GRADE> ASSESSMENT REGISTRY VERIFIED_SOURCE_REPORTS [--allow-synthetic-fixtures]");
@@ -1257,14 +1228,6 @@ fn print_usage() {
     println!("        mizan clinical-study-data-extraction-validate EXTRACTION_JSON SCREENING_RECONCILIATION_REPORT_JSON VERIFIED_SOURCE_REPORTS_JSON");
     println!("        mizan clinical-research-pipeline BUNDLE_JSON VERIFIED_SOURCE_REPORTS_JSON OUTPUT_ARTIFACT_JSON");
     println!("        mizan clinical-etd-validate DECISION_JSON WORKSPACE_JSON VERIFIED_SOURCE_REPORTS_JSON [--allow-synthetic-fixtures]");
-    println!("        mizan clinical-etd-credential-registry-payload CREDENTIAL_REGISTRY_JSON");
-    println!("        mizan clinical-etd-signing-payload DECISION WORKSPACE SOURCE_REPORTS SIGNED_CREDENTIAL_REGISTRY [--allow-synthetic-fixtures]");
-    println!("        mizan clinical-etd-signature-verify DECISION WORKSPACE SOURCE_REPORTS SIGNED_CREDENTIAL_REGISTRY SIGNATURE_BUNDLE [--allow-synthetic-fixtures]");
-    println!("        mizan clinical-etd-approve DECISION WORKSPACE SOURCE_REPORTS SIGNED_CREDENTIAL_REGISTRY SIGNATURE_BUNDLE [--allow-synthetic-fixtures]");
-    println!("        mizan clinical-etd-approval-list [1..100] [--allow-synthetic-fixtures]");
-    println!("        mizan clinical-etd-approval-verify [--allow-synthetic-fixtures]");
-    println!("        mizan clinical-etd-approval-checkpoint-payload");
-    println!("        mizan clinical-etd-approval-checkpoint-prefix-verify SIGNED_WORM_CHECKPOINT_JSON");
     println!("        mizan clinical-research-workspace WORKSPACE_JSON VERIFIED_SOURCE_REPORTS_JSON");
     println!("        mizan systematic-review-prisma-validate REVIEW_FLOW_JSON");
     println!("        mizan systematic-review-reconciliation-validate RECONCILIATION_JSON");
@@ -1273,19 +1236,9 @@ fn print_usage() {
     println!("        mizan corpus-import MANIFEST_JSON CHUNKS_JSONL");
     println!("        mizan corpus-search TEXT [LIMIT]");
     println!("        mizan corpus-stats");
-    println!("        mizan research-decision-payload DOSSIER_ID accept|reject RATIONALE...");
-    println!("        mizan research-accept DOSSIER_ID TIMESTAMP_MS SIGNATURE_HEX RATIONALE...");
-    println!("        mizan research-reject DOSSIER_ID TIMESTAMP_MS SIGNATURE_HEX RATIONALE...");
-    println!("        mizan research-review-list [1..100]");
     println!("        mizan assurance-bridge-sequence ARTIFACT_JSON");
     println!("        mizan assurance-bridge-clinical TOOL ASSESSMENT_JSON PACKET_JSON ORIGINAL_BYTES EXTRACTED_TEXT");
     println!("        mizan assurance-record CLAIM_JSON");
     println!("        mizan assurance-list [1..100]");
     println!("        mizan assurance-verify");
-    println!("        mizan assurance-decision-payload RECORD_SHA256 accept|reject RATIONALE...");
-    println!("        mizan assurance-human-accept RECORD_SHA256 TIMESTAMP_MS SIGNATURE_HEX RATIONALE...");
-    println!("        mizan assurance-human-reject RECORD_SHA256 TIMESTAMP_MS SIGNATURE_HEX RATIONALE...");
-    println!("        mizan assurance-human-list [1..100]");
-    println!("        mizan assurance-human-verify");
-    println!("        mizan research-review-verify");
 }
