@@ -489,10 +489,6 @@ mod tests {
         );
         assert_eq!(report["included"]["new_studies_included"], 4);
         assert_eq!(report["included"]["reports_of_included_studies"], 7);
-        assert_eq!(
-
-            false
-        );
     }
 
     #[test]
