@@ -37,13 +37,13 @@ A successful hash check proves byte identity, not source authenticity or scienti
 
 Reports must be understandable without reading Rust, Python, or Lean source. Technical proof and audit artifacts remain available as a separate dossier.
 
-### 3. Human Sovereignty
+### 3. Autonomous operation and external-action boundary
 
-Human authority is not an exploration gate. A user may continue research, test a hypothesis, save a local finding, and inspect a report without human approval at every stage.
+No human-review, signature, trust-anchor, or approval workflow is part of MIZAN's computational research path. Researchers can explore, test hypotheses, verify results, and persist findings without waiting for an approval state.
 
-Human authorization remains separate and may be required for high-consequence external actions involving human responsibility, such as patient care, human/animal experiments, regulated clinical use, institutional adoption, or other legally controlled actions. These requirements do not retroactively prevent discovery or local research.
+MIZAN is a software research engine: it does not itself perform patient care, administer treatments, or physically execute wet-lab or animal experiments. This operational boundary is not an approval gate inside research workflows.
 
-A human disposition (accepted/rejected) is orthogonal to technical verification. FORMALLY_PROVEN is not HUMAN_ACCEPTED. A pending optional disposition must not block exploration, verification, report generation, or local persistence.
+Technical verification, formal proof, source integrity, and empirical evidence remain separate claims. No HUMAN_ACCEPTED or pending-human-disposition status is required or emitted.
 
 ## Accuracy and confidence reporting
 
@@ -66,21 +66,21 @@ Structural similarity, docking scores, in-silico predictions, or traditional-use
 
 ## Current implementation contract
 
-The general research dossier currently records supplied questions, hypotheses, evidence, and methodology traces. It is not yet a universal autonomous researcher. Its legacy `human_review_status=PENDING_HUMAN_REVIEW` field is retained for compatibility and means only that no optional human disposition has been recorded; it is not a prerequisite for exploration.
+The general research dossier records questions, hypotheses, evidence, and methodology traces. It is not yet a universal autonomous researcher. Dossier schemas and reports contain no human-review status, optional disposition, signature, or trust-anchor requirement.
 
 The CLI must report:
-- `exploration_authorization_required=false`;
-- `human_disposition_status=PENDING_OPTIONAL_HUMAN_DISPOSITION`;
-- `high_consequence_action_authorization_required=true` as a conservative boundary for actions that require human responsibility.
+- no human-review or approval status fields;
+- no public-key trust anchor or private-key signature requirement;
+- an explicit research-only execution boundary for actions the software cannot physically perform.
 
 The human-readable dossier report must expose the question, findings, supporting/refuting/inconclusive evidence, sources, methodology, context, uncertainty, and explicit NOT_ESTIMABLE accuracy status when calibration data are absent.
 
 ## Acceptance properties
 
 1. A dossier can be created, persisted, listed, verified, and rendered without a human signature or trust-anchor key.
-2. Pending optional human disposition does not block local exploration or report generation.
-3. The report distinguishes exploration authorization from external-action authorization.
-4. Conflicting and refuting evidence is reported as a research result, not as a requirement to stop and wait for a human reviewer.
+2. The dossier, report, and ledger contain no pending human-disposition state.
+3. The report states the software's research-only execution boundary without creating an approval workflow.
+4. Conflicting and refuting evidence is reported as a research result; it does not stop the computational pipeline.
 5. Accuracy is NOT_ESTIMABLE when there is no valid independent evaluation dataset and calibration protocol.
-6. Human disposition, formal proof, source integrity, and scientific evidence remain distinct statuses.
+6. Formal proof, source integrity, and scientific evidence remain distinct statuses.
 7. No clinical, therapeutic, or experimental authorization is inferred from a computational finding.
