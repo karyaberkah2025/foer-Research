@@ -45,10 +45,10 @@ A future `cargo run --locked -- research-dossier-from-json <bridged.json>` will:
 
 1. Validate the input against existing `ResearchDossierInput` rules
 2. Call `ResearchDossier::build`
-3. Append to the research ledger with `PENDING_HUMAN_REVIEW`
+3. Append the research dossier and technical evidence provenance to the research ledger without an approval disposition
 4. Refuse any attempt to set human-use or clinical-claim flags
 
-Until that command lands, the Python bridge already produces the correct shape and accuracy labels so researchers can inspect and review.
+Until that command lands, the Python bridge already produces the correct shape and accuracy labels so researchers can inspect and continue computational research.
 
 ## Accuracy contract
 
