@@ -298,7 +298,11 @@ def dock_target(ligand, receptor_models, seed_base):
     }
 
 
-def run(output, count):
+def run(output, count, offline=False, cache_dir=None):
+    """Execute the configured campaign using an explicit PDB cache policy."""
+    if not 4 <= count <= 24:
+        raise ValueError("docking candidate count must be 4..24")
+    cache_dir = Path(cache_dir or os.environ.get("MIZAN_PDB_CACHE_DIR", ".mizan/pdb-cache"))
     library = enumerate_library()
     selected = choose(library, count)
     with tempfile.TemporaryDirectory(prefix="mizan-molecular-") as tmp:
