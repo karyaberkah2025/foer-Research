@@ -25,14 +25,14 @@ WITNESS (separately launched, separately credentialed)
     independent clean source rebuild + Lean kernel + atomic attestation
               |
               v
-INDEPENDENT VERIFICATION
-    explicit authenticated acceptance / rejection
+INDEPENDENT TECHNICAL AUDIT
+    source + provenance + digest + kernel checks
               |
               v
-VERIFIED KNOWLEDGE
+VERIFIED TECHNICAL ARTIFACT
 ```
 
-There is no direct Discovery → Verified Knowledge path. The Generator does not possess the Witness key. The Verifier independently checks the exact claim and artifacts. The Witness signature records technical attestation, not scientific truth or clinical authorization.
+There is no direct Discovery → Verified Technical Artifact path. The Generator does not possess the Witness key. The Verifier independently checks the exact claim and artifacts. The Witness signature records technical attestation only; no human-acceptance state, approval actor, or clinical authorization is created.
 
 ## 3. Decisions locked by Challenges #1–#3
 
@@ -44,7 +44,7 @@ The following decisions remain normative and MUST NOT be changed by implementati
 4. **Useful lemma:** utility is a property of lemma × target × algorithm × configuration × resource budget. Record proof_search_algo, algorithm_version, configuration_hash, seed, timeout_ms, baseline vs with-lemma metrics, proof_term_hash, elapsed time and memory. Outcomes: USEFUL_FOR_ALGORITHM_A, NEUTRAL, HARMFUL, INCONCLUSIVE. Never claim universal lemma usefulness.
 5. **Determinism:** semantic reproducibility is primary; byte-identical proof output is not required. Statement, kernel acceptance, axiom policy, toolchain provenance and result must be consistent.
 6. **Axiom policy:** domain-aware profiles (e.g. pure_arith, classical_math, verified_computation) each contain domain_id, policy_version, allowed_axioms, forbidden_axioms, policy_hash and policy_provenance. Actual transitive axioms are inspected. An axiom outside the profile yields CONDITIONAL with AXIOM_OUT_OF_DOMAIN.
-7. **Freshness:** 10-minute challenge TTL; 32-byte CSPRNG challenge; single-use; 5-minute clock-skew tolerance. Historical reports remain auditable; freshness gates new authorization actions only.
+7. **Freshness:** 10-minute challenge TTL; 32-byte CSPRNG challenge; single-use; 5-minute clock-skew tolerance. Historical reports remain auditable; freshness gates new technical attestations only.
 8. **No approval state:** the research and proof-verification pipeline emits technical statuses only. There is no HUMAN_ACCEPTED state, signed human disposition, panel approval, or human-review gate. FORMALLY_PROVEN is not equivalent to empirical or clinical truth.
 9. **Technical corrections:** `ldd` alone is insufficient; Mathlib tag must be supplemented by tree hash and artifact digest; `--map-root-user` does not remove host-access risk; exit 137 is not automatically OOM; report schema is versioned, canonical and explicitly migrated.
 10. **Implementation order:** Spec v1 → A1 → A2 → A3 → A4 → B → C → D. Pantograph and Goedel-Architect do not enter the trust environment before A and B pass.
@@ -135,12 +135,12 @@ The following decisions remain normative and MUST NOT be changed by implementati
 4. Disable maps capture, truncate trace, or attempt prohibited io_uring → INCOMPLETE/UNKNOWN.
 5. Maps capture must be timestamped while process is alive; a post-exit-only capture is rejected.
 
-### 4.4 Is challenge protocol safe against race and double submission?
+### 4.4 Is the technical-attestation challenge protocol safe against race and double submission?
 
 **Answer: not if challenge consumption and attestation persistence are separate transactions or separate uncoordinated stores.**
 
 **Failure model**
-- Challenge is consumed in transaction T1; process crashes before ledger write T2, losing the approval record.
+- Challenge is consumed in transaction T1; process crashes before ledger write T2, losing the technical attestation record.
 - Witness signs the same challenge twice because it does not own or atomically consume the challenge state.
 - Two parallel requests both pass a read-before-write check.
 - Process crashes after durable commit but before returning the signature; retry creates a duplicate record.

@@ -6,10 +6,9 @@
 
 ## 1. Roles and process ownership
 
-- **Generator (untrusted):** proposes theorem source and complete source bundle. It has no Witness key and cannot write HUMAN_ACCEPTED records.
+- **Generator (untrusted):** proposes theorem source and complete source bundle. It has no Witness key and cannot alter independently verified technical records.
 - **Verifier:** checks provenance and dependencies, runs its own clean verification, creates canonical report/evidence. It cannot use the Witness private key.
 - **Witness:** independently launched service with a dedicated identity, durable store, independent source rebuild and signing authority.
-- **Human Authority:** separately approves/rejects through an authenticated human decision.
 
 Witness MUST NOT be spawned as a child/descendant of Generator or Verifier. A service manager (e.g. systemd) or separately administered supervisor launches it. Generator/Verifier submit authenticated requests to its IPC endpoint.
 
@@ -111,7 +110,7 @@ COMMIT
 Return committed signature
         |
         v
-Human Authority separately accepts/rejects
+Append technical attestation only; no human disposition is created
 ```
 
 ## 7. Artifact retrieval protocol
@@ -124,9 +123,9 @@ All report artifacts use content-addressed HTTPS retrieval protocol `https-sha25
 - Artifact store must retain source, toolchain/Mathlib manifests, axiom policy, trace, target source and generated evidence for the declared retention period.
 - Missing/unavailable artifact => INCOMPLETE; hash mismatch => REJECTED. No original-host access is permitted as a hidden dependency for clean-room verification.
 
-## 8. Human acceptance boundary
+## 8. Technical attestation boundary
 
-Witness attestation is not human approval. Human acceptance is a distinct authenticated action binding actor, rationale, timestamp, report hash, Witness attestation hash and decision. `FORMALLY_PROVEN` and Witness-attested reports remain unaccepted until this action commits.
+A Witness signature attests only to the exact technical checks and artifact bytes named in its payload. It is not a mathematical proof by itself, empirical evidence, clinical truth, or research acceptance. The research execution path has no `HUMAN_ACCEPTED` state, human disposition record, panel approval, or human-approval endpoint. Technical attestation never grants permission to run unrelated research or use a clinical result.
 
 No production-key-unavailable fallback to test key is allowed. Test fixtures reside only under `engine/trust/fixtures/` and MUST carry `deployment_status = "TEST_ONLY"`. Production verification rejects that status and rejects fixture paths.
 
@@ -146,7 +145,7 @@ No production-key-unavailable fallback to test key is allowed. Test fixtures res
 - Expired challenge or unsynchronized clock → reject new authorization.
 - Modify signed report/artifact after attestation → signature/hash verification fails.
 - TEST_ONLY fixture cannot pass production verification even when its fixture signature is valid.
-- Witness attestation without human action does not create HUMAN_ACCEPTED.
+- Witness attestation creates only a technical attestation record; no research-acceptance or human-disposition state exists.
 
 ## 10. Yang belum dibuktikan
 
