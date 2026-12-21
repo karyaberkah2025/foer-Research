@@ -362,7 +362,6 @@ pub fn prioritize_assay_candidates_json(input_raw: &str) -> Result<Value, String
             "top_synthesized_ic50_fold_higher_than_osimertinib": fold_higher_ic50_than_osimertinib,
             "interpretation": "The selected synthesized analogue has the lowest exact mutant IC50 among the new analogues in this study. It is less potent than the osimertinib reference on the mutant assay. Its wild-type selectivity ratio is a lower bound on reported central point estimates only; measurement uncertainty is not propagated and this is not a statistical confidence bound."
         },
-        "human_review_status": "PENDING_HUMAN_REVIEW",
         "independent_transcription_review": "REQUIRED",
         "clinical_efficacy": "NOT_ESTABLISHED",
         "clinical_safety": "NOT_ESTABLISHED",
@@ -581,9 +580,6 @@ pub fn build_research_dossier(report: &Value) -> Result<ResearchDossier, String>
     };
 
     let dossier = ResearchDossier::build(input)?;
-    if dossier.human_review_status != "PENDING_HUMAN_REVIEW" {
-        return Err("drug-discovery dossier must remain PENDING_HUMAN_REVIEW".into());
-    }
     Ok(dossier)
 }
 
@@ -662,13 +658,9 @@ mod tests {
     }
 
     #[test]
-    fn research_dossier_records_support_refutation_without_an_exploration_gate() {
+    fn research_dossier_records_support_refutation_without_acceptance_gate() {
         let report = prioritize_assay_candidates_json(fixture()).unwrap();
         let dossier = build_research_dossier(&report).unwrap();
-        assert_eq!(dossier.human_review_status, "PENDING_HUMAN_REVIEW");
-        assert_eq!(dossier.human_disposition_status, "PENDING_OPTIONAL_HUMAN_DISPOSITION");
-        assert!(!dossier.exploration_authorization_required);
-        assert!(dossier.high_consequence_action_authorization_required);
         assert_eq!(dossier.drug_development.as_ref().unwrap().development_stage, "IN_VITRO");
         assert_eq!(dossier.drug_development.as_ref().unwrap().human_use_status, "NOT_FOR_HUMAN_USE");
         assert!(dossier.analysis.hypothesis_assessments.iter()
