@@ -233,7 +233,6 @@ pub fn validate_rob2_assessment_json(input_raw: &str, registry_raw: &str) -> Res
         "human_assessment": human_assessment.clone(),
         "overall_judgement": human_assessment.as_ref().map(|v| v["overall_judgement"].clone()).unwrap_or(json!("NOT_CALCULATED")),
         "overall_judgement_status": if domain_judgement_map.is_some() { "REVIEWER_SUPPLIED_NOT_AUTHENTICATED_NOT_ALGORITHM_DERIVED" } else { "OFFICIAL_ROB2_ALGORITHM_NOT_IMPLEMENTED" },
-        "human_review_required": true,
         "clinical_conclusion_inferred": false,
         "clinical_recommendation_generated": false,
         "warning": "MIZAN records reviewer-supplied judgements but does not authenticate reviewer identity, resolve excerpt IDs against verified source text, infer signalling answers, or calculate judgements with the official RoB 2 algorithm. This report does not establish efficacy or safety."
