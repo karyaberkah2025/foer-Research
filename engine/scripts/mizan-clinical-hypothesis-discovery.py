@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Generate source-bound clinical research hypotheses from MIZAN's local registry.
+"""Generate source-bound candidate research hypotheses from MIZAN's local registry.
 
-This is a bounded, deterministic discovery stage: it transforms registered disease
-and target records into falsifiable candidate hypotheses. It does not discover
-unregistered targets, authenticate publishers, grade clinical evidence, or infer
-efficacy, safety, dosage, or treatment recommendations.
+This is a bounded, deterministic candidate-generation stage. It transforms registered
+disease and target records into explicit research directions. It does not discover
+unregistered targets, operationalize falsification protocols, authenticate publishers,
+grade clinical evidence, or infer efficacy, safety, dosage, or treatment recommendations.
 """
 from __future__ import annotations
 
@@ -125,7 +125,8 @@ def build_dossier_input(registry_raw: bytes, disease_id: str,
             f"{symbol} is a candidate {role.lower().replace('_', ' ')} for further investigation "
             f"within {research_status.lower().replace('_', ' ')}. "
             f"This candidate follows the registry rationale: {rationale} "
-            "It is a research hypothesis, not a validated intervention or clinical claim."
+            "It is a candidate research direction requiring independent operationalization; "
+            "this registry transformation does not establish novelty, mechanism, or a measurable falsification condition."
         )
         hypotheses.append({
             "hypothesis_id": target_id,
@@ -138,6 +139,8 @@ def build_dossier_input(registry_raw: bytes, disease_id: str,
                 f"Registry rationale: {rationale}",
                 f"Registry safety boundary: {safety_boundary}",
                 "Generation method: deterministic transformation of a source-linked registry target record; novelty is not claimed.",
+                "Falsification protocol: NOT_DESIGNED; no measurable outcome, comparator, or preregistered acceptance/rejection criterion is supplied by this registry transformation.",
+                "Research status: CANDIDATE_HYPOTHESIS_REQUIRES_OPERATIONALIZATION; independent design and execution have not been performed.",
                 "Evidence status: NOT_TESTED; no supporting, refuting, or inconclusive experiment was fabricated.",
             ],
         })
@@ -182,6 +185,7 @@ def build_dossier_input(registry_raw: bytes, disease_id: str,
             "Candidate generation is limited to target records already present in the local disease/target registry.",
             "Registry source links are provenance pointers; this stage does not independently authenticate publishers or verify source content.",
             "Target-role and evidence-state labels are carried through as registry claims, not upgraded to MIZAN-validated facts.",
+            "No falsification protocol, measurable outcome, or comparator is designed by this stage.",
             "No efficacy, safety, human dose, treatment, or experimental execution claim is generated.",
         ],
         "sources": selected_sources,
@@ -212,8 +216,8 @@ def build_dossier_input(registry_raw: bytes, disease_id: str,
             "human_authority": "PENDING_OPTIONAL_HUMAN_DISPOSITION",
             "use_boundary": "NOT_FOR_HUMAN_USE",
             "researcher_note": (
-                "Source-bound candidate hypotheses only. No evidence items were fabricated. "
-                "Independent appraisal and falsification remain pending."
+                "Source-bound candidate hypotheses only; falsification protocols are NOT_DESIGNED. "
+                "No evidence items were fabricated. Independent appraisal and falsification design remain pending."
             ),
         },
         "source_package": SCHEMA_ID,
@@ -255,6 +259,8 @@ def _self_test() -> None:
     assert result["evidence"] == []
     assert result["candidate_count"] == 1
     assert result["sources"][0]["license"] == "NOT_STATED_IN_REGISTRY"
+    assert any("Falsification protocol: NOT_DESIGNED" in premise
+               for premise in result["hypotheses"][0]["premises"])
     assert result["accuracy_profile"]["biological_activity"] == "NOT_TESTED"
     assert result["accuracy_profile"]["use_boundary"] == "NOT_FOR_HUMAN_USE"
     assert canonical_digest(result) == result["bridge_sha256"]
