@@ -196,9 +196,13 @@ mod tests {
         let output = dir.join("artifact.json");
         let mut ledger = Ledger::open(&database).unwrap();
         let rejected_claim = CapabilityClaim {
+            evidence: Vec::new(),
             ..claim(b"artifact")
         };
-        assert!(persist_pipeline_output(&mut ledger, &output, b"artifact", &rejected_claim).is_err());
+        let error = persist_pipeline_output(&mut ledger, &output, b"artifact", &rejected_claim)
+            .expect_err("ledger must reject an artifact claim with no digest-bound evidence");
+        assert!(error.contains("artifact digest must be bound by at least one evidence record"));
+        assert!(error.contains("artifact cleanup completed"));
         assert!(!output.exists());
         assert_eq!(ledger.verify_capability_assurance_chain().unwrap(), 0);
         fs::remove_dir_all(dir).unwrap();
