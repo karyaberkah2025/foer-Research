@@ -167,7 +167,6 @@ pub fn validate_robins_i_assessment_json(input_raw: &str, registry_raw: &str) ->
         "domains": domain_reports,
         "researcher_assessment": {
             "researcher_reference": researcher_reference,
-            "researcher_reference": "NOT_AUTHENTICATED_BY_MIZAN",
             "assessed_on": assessed_on,
             "overall_judgement": overall,
             "overall_justification": overall_justification,
@@ -251,7 +250,7 @@ mod tests {
         assert_eq!(report["assessment_scope"], "SEVEN_DOMAIN_RESEARCHER_SUPPLIED_JUDGEMENT_CAPTURE_ONLY_NO_OFFICIAL_SIGNALLING_QUESTION_BANK_OR_ALGORITHM");
         assert_eq!(report["domains"][0]["judgement"], "MODERATE");
         assert_eq!(report["overall_judgement"], "MODERATE");
-        assert_eq!(report["researcher_assessment"]["researcher_reference"], "NOT_AUTHENTICATED_BY_MIZAN");
+        assert_eq!(report["researcher_assessment"]["researcher_reference"], "ci-synthetic-researcher");
         assert_eq!(report["clinical_conclusion_inferred"], false);
     }
 
