@@ -83,13 +83,12 @@ pub fn review_causal_structure_json(raw:&str)->Result<Value,String>{
         "graph":{"node_count":nodes.len(),"edge_count":edges.len(),"acyclic":true,"exposure_id":x.exposure_id,"outcome_id":x.outcome_id},
         "umran":{"status":"CONTEXT_AND_ALTERNATIVE_CAUSES_RECORDED","population":x.population,"setting":x.setting,"time_horizon":x.time_horizon,"confounders_with_adjustment_plans":confounders,"alternative_mechanisms":x.alternative_mechanisms},
         "epistemic_limits":["A valid DAG is a declared model, not proof its arrows are true.","Adjustment plans are not estimates; no causal effect was computed.","Unmeasured confounding, selection bias, measurement error, reverse causation and model misspecification remain possible.","Human domain review and an empirical identification strategy are required before causal claims."],
-        "human_review":"PENDING"
     }))
 }
 #[cfg(test)] mod tests{
 use super::*;
 fn valid()->Value{serde_json::json!({"schema_id":"MIZAN-CAUSAL-STRUCTURE-REVIEW-v1","schema_version":1,"model_id":"smoking-lung-cancer-v1","nodes":[{"variable_id":"smoking","role":"EXPOSURE"},{"variable_id":"cancer","role":"OUTCOME"},{"variable_id":"age","role":"CONFOUNDER"},{"variable_id":"occupation","role":"ALTERNATIVE_CAUSE"}],"edges":[{"cause":"smoking","effect":"cancer"},{"cause":"age","effect":"smoking"},{"cause":"age","effect":"cancer"},{"cause":"occupation","effect":"cancer"}],"exposure_id":"smoking","outcome_id":"cancer","confounders":[{"variable_id":"age","adjustment_strategy":"stratification and multivariable adjustment","evidence_refs":["source:cohort-1:excerpt-7"]}],"alternative_mechanisms":["occupational carcinogen exposure"],"population":"adult cohort","setting":"population cohort","time_horizon":"10 years"})}
-#[test]fn validates_structure_without_claiming_causality(){let r=review_causal_structure_json(&valid().to_string()).unwrap();assert_eq!(r["status"],"STRUCTURE_VALIDATED_CAUSAL_EFFECT_NOT_ESTABLISHED");assert_eq!(r["human_review"],"PENDING");}
+#[test]fn validates_structure_without_claiming_causality(){let r=review_causal_structure_json(&valid().to_string()).unwrap();assert_eq!(r["status"],"STRUCTURE_VALIDATED_CAUSAL_EFFECT_NOT_ESTABLISHED");}
 #[test]fn rejects_cycles(){let mut v=valid();v["edges"].as_array_mut().unwrap().push(serde_json::json!({"cause":"cancer","effect":"smoking"}));assert!(review_causal_structure_json(&v.to_string()).unwrap_err().contains("cycle"));}
 #[test]fn requires_adjustment_and_evidence(){let mut v=valid();v["confounders"][0]["evidence_refs"]=serde_json::json!([]);assert!(review_causal_structure_json(&v.to_string()).unwrap_err().contains("adjustment strategy"));}
 }
