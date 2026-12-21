@@ -40,6 +40,7 @@ use crate::{
     verifier::{artifact_digest, verify},
 };
 use serde::Serialize;
+use sha2::{Digest, Sha256};
 use std::{env, path::PathBuf, process};
 
 #[derive(Serialize)]
