@@ -233,7 +233,7 @@ pub fn validate_grade_outcome_json(input_raw: &str, registry_raw: &str) -> Resul
     let fixture_marker = input.get("fixture_marker").and_then(Value::as_str);
     Ok(json!({
         "report_status": "GRADE_OUTCOME_PROFILE_VALIDATED_REVIEWER_ENTERED_NOT_ALGORITHM_DERIVED",
-        "assessment_scope": "OUTCOME_LEVEL_EVIDENCE_PROFILE_AND_REVIEWER_JUDGEMENT_CAPTURE",
+        "assessment_scope": "OUTCOME_LEVEL_EVIDENCE_PROFILE_AND_RESEARCHER_SUPPLIED_ASSESSMENTS",
         "assessment_id": assessment_id,
         "disease_id": disease_id,
         "target_id": target_id,
@@ -252,7 +252,7 @@ pub fn validate_grade_outcome_json(input_raw: &str, registry_raw: &str) -> Resul
         "upgrade_domains": upgrade_domains,
         "final_certainty": final_certainty.unwrap_or("NOT_PROVIDED"),
         "final_certainty_provenance": if final_certainty.is_some() {
-            "HUMAN_REVIEWER_ENTERED_NOT_CALCULATED_BY_MIZAN"
+            "RESEARCHER_SUPPLIED_NOT_CALCULATED_BY_MIZAN"
         } else {
             "NOT_SUPPLIED_FOR_THIS_VALIDATION"
         },
@@ -265,15 +265,14 @@ pub fn validate_grade_outcome_json(input_raw: &str, registry_raw: &str) -> Resul
         "domain_judgements_algorithmically_aggregated": false,
         "source_excerpt_ids_resolved_against_verified_text": false,
         "fixture_marker": fixture_marker,
-        "human_review_required": true,
         "clinical_conclusion_inferred": false,
         "clinical_recommendation_generated": false,
-        "warning": "This is an outcome-level evidence-profile and reviewer-input validator. It does not perform meta-analysis, calculate domain judgements, authenticate reviewers, resolve excerpt IDs against verified source text, or issue clinical recommendations."
+        "warning": "This is an outcome-level evidence-profile and researcher-supplied assessment validator. It does not perform meta-analysis, calculate domain judgements, authenticate reviewers, resolve excerpt IDs against verified source text, or issue clinical recommendations."
     }))
 }
 
 
-/// Derive an outcome-level certainty rating from explicit reviewer-entered GRADE domain decisions.
+/// Derive an outcome-level certainty rating from explicit researcher-supplied GRADE domain judgements.
 /// This is deterministic aggregation under the MIZAN v1 policy; it does not infer domain judgements.
 pub fn derive_grade_certainty_from_validated_profile_json(
     input_raw: &str,
@@ -411,7 +410,7 @@ pub fn derive_grade_certainty_from_validated_profile_json(
     };
 
     Ok(json!({
-        "report_status": "GRADE_CERTAINTY_DERIVED_PROVISIONAL_REQUIRES_HUMAN_CONFIRMATION",
+        "report_status": "GRADE_CERTAINTY_DERIVED_FROM_RESEARCHER_SUPPLIED_DOMAINS",
         "schema": "MIZAN-GRADE-CERTAINTY-DERIVATION-v1",
         "assessment_id": validated_profile["assessment_id"],
         "disease_id": validated_profile["disease_id"],
@@ -433,7 +432,7 @@ pub fn derive_grade_certainty_from_validated_profile_json(
         "upgrade_levels_applied": upgrade_levels_applied,
         "derived_certainty": derived_certainty,
         "derived_certainty_rank": derived_rank,
-        "derivation_policy": "MIZAN_GRADE_REVIEWER_RATING_AGGREGATION_v1",
+        "derivation_policy": "MIZAN_GRADE_RESEARCHER_RATING_AGGREGATION_v1",
         "aggregation_rules": {
             "serious_downgrade": 1,
             "very_serious_downgrade": 2,
@@ -447,14 +446,12 @@ pub fn derive_grade_certainty_from_validated_profile_json(
             "unassessed_domains_block_derivation": true
         },
         "legacy_reviewer_final_certainty_ignored": input["final_certainty"],
-        "final_certainty_provenance": "MIZAN_POLICY_ARITHMETIC_FROM_REVIEWER_ASSIGNED_DOMAIN_LEVELS_NOT_AUTOMATIC_CLINICAL_JUDGEMENT",
+        "final_certainty_provenance": "MIZAN_POLICY_ARITHMETIC_FROM_RESEARCHER_SUPPLIED_DOMAIN_LEVELS_NOT_AUTOMATIC_CLINICAL_JUDGEMENT",
         "reviewer_domain_judgements_algorithmically_inferred": false,
         "risk_of_bias_recalculated": false,
-        "human_review_required": true,
-        "human_confirmation_required_before_acceptance": true,
         "clinical_conclusion_inferred": false,
         "clinical_recommendation_generated": false,
-        "warning": "This provisional certainty is a deterministic aggregation of explicit reviewer-assigned GRADE domain levels under the documented MIZAN v1 policy. MIZAN does not infer clinical domain judgements, authenticate reviewers, or replace expert GRADE deliberation. A human review group must confirm the final rating."
+        "warning": "This provisional certainty is a deterministic aggregation of explicit reviewer-assigned GRADE domain levels under the documented MIZAN v1 policy. MIZAN does not infer clinical domain judgements, authenticate reviewers, or replace expert GRADE deliberation. The derived rating is a deterministic research result from the supplied domain levels, not an independently generated clinical judgement."
     }))
 }
 
@@ -522,7 +519,6 @@ mod tests {
         assert_eq!(report["downgrade_levels_applied"], 0);
         assert_eq!(report["upgrade_levels_applied"], 0);
         assert_eq!(report["legacy_reviewer_final_certainty_ignored"], "VERY_LOW");
-        assert_eq!(report["human_confirmation_required_before_acceptance"], true);
         assert_eq!(report["clinical_recommendation_generated"], false);
     }
 
@@ -658,13 +654,13 @@ mod tests {
     }
 
     #[test]
-    fn accepts_one_outcome_profile_with_explicit_human_judgements() {
+    fn accepts_one_outcome_profile_with_explicit_researcher_supplied_judgements() {
         let report = validate(&fixture()).unwrap();
         assert_eq!(report["starting_certainty"], "HIGH");
         assert_eq!(report["final_certainty"], "MODERATE");
         assert_eq!(report["evidence_count"], 1);
         assert_eq!(report["effect_pooling_status"], "NOT_PERFORMED");
-        assert_eq!(report["final_certainty_provenance"], "HUMAN_REVIEWER_ENTERED_NOT_CALCULATED_BY_MIZAN");
+        assert_eq!(report["final_certainty_provenance"], "RESEARCHER_SUPPLIED_NOT_CALCULATED_BY_MIZAN");
     }
 
     #[test]
