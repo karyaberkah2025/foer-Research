@@ -840,7 +840,8 @@ jobs:
           assert dossier["analysis"]["methodology_trace"][2]["status"] == "FALSIFICATION_ATTEMPT_RECORDED"
           assert dossier["analysis"]["methodology_trace"][3]["status"] == "CONTEXT_AND_CAUSAL_MODEL_RECORDED"
           assert len(created["record_sha256"]) == 64
-          assert created["integrity_domain"] == "APPEND_ONLY_SHA256_CHAIN_NOT_OWNER_SIGNED"
+          assert created["integrity_domain"] == "APPEND_ONLY_SHA256_CHAIN_SHA256_ONLY"
+          assert chain["integrity_domain"] == created["integrity_domain"]
           assert history["count"] >= 1 and any(item["dossier_id"] == dossier["dossier_id"] for item in history["dossiers"])
           assert chain["status"] == "RESEARCH_DOSSIER_CHAIN_VALID" and chain["verified_records"] == history["count"]
           print("Research dossier creation, four-method analysis, append-only persistence, and integrity verification passed without human review or signing")
