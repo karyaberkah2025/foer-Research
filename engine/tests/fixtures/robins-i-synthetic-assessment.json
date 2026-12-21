@@ -16,7 +16,7 @@
     {
       "domain_id": "D1",
       "judgement": "MODERATE",
-      "justification": "Synthetic reviewer rationale for schema validation only.",
+      "justification": "Synthetic researcher-supplied rationale for schema validation only.",
       "evidence_excerpt_ids": [
         "synthetic-d1-excerpt"
       ]
@@ -24,7 +24,7 @@
     {
       "domain_id": "D2",
       "judgement": "MODERATE",
-      "justification": "Synthetic reviewer rationale for schema validation only.",
+      "justification": "Synthetic researcher-supplied rationale for schema validation only.",
       "evidence_excerpt_ids": [
         "synthetic-d2-excerpt"
       ]
@@ -32,7 +32,7 @@
     {
       "domain_id": "D3",
       "judgement": "MODERATE",
-      "justification": "Synthetic reviewer rationale for schema validation only.",
+      "justification": "Synthetic researcher-supplied rationale for schema validation only.",
       "evidence_excerpt_ids": [
         "synthetic-d3-excerpt"
       ]
@@ -40,7 +40,7 @@
     {
       "domain_id": "D4",
       "judgement": "MODERATE",
-      "justification": "Synthetic reviewer rationale for schema validation only.",
+      "justification": "Synthetic researcher-supplied rationale for schema validation only.",
       "evidence_excerpt_ids": [
         "synthetic-d4-excerpt"
       ]
@@ -48,7 +48,7 @@
     {
       "domain_id": "D5",
       "judgement": "MODERATE",
-      "justification": "Synthetic reviewer rationale for schema validation only.",
+      "justification": "Synthetic researcher-supplied rationale for schema validation only.",
       "evidence_excerpt_ids": [
         "synthetic-d5-excerpt"
       ]
@@ -56,7 +56,7 @@
     {
       "domain_id": "D6",
       "judgement": "MODERATE",
-      "justification": "Synthetic reviewer rationale for schema validation only.",
+      "justification": "Synthetic researcher-supplied rationale for schema validation only.",
       "evidence_excerpt_ids": [
         "synthetic-d6-excerpt"
       ]
@@ -64,14 +64,14 @@
     {
       "domain_id": "D7",
       "judgement": "MODERATE",
-      "justification": "Synthetic reviewer rationale for schema validation only.",
+      "justification": "Synthetic researcher-supplied rationale for schema validation only.",
       "evidence_excerpt_ids": [
         "synthetic-d7-excerpt"
       ]
     }
   ],
-  "human_assessment": {
-    "reviewer_id": "ci-synthetic-reviewer",
+  "researcher_assessment": {
+    "researcher_reference": "ci-synthetic-reviewer",
     "assessed_on": "2026-12-14",
     "overall_judgement": "MODERATE",
     "overall_justification": "Synthetic overall rationale for schema validation only.",
