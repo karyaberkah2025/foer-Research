@@ -13,7 +13,6 @@ Every medical research output produced by MIZAN (dossier, candidate composition,
   "biological_activity": "UNKNOWN | MEASURED_IN_SOURCE | NOT_CLAIMED",
   "human_dose": "NOT_PROVIDED | HEURISTIC_NOT_CLINICAL_DOSE | SOURCE_LABEL_ONLY",
   "clinical_efficacy_safety": "NOT_CLAIMED",
-  "human_authority": "PENDING_HUMAN_REVIEW",
   "use_boundary": "NOT_FOR_HUMAN_USE",
   "researcher_note": "Short plain-language sentence stating what the researcher may and may not conclude."
 }
@@ -21,10 +20,10 @@ Every medical research output produced by MIZAN (dossier, candidate composition,
 
 ## Rules
 
-1. `clinical_efficacy_safety` is always `NOT_CLAIMED` until a signed human decision + external evidence elevates it.
+1. `clinical_efficacy_safety` is always `NOT_CLAIMED` until appropriate external empirical evidence establishes it.
 2. `human_dose` may never be a bare number. It must carry one of the allowed labels.
 3. Any output missing this block is incomplete and should be rejected by downstream ledger binding.
-4. The profile does not replace epistemic_status; it makes accuracy legible to humans.
+4. The profile does not replace epistemic_status; it makes accuracy legible to researchers.
 
 ## Mapping for current packages
 
