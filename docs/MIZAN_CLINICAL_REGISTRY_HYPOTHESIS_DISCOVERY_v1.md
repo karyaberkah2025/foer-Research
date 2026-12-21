@@ -2,7 +2,7 @@
 
 ## Purpose
 
-This package closes one bounded gap in Autonomous Discovery: MIZAN can transform its local, source-linked disease/target registry into explicit, testable research hypotheses and persist the resulting dossier without requiring a human signature for exploration.
+This package closes one bounded gap in Autonomous Discovery: MIZAN can transform its local, source-linked disease/target registry into explicit candidate research hypotheses and persist the resulting dossier without requiring a human signature for exploration. It does not yet operationalize those candidates into measurable, preregistered test protocols.
 
 The generator is deterministic and offline. It is not a language model, a universal hypothesis generator, or a novelty detector. It does not invent targets or evidence. It only creates candidate hypotheses from target records already registered for the selected disease.
 
@@ -24,7 +24,7 @@ If a source license is absent from the registry, the output says NOT_STATED_IN_R
 
 ## Generation semantics
 
-One hypothesis is emitted per registered target. The generated statement is a candidate for investigation, not a declaration of truth. The generator does not:
+One hypothesis is emitted per registered target. The generated statement is a candidate for investigation, not a declaration of truth. It is not yet an operational test hypothesis: the generator does not define measurable outcomes, comparators, or preregistered acceptance/rejection criteria. Every generated candidate records its falsification protocol as NOT_DESIGNED. The generator does not:
 - create supporting, refuting, or inconclusive evidence records;
 - upgrade registry labels into independent evidence appraisal;
 - convert a biomarker into a therapeutic target;
@@ -32,7 +32,7 @@ One hypothesis is emitted per registered target. The generated statement is a ca
 - authorize treatment, laboratory work, animal studies, or human experiments;
 - claim that a candidate is novel.
 
-The dossier explicitly records zero evidence items, NOT_TESTED biological activity, NOT_CLAIMED clinical efficacy/safety, NOT_FOR_HUMAN_USE, and pending optional human disposition. Independent appraisal, falsification, and replication remain separate obligations.
+The dossier explicitly records zero evidence items, NOT_TESTED biological activity, NOT_CLAIMED clinical efficacy/safety, NOT_FOR_HUMAN_USE, NOT_DESIGNED falsification protocols, and pending optional human disposition. Independent appraisal, test design, falsification, and replication remain separate obligations.
 
 ## Run locally
 
