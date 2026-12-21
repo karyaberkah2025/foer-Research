@@ -149,15 +149,15 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cargo test --locked dossier_runs_all_four_methods_and_remains_pending_human_review -- --test-threads=1
-          cargo test --locked dossier_report_explains_optional_human_disposition_and_unknown_accuracy -- --test-threads=1
+          cargo test --locked research::tests -- --test-threads=1
+          cargo test --locked dossier_report_explains_autonomous_research_and_unknown_accuracy -- --test-threads=1
           cargo test --locked sequence_report_calculates_held_out_hit_rate_with_sample_size_and_interval -- --test-threads=1
           mkdir -p .mizan
           python3 - <<'PY'
           import json, pathlib
           dossier = {
-              "schema_version": 1,
-              "dossier_id": "dossier-ci-human-authority-boundary",
+              "schema_version": 2,
+              "dossier_id": "dossier-ci-autonomous-research",
               "created_at_unix_ms": 1,
               "question": "Can hypothesis H be supported by the supplied evidence?",
               "domain": ["biology"],
@@ -192,7 +192,6 @@ jobs:
                   "overall_status": "HYPOTHESES_RECORDED_NO_EVIDENCE",
                   "epistemic_limit": "No source evidence was supplied."
               },
-              "human_review_status": "PENDING_HUMAN_REVIEW"
           }
           pathlib.Path(".mizan/research-dossier-report-input.json").write_text(
               json.dumps({"dossier": dossier}), encoding="utf-8"
@@ -200,13 +199,13 @@ jobs:
           PY
           cargo run --locked -- research-report .mizan/research-dossier-report-input.json > .mizan/research-dossier-report.txt
           grep -q "Otorisasi manusia untuk eksplorasi : TIDAK DIPERLUKAN" .mizan/research-dossier-report.txt
-          grep -q "PENDING_OPTIONAL_HUMAN_DISPOSITION" .mizan/research-dossier-report.txt
+          ! grep -Eqi "PENDING_HUMAN|PENDING_OPTIONAL_HUMAN|human review|human authorization" .mizan/research-dossier-report.txt
           grep -q "NOT_ESTIMABLE" .mizan/research-dossier-report.txt
           grep -q "Prediction confidence : NOT_ESTIMABLE" .mizan/research-dossier-report.txt
           grep -q "Evidence strength     : NOT_GRADED_BY_GENERAL_DOSSIER" .mizan/research-dossier-report.txt
           grep -q "Calibration           : NOT_CALIBRATED" .mizan/research-dossier-report.txt
           grep -q "Independent verification menentukan" .mizan/research-dossier-report.txt
-          echo "Research dossier can be reported without human approval; unsupported accuracy is explicitly NOT_ESTIMABLE."
+          echo "Research dossier report has no approval state; unsupported accuracy is explicitly NOT_ESTIMABLE."
 
       - name: Verify medical bridge provenance and accuracy survive Rust dossier persistence
         shell: bash
@@ -228,13 +227,11 @@ jobs:
           dossier = created["dossier"]
           assert bridge["source_report_sha256"] == hashlib.sha256(source_path.read_bytes()).hexdigest()
           assert created["source_report_integrity"] == "SOURCE_ARTIFACT_SHA256_MATCHED"
-          assert dossier["accuracy_profile"]["human_authority"] == "PENDING_OPTIONAL_HUMAN_DISPOSITION"
           assert dossier["accuracy_profile"]["use_boundary"] == "NOT_FOR_HUMAN_USE"
           assert dossier["accuracy_profile"]["biological_activity"] == "NOT_CLAIMED"
           assert dossier["source_package"] == "docs/HUNTINGTON_HTT_LOWERING_RESEARCH_PACKAGE_v1.md"
           assert dossier["source_report_sha256"] == bridge["source_report_sha256"]
           assert dossier["bridge_sha256"] == bridge["bridge_sha256"]
-          assert dossier["human_review_status"] == "PENDING_HUMAN_REVIEW"
           assert dossier["sources"] == [] and dossier["evidence"] == []
           assert dossier["analysis"]["overall_status"] == "HYPOTHESES_RECORDED_NO_EVIDENCE"
           print("medical source byte digest, bridge digest, accuracy profile, and honest no-evidence status persisted")
@@ -418,7 +415,7 @@ jobs:
           assert all(x["url"].startswith("https://") for x in med["sources"])
           new_disease_ids={"breast-cancer","colorectal-cancer","type-2-diabetes","coronary-artery-disease","tuberculosis","rheumatoid-arthritis"}
           assert {x["disease_id"] for x in med["diseases"] if x["disease_id"] in new_disease_ids} == new_disease_ids
-          assert all(x["review_status"] == "PENDING_HUMAN_SOURCE_REVIEW" for x in med["diseases"] if x["disease_id"] in new_disease_ids)
+          assert all(x["source_validation_status"] == "SOURCE_CLAIMS_NOT_INDEPENDENTLY_AUTHENTICATED" for x in med["diseases"] if x["disease_id"] in new_disease_ids)
           assert len(med["sources"]) == 19
           pdcd=next(x for x in med["diseases"] if x["disease_id"]=="primary-pyruvate-dehydrogenase-complex-deficiency")
           assert "2026-12-11" in pdcd["known_care_summary"]
@@ -444,14 +441,13 @@ jobs:
           assert mq["scholar_count"] == 1 and mq["scholars"][0]["scholar_id"] == "al-samawal"
           assert d["disease_count"] == 15 and d["target_count"] == 21
           assert dq["disease_count"] == 1 and dq["targets"][0]["target_id"] == "alexander-gfap"
-          assert clinical["report_status"] == "APPRAISAL_INTAKE_VALIDATED_PENDING_HUMAN_REVIEW"
-          assert clinical["record_count"] == 1 and clinical["human_review_required"] is True
+          assert clinical["report_status"] == "APPRAISAL_INTAKE_VALIDATED_CONTENT_NOT_APPRAISED"
+          assert clinical["record_count"] == 1 and "human_review_required" not in clinical
           assert clinical["fixture_marker"] == "SYNTHETIC_CI_FIXTURE_NOT_CLINICAL_EVIDENCE"
           assert clinical["automatic_certainty_grade"] == "NOT_GRADED_BY_MIZAN"
           assert clinical["clinical_conclusion_inferred"] is False and clinical["clinical_recommendation_generated"] is False
           assert clinical["records"][0]["source_link_status"] == "SOURCE_LINKED_TO_TARGET_AND_DISEASE"
-          assert clinical["records"][0]["human_review_status"] == "PENDING_HUMAN_APPRAISAL"
-          assert source_check["report_status"] == "PRIMARY_SOURCE_PACKET_INTEGRITY_CHECKED_PENDING_HUMAN_REVIEW"
+          assert source_check["report_status"] == "PRIMARY_SOURCE_PACKET_INTEGRITY_CHECKED_NOT_A_CLINICAL_APPRAISAL"
           assert source_check["source_identity_status"] == "REGISTRY_SOURCE_AND_BIBLIOGRAPHIC_IDENTIFIERS_MATCHED"
           assert source_check["source_reference"]["doi"] == "10.1056/NEJMoa1903387"
           assert len(source_check["source_artifact_sha256"]) == 64 and len(source_check["extracted_text_sha256"]) == 64
@@ -459,7 +455,7 @@ jobs:
           assert source_check["source_authentication_status"] == "NOT_INDEPENDENTLY_AUTHENTICATED_BY_MIZAN"
           assert source_check["extraction_fidelity_status"] == "NOT_INDEPENDENTLY_VERIFIED"
           assert source_check["fixture_marker"] == "SYNTHETIC_CI_FIXTURE_NOT_ARTICLE_CONTENT"
-          print("clinical evidence intake and primary-source packet integrity CLI tests passed; source authentication and extraction fidelity remain explicit human-review limits")
+          print("clinical evidence intake and source packet integrity passed; publisher authentication and extraction fidelity remain explicitly unverified")
           PY
       - name: Test unified clinical evidence binding and design routing
         run: cargo test --locked clinical_evidence_binding::tests -- --test-threads=1
@@ -478,10 +474,9 @@ jobs:
           assert report["domain_count"] == 5 and report["signalling_question_count"] == 22
           assert report["answered_question_count"] == 0
           assert report["overall_judgement"] == "NOT_CALCULATED"
-          assert report["human_review_required"] is True
           print("RoB 2 result-level worksheet structure and RCT routing passed; no risk-of-bias judgement fabricated")
           PY
-      - name: Validate ROBINS-I routing and reviewer-entered result-level assessment
+      - name: Validate ROBINS-I routing and researcher-supplied result-level assessment
         shell: bash
         run: |
           cargo test --locked clinical_robins_i::tests -- --test-threads=1
@@ -504,7 +499,7 @@ jobs:
           assert report["clinical_recommendation_generated"] is False
           print("ROBINS-I reviewer record validated with synthetic CI data only; no official algorithmic judgement or clinical conclusion inferred")
           PY
-      - name: Validate outcome-level GRADE evidence profile and reviewer judgements
+      - name: Validate outcome-level GRADE evidence profile and researcher-supplied judgements
         shell: bash
         run: |
           cargo test --locked clinical_grade::tests -- --test-threads=1
@@ -515,20 +510,19 @@ jobs:
           import json, pathlib
           report=json.loads(pathlib.Path(".mizan/grade-synthetic.json").read_text())
           derived=json.loads(pathlib.Path(".mizan/grade-certainty-derived.json").read_text())
-          assert derived["report_status"] == "GRADE_CERTAINTY_DERIVED_PROVISIONAL_REQUIRES_HUMAN_CONFIRMATION"
+          assert derived["report_status"] == "GRADE_CERTAINTY_DERIVED_FROM_RESEARCHER_SUPPLIED_DOMAINS"
           assert derived["schema"] == "MIZAN-GRADE-CERTAINTY-DERIVATION-v1"
           assert derived["starting_certainty"] == "HIGH" and derived["derived_certainty"] == "HIGH"
           assert derived["legacy_reviewer_final_certainty_ignored"] == "VERY_LOW"
           assert derived["source_excerpt_ids_resolved_against_verified_text"] is True
           assert derived["clinical_conclusion_inferred"] is False
           assert derived["clinical_recommendation_generated"] is False
-          assert derived["human_confirmation_required_before_acceptance"] is True
-          assert report["report_status"] == "GRADE_OUTCOME_PROFILE_VALIDATED_REVIEWER_ENTERED_NOT_ALGORITHM_DERIVED"
+          assert report["report_status"] == "GRADE_OUTCOME_PROFILE_VALIDATED_RESEARCHER_SUPPLIED_NOT_ALGORITHM_DERIVED"
           assert report["outcome_id"] == "progression-free-survival"
           assert report["evidence_count"] == 1
           assert report["starting_certainty"] == "HIGH"
           assert report["final_certainty"] == "MODERATE"
-          assert report["final_certainty_provenance"] == "HUMAN_REVIEWER_ENTERED_NOT_CALCULATED_BY_MIZAN"
+          assert report["final_certainty_provenance"] == "RESEARCHER_SUPPLIED_NOT_CALCULATED_BY_MIZAN"
           assert len(report["downgrade_domains"]) == 5 and len(report["upgrade_domains"]) == 3
           assert report["effect_pooling_status"] == "NOT_PERFORMED"
           assert report["risk_of_bias_recalculated"] is False
