@@ -523,6 +523,35 @@ jobs:
           assert report["human_authority_required_for_adoption"] is True
           print("GRADE EtD criteria, certainty confirmation, source binding, panel quorum, conflict disclosure, dissent, and human authority validated")
           PY
+      - name: Test signed EtD panel credential registry and individual member signatures
+        run: cargo test --locked clinical_etd_authority::tests -- --test-threads=1
+      - name: Test append-only signed EtD panel approval ledger and checkpoint compatibility
+        run: cargo test --locked ledger::tests::signed_etd_panel_decisions_replay_idempotently_and_remain_append_only -- --test-threads=1
+      - name: Test strict EtD WORM checkpoint schema and timestamp validation
+        run: cargo test --locked ledger::tests::etd_worm_checkpoint_rejects_malformed_or_future_payloads -- --exact --test-threads=1
+      - name: Validate EtD panel S3 WORM anchor script syntax and required controls
+        run: |
+          bash -n scripts/mizan-etd-panel-worm-anchor.sh
+          python3 - <<'PY'
+          from pathlib import Path
+          script = Path("scripts/mizan-etd-panel-worm-anchor.sh").read_text()
+          policy_validator_path = Path("scripts/mizan_etd_worm_policy.py")
+          assert policy_validator_path.is_file(), "resource-scoped WORM policy validator is missing"
+          policy_validator = policy_validator_path.read_text()
+          required = [
+              "get-object-lock-configuration", "get-bucket-versioning",
+              "get-bucket-policy", "ObjectLockMode",
+              "ObjectLockRetainUntilDate",
+              "clinical-etd-approval-checkpoint-prefix-verify",
+              "chain changed during checkpoint signing", "xxd",
+              "mizan_etd_worm_policy.py"
+          ]
+          missing = [item for item in required if item not in script]
+          assert not missing, f"EtD WORM publisher is missing controls: {missing}"
+          for control in ("Principal", "Resource", "fnmatch", "aws:SecureTransport", "s3:DeleteObjectVersion"):
+              assert control in policy_validator, f"resource-scoped WORM policy validator is missing {control}"
+          print("EtD WORM publisher and resource-scoped bucket policy validator contract validated")
+          PY
       - name: Test integrated clinical research workspace, meta-analysis, registry intake, and translational gates
         run: cargo test --locked clinical_research_workspace::tests -- --test-threads=1
       - name: Test subgroup analysis, meta-regression, publication-bias methods, and HKSJ prediction intervals
@@ -1029,7 +1058,12 @@ jobs:
             exit 1
           fi
           grep -q -- "--allow-synthetic-fixtures is disabled in optimized release builds" .mizan/etd-synthetic-release-guard.err
-          echo "optimized production binary ignored TEST-ONLY trust-anchor and EtD synthetic-source overrides"
+          if target/release/mizan-engine clinical-etd-approve /nonexistent/decision.json /nonexistent/workspace.json /nonexistent/reports.json /nonexistent/credential-envelope.json /nonexistent/signatures.json --allow-synthetic-fixtures > .mizan/etd-panel-synthetic-release-guard.json 2> .mizan/etd-panel-synthetic-release-guard.err; then
+            echo "optimized production binary unexpectedly accepted synthetic signed EtD approval" >&2
+            exit 1
+          fi
+          grep -q -- "--allow-synthetic-fixtures is disabled in optimized release builds" .mizan/etd-panel-synthetic-release-guard.err
+          echo "optimized production binary ignored TEST-ONLY trust-anchor and all EtD synthetic-source/approval overrides"
 
       - name: Verify MIZAN-owned .olean tamper recovery
         shell: bash

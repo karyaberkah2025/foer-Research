@@ -1,6 +1,6 @@
 use crate::{
     capability_assurance::{
-        AssuranceReport, CapabilityClaim, EvidenceRecord, EvidenceStatus, FormalizationStatus,
+        CapabilityClaim, EvidenceRecord, EvidenceStatus, FormalizationStatus,
         HumanDisposition, Obligation, ASSURANCE_SCHEMA_VERSION,
     },
     clinical_evidence, clinical_evidence_binding,

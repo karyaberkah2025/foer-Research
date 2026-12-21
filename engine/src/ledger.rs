@@ -1,6 +1,7 @@
 use crate::{capability_assurance::{evaluate_claim, AssuranceReport, AssuranceStatus, CapabilityClaim, HumanDisposition}, authority, discovery::SequenceConjecture, formalization::SequenceProofReport, model::{HumanDecision, VerificationReport}, research::{ResearchDossier, ResearchHumanDecision}};
 use rusqlite::{params, types::ValueRef, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::path::Path;
 
@@ -255,7 +256,24 @@ impl Ledger {
              CREATE TRIGGER IF NOT EXISTS immutable_capability_assurance_decisions_update
              BEFORE UPDATE ON capability_assurance_decisions BEGIN SELECT RAISE(ABORT, 'capability assurance decisions are append-only'); END;
              CREATE TRIGGER IF NOT EXISTS immutable_capability_assurance_decisions_delete
-             BEFORE DELETE ON capability_assurance_decisions BEGIN SELECT RAISE(ABORT, 'capability assurance decisions are append-only'); END;"
+             BEFORE DELETE ON capability_assurance_decisions BEGIN SELECT RAISE(ABORT, 'capability assurance decisions are append-only'); END;
+             CREATE TABLE IF NOT EXISTS clinical_etd_panel_decisions (
+                decision_row_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                decision_id TEXT NOT NULL UNIQUE,
+                workspace_id TEXT NOT NULL,
+                registry_epoch INTEGER NOT NULL CHECK(registry_epoch > 0),
+                registry_sha256 TEXT NOT NULL,
+                created_at_unix_ms INTEGER NOT NULL,
+                previous_sha256 TEXT NOT NULL,
+                chain_sha256 TEXT NOT NULL UNIQUE,
+                record_json TEXT NOT NULL
+             );
+             CREATE INDEX IF NOT EXISTS idx_clinical_etd_panel_decisions_created
+             ON clinical_etd_panel_decisions(created_at_unix_ms DESC);
+             CREATE TRIGGER IF NOT EXISTS immutable_clinical_etd_panel_decisions_update
+             BEFORE UPDATE ON clinical_etd_panel_decisions BEGIN SELECT RAISE(ABORT, 'signed EtD panel decisions are append-only'); END;
+             CREATE TRIGGER IF NOT EXISTS immutable_clinical_etd_panel_decisions_delete
+             BEFORE DELETE ON clinical_etd_panel_decisions BEGIN SELECT RAISE(ABORT, 'signed EtD panel decisions are append-only'); END;"
         ).map_err(|e| format!("cannot initialize MIZAN ledger: {e}"))?;
         ensure_column(&connection, "human_decisions", "source_sha256", "TEXT NOT NULL DEFAULT ''")?;
         ensure_column(&connection, "human_decisions", "statement_sha256", "TEXT NOT NULL DEFAULT ''")?;
@@ -836,6 +854,326 @@ impl Ledger {
         Ok(record_sha256)
     }
 
+    /// Append a fully validated, root-authorized and individually signed EtD decision.
+    /// Exact source inputs are retained in the signed artifact for offline replay.
+    pub fn record_clinical_etd_panel_decision(
+        &mut self,
+        record: &Value,
+        organization_public_key_pem: &str,
+        allow_synthetic: bool,
+    ) -> Result<String, String> {
+        let record_raw = serde_json::to_string(record)
+            .map_err(|error| format!("cannot serialize signed EtD panel record: {error}"))?;
+        let record_sha256 = record.get("record_sha256").and_then(Value::as_str)
+            .filter(|digest| is_sha256_hex(digest))
+            .ok_or_else(|| "signed EtD panel record requires record_sha256".to_string())?
+            .to_string();
+        let verified_record = crate::clinical_etd_authority::verify_stored_signed_record_json(
+            &record_raw, organization_public_key_pem, allow_synthetic
+        )?;
+        if verified_record.get("record_sha256").and_then(Value::as_str) != Some(record_sha256.as_str()) {
+            return Err("signed EtD panel record digest differs from independent verification".into());
+        }
+        // A new append requires a currently valid registry and a fresh
+        // challenge. Historical verification intentionally does not apply
+        // these freshness gates after a record is already stored.
+        let append_time = crate::authority::now_unix_ms();
+        let challenge_time = record.get("signature_verification")
+            .and_then(|value| value.get("common_challenge_issued_at_unix_ms"))
+            .and_then(Value::as_u64)
+            .ok_or_else(|| "signed EtD record requires common_challenge_issued_at_unix_ms".to_string())?;
+        let registry_expiry = record.get("credential_registry_envelope")
+            .and_then(|value| value.get("registry"))
+            .and_then(|value| value.get("expires_at_unix_ms"))
+            .and_then(Value::as_u64)
+            .ok_or_else(|| "signed EtD record requires credential registry expiry".to_string())?;
+        let decision_id = record.get("decision_id").and_then(Value::as_str)
+            .map(str::trim).filter(|value| !value.is_empty())
+            .ok_or_else(|| "signed EtD panel record requires decision_id".to_string())?;
+        let workspace_id = record.get("workspace_id").and_then(Value::as_str)
+            .map(str::trim).filter(|value| !value.is_empty())
+            .ok_or_else(|| "signed EtD panel record requires workspace_id".to_string())?;
+        let registry = record.get("signature_verification")
+            .ok_or_else(|| "signed EtD panel record requires signature_verification".to_string())?;
+        let registry_epoch = registry.get("credential_registry_epoch").and_then(Value::as_u64)
+            .filter(|epoch| *epoch > 0 && *epoch <= i64::MAX as u64)
+            .ok_or_else(|| "signed EtD panel record requires a positive SQLite-safe credential_registry_epoch".to_string())?;
+        let registry_sha256 = registry.get("credential_registry_sha256").and_then(Value::as_str)
+            .filter(|digest| is_sha256_hex(digest))
+            .ok_or_else(|| "signed EtD panel record requires credential_registry_sha256".to_string())?;
+        let created_at_unix_ms = record.get("created_at_unix_ms").and_then(Value::as_u64)
+            .filter(|timestamp| *timestamp > 0 && *timestamp <= i64::MAX as u64)
+            .ok_or_else(|| "signed EtD panel record requires a valid created_at_unix_ms".to_string())?;
+        let challenge_issued_at = registry.get("common_challenge_issued_at_unix_ms").and_then(Value::as_u64)
+            .ok_or_else(|| "signed EtD panel record requires common challenge issuance timestamp".to_string())?;
+        let tx = self.connection.transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|error| format!("cannot begin EtD panel decision append transaction: {error}"))?;
+        let existing: Option<(String, String)> = tx.query_row(
+            "SELECT chain_sha256, record_json FROM clinical_etd_panel_decisions WHERE decision_id=?1",
+            [decision_id],
+            |row| Ok((row.get(0)?, row.get(1)?))
+        ).optional().map_err(|error| format!("cannot check prior EtD decision identity: {error}"))?;
+        if let Some((existing_chain_digest, existing_json)) = existing {
+            if existing_json == record_raw {
+                return Ok(existing_chain_digest);
+            }
+            return Err(format!("EtD decision_id {decision_id} is already recorded with different signed content"));
+        }
+        // Freshness is enforced only for a new append. An exact repeat is a
+        // read-only idempotent result even after the historical challenge or
+        // credential registry has expired.
+        crate::clinical_etd_authority::validate_new_challenge_freshness(
+            challenge_time, registry_expiry, append_time
+        )?;
+        if created_at_unix_ms < challenge_issued_at
+            || created_at_unix_ms > append_time.saturating_add(5 * 60 * 1000) {
+            return Err("signed EtD record creation time is inconsistent with the signed challenge or local clock".into());
+        }
+
+        let latest_registry: Option<(i64, String)> = tx.query_row(
+            "SELECT registry_epoch, registry_sha256 FROM clinical_etd_panel_decisions ORDER BY decision_row_id DESC LIMIT 1",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?))
+        ).optional().map_err(|error| format!("cannot read EtD credential registry chain head: {error}"))?;
+        if let Some((latest_epoch, latest_digest)) = latest_registry {
+            let latest_epoch = u64::try_from(latest_epoch)
+                .map_err(|_| "stored EtD credential registry epoch is negative".to_string())?;
+            if registry_epoch < latest_epoch {
+                return Err(format!("EtD credential registry epoch rollback: {registry_epoch} is older than {latest_epoch}"));
+            }
+            if registry_epoch == latest_epoch && registry_sha256 != latest_digest {
+                return Err("EtD credential registry content changed without incrementing its epoch".into());
+            }
+        }
+
+        let previous_sha256: String = tx.query_row(
+            "SELECT chain_sha256 FROM clinical_etd_panel_decisions ORDER BY decision_row_id DESC LIMIT 1",
+            [],
+            |row| row.get(0)
+        ).optional().map_err(|error| format!("cannot read EtD decision chain head: {error}"))?
+            .unwrap_or_else(|| "0".repeat(64));
+        let mut hasher = Sha256::new();
+        hasher.update(b"MIZAN-CLINICAL-ETD-APPROVAL-CHAIN-v1\0");
+        hasher.update(previous_sha256.as_bytes());
+        hasher.update([0]);
+        hasher.update(record_raw.as_bytes());
+        let chain_sha256 = format!("{:x}", hasher.finalize());
+        tx.execute(
+            "INSERT INTO clinical_etd_panel_decisions
+             (decision_id, workspace_id, registry_epoch, registry_sha256, created_at_unix_ms,
+              previous_sha256, chain_sha256, record_json)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![
+                decision_id, workspace_id, registry_epoch as i64, registry_sha256,
+                created_at_unix_ms as i64, previous_sha256, chain_sha256, record_raw
+            ]
+        ).map_err(|error| format!("cannot append signed EtD panel decision: {error}"))?;
+        tx.commit().map_err(|error| format!("cannot commit signed EtD panel decision: {error}"))?;
+        Ok(chain_sha256)
+    }
+
+    pub fn clinical_etd_panel_decisions(&self, limit: usize) -> Result<Vec<Value>, String> {
+        if !(1..=100).contains(&limit) {
+            return Err("EtD panel decision history limit must be 1..=100".into());
+        }
+        let mut statement = self.connection.prepare(
+            "SELECT record_json FROM clinical_etd_panel_decisions ORDER BY decision_row_id DESC LIMIT ?1"
+        ).map_err(|error| format!("cannot prepare EtD panel decision history: {error}"))?;
+        let rows = statement.query_map([limit as i64], |row| row.get::<_, String>(0))
+            .map_err(|error| format!("cannot query EtD panel decision history: {error}"))?;
+        rows.map(|row| {
+            let raw = row.map_err(|error| error.to_string())?;
+            serde_json::from_str(&raw).map_err(|error| format!("stored EtD panel record is invalid: {error}"))
+        }).collect()
+    }
+
+    pub fn verify_clinical_etd_panel_decision_chain(
+        &self,
+        organization_public_key_pem: &str,
+        allow_synthetic: bool,
+    ) -> Result<u64, String> {
+        if organization_public_key_pem.trim().is_empty() {
+            return Err("EtD panel approval-chain verification is disabled without the organization trust anchor".into());
+        }
+        let mut statement = self.connection.prepare(
+            "SELECT decision_id, workspace_id, registry_epoch, registry_sha256,
+                    created_at_unix_ms, previous_sha256, chain_sha256, record_json
+             FROM clinical_etd_panel_decisions ORDER BY decision_row_id"
+        ).map_err(|error| format!("cannot prepare EtD panel decision chain verification: {error}"))?;
+        let mut rows = statement.query([])
+            .map_err(|error| format!("cannot scan EtD panel decision chain: {error}"))?;
+        let mut expected_previous = "0".repeat(64);
+        let mut previous_epoch = 0_u64;
+        let mut previous_registry_digest = String::new();
+        let mut count = 0_u64;
+        while let Some(row) = rows.next()
+            .map_err(|error| format!("cannot read EtD panel decision chain: {error}"))? {
+            let decision_id: String = row.get(0).map_err(|error| error.to_string())?;
+            let workspace_id: String = row.get(1).map_err(|error| error.to_string())?;
+            let registry_epoch: i64 = row.get(2).map_err(|error| error.to_string())?;
+            let registry_sha256: String = row.get(3).map_err(|error| error.to_string())?;
+            let created_at_unix_ms: i64 = row.get(4).map_err(|error| error.to_string())?;
+            let previous_sha256: String = row.get(5).map_err(|error| error.to_string())?;
+            let chain_sha256: String = row.get(6).map_err(|error| error.to_string())?;
+            let record_json: String = row.get(7).map_err(|error| error.to_string())?;
+            if previous_sha256 != expected_previous {
+                return Err(format!("EtD panel approval chain predecessor mismatch at {decision_id}"));
+            }
+            let epoch = u64::try_from(registry_epoch)
+                .map_err(|_| format!("EtD panel credential registry epoch is negative at {decision_id}"))?;
+            if epoch == 0 || epoch < previous_epoch {
+                return Err(format!("EtD panel credential registry epoch rollback at {decision_id}"));
+            }
+            if epoch == previous_epoch && !previous_registry_digest.is_empty()
+                && registry_sha256 != previous_registry_digest {
+                return Err(format!("EtD panel credential registry changed without a new epoch at {decision_id}"));
+            }
+            let record: Value = serde_json::from_str(&record_json)
+                .map_err(|error| format!("EtD panel record {decision_id} cannot be decoded: {error}"))?;
+            let replay = crate::clinical_etd_authority::verify_stored_signed_record_json(
+                &record_json, organization_public_key_pem, allow_synthetic
+            ).map_err(|error| format!("EtD panel record {decision_id} signature/source replay failed: {error}"))?;
+            if record.get("decision_id").and_then(Value::as_str) != Some(decision_id.as_str())
+                || record.get("workspace_id").and_then(Value::as_str) != Some(workspace_id.as_str())
+                || record.get("signature_verification")
+                    .and_then(|value| value.get("credential_registry_epoch"))
+                    .and_then(Value::as_u64) != Some(epoch)
+                || record.get("signature_verification")
+                    .and_then(|value| value.get("credential_registry_sha256"))
+                    .and_then(Value::as_str) != Some(registry_sha256.as_str())
+                || record.get("created_at_unix_ms").and_then(Value::as_i64) != Some(created_at_unix_ms) {
+                return Err(format!("EtD panel record metadata mismatch at {decision_id}"));
+            }
+            if replay.get("record_sha256").and_then(Value::as_str)
+                != record.get("record_sha256").and_then(Value::as_str) {
+                return Err(format!("EtD panel record replay digest mismatch at {decision_id}"));
+            }
+            let mut hasher = Sha256::new();
+            hasher.update(b"MIZAN-CLINICAL-ETD-APPROVAL-CHAIN-v1\0");
+            hasher.update(previous_sha256.as_bytes());
+            hasher.update([0]);
+            hasher.update(record_json.as_bytes());
+            let calculated = format!("{:x}", hasher.finalize());
+            if calculated != chain_sha256 {
+                return Err(format!("EtD panel approval record chain digest mismatch at {decision_id}"));
+            }
+            expected_previous = chain_sha256;
+            previous_epoch = epoch;
+            previous_registry_digest = registry_sha256;
+            count += 1;
+        }
+        Ok(count)
+    }
+
+    /// Produce an independent WORM checkpoint for the EtD approval chain.
+    /// It deliberately does not modify the legacy MIZAN-LEDGER-CHECKPOINT-v3.
+    pub fn clinical_etd_panel_approval_checkpoint(
+        &self,
+        organization_public_key_pem: &str,
+        allow_synthetic: bool,
+    ) -> Result<Value, String> {
+        let count = self.verify_clinical_etd_panel_decision_chain(
+            organization_public_key_pem, allow_synthetic
+        )?;
+        let latest: Option<(String, i64, String, String)> = self.connection.query_row(
+            "SELECT decision_id, registry_epoch, registry_sha256, chain_sha256
+             FROM clinical_etd_panel_decisions ORDER BY decision_row_id DESC LIMIT 1",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        ).optional().map_err(|error| format!("cannot read EtD approval WORM checkpoint head: {error}"))?;
+        let (head, latest_decision_id, latest_registry_epoch, latest_registry_sha256) =
+            if let Some((decision_id, epoch, registry_digest, chain_digest)) = latest {
+                let epoch = u64::try_from(epoch)
+                    .map_err(|_| "EtD approval WORM checkpoint registry epoch is negative".to_string())?;
+                (chain_digest, Value::String(decision_id), epoch, Value::String(registry_digest))
+            } else {
+                ("0".repeat(64), Value::Null, 0, Value::Null)
+            };
+        Ok(serde_json::json!({
+            "domain": "MIZAN-ETD-PANEL-APPROVAL-WORM-CHECKPOINT-v1",
+            "schema_version": 1,
+            "created_at_unix_ms": authority::now_unix_ms(),
+            "decision_count": count,
+            "chain_head_sha256": head,
+            "latest_decision_id": latest_decision_id,
+            "latest_registry_epoch": latest_registry_epoch,
+            "latest_registry_sha256": latest_registry_sha256
+        }))
+    }
+
+    /// Verify that the local EtD approval chain is an append-only extension
+    /// of an externally signed WORM checkpoint.
+    pub fn matches_clinical_etd_panel_approval_checkpoint_prefix(
+        &self,
+        checkpoint: &Value,
+        organization_public_key_pem: &str,
+        allow_synthetic: bool,
+    ) -> Result<bool, String> {
+        let object = checkpoint.as_object()
+            .ok_or_else(|| "EtD approval WORM checkpoint must be a JSON object".to_string())?;
+        let expected_keys = [
+            "domain", "schema_version", "created_at_unix_ms", "decision_count",
+            "chain_head_sha256", "latest_decision_id", "latest_registry_epoch",
+            "latest_registry_sha256"
+        ];
+        if object.len() != expected_keys.len()
+            || object.keys().any(|key| !expected_keys.contains(&key.as_str())) {
+            return Err("EtD approval WORM checkpoint has missing or unsupported fields".into());
+        }
+        if checkpoint.get("domain").and_then(Value::as_str)
+            != Some("MIZAN-ETD-PANEL-APPROVAL-WORM-CHECKPOINT-v1")
+            || checkpoint.get("schema_version").and_then(Value::as_u64) != Some(1) {
+            return Err("unsupported EtD approval WORM checkpoint domain or schema version".into());
+        }
+        let checkpoint_created = checkpoint.get("created_at_unix_ms").and_then(Value::as_u64)
+            .filter(|value| *value > 0)
+            .ok_or_else(|| "EtD approval WORM checkpoint requires created_at_unix_ms".to_string())?;
+        if checkpoint_created > authority::now_unix_ms().saturating_add(5 * 60 * 1000) {
+            return Err("EtD approval WORM checkpoint timestamp is more than five minutes in the future".into());
+        }
+        let expected_count = checkpoint.get("decision_count").and_then(Value::as_u64)
+            .ok_or_else(|| "EtD approval WORM checkpoint requires decision_count".to_string())?;
+        let expected_head = checkpoint.get("chain_head_sha256").and_then(Value::as_str)
+            .filter(|value| is_sha256_hex(value))
+            .ok_or_else(|| "EtD approval WORM checkpoint requires a SHA-256 chain head".to_string())?;
+        let expected_decision = checkpoint.get("latest_decision_id").cloned()
+            .ok_or_else(|| "EtD approval WORM checkpoint requires latest_decision_id".to_string())?;
+        let expected_epoch = checkpoint.get("latest_registry_epoch").and_then(Value::as_u64)
+            .ok_or_else(|| "EtD approval WORM checkpoint requires latest_registry_epoch".to_string())?;
+        let expected_registry_digest = checkpoint.get("latest_registry_sha256").cloned()
+            .ok_or_else(|| "EtD approval WORM checkpoint requires latest_registry_sha256".to_string())?;
+
+        let current_count = self.verify_clinical_etd_panel_decision_chain(
+            organization_public_key_pem, allow_synthetic
+        )?;
+        if current_count < expected_count {
+            return Ok(false);
+        }
+        if expected_count == 0 {
+            let genesis_head = "0".repeat(64);
+            return Ok(expected_head == genesis_head.as_str()
+                && expected_decision.is_null()
+                && expected_epoch == 0
+                && expected_registry_digest.is_null());
+        }
+        let row: Option<(String, i64, String, String)> = self.connection.query_row(
+            "SELECT decision_id, registry_epoch, registry_sha256, chain_sha256
+             FROM clinical_etd_panel_decisions ORDER BY decision_row_id LIMIT 1 OFFSET ?1",
+            [i64::try_from(expected_count - 1)
+                .map_err(|_| "EtD approval WORM checkpoint count exceeds SQLite range".to_string())?],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        ).optional().map_err(|error| format!("cannot read EtD approval WORM checkpoint prefix: {error}"))?;
+        let Some((decision_id, epoch, registry_digest, chain_digest)) = row else {
+            return Ok(false);
+        };
+        let epoch = u64::try_from(epoch)
+            .map_err(|_| "EtD approval WORM checkpoint prefix has a negative registry epoch".to_string())?;
+        Ok(chain_digest == expected_head
+            && Value::String(decision_id) == expected_decision
+            && epoch == expected_epoch
+            && Value::String(registry_digest) == expected_registry_digest)
+    }
+
     pub fn research_dossiers(&self, limit: usize) -> Result<Vec<ResearchDossier>, String> {
         let mut statement = self.connection.prepare(
             "SELECT dossier_json FROM research_dossiers ORDER BY rowid DESC LIMIT ?1"
@@ -1165,7 +1503,7 @@ fn sha256_hex(value: &[u8]) -> String {
 
 fn checkpoint_queries() -> [(&'static str, &'static str); 7] {
     [
-        ("schema_objects", "SELECT type, name, tbl_name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND name NOT LIKE 'research_dossiers%' AND name NOT LIKE 'immutable_research_dossiers_%' AND name NOT LIKE 'research_dossier_decisions%' AND name NOT LIKE 'immutable_research_dossier_decisions_%' AND name NOT LIKE 'capability_assurance_records%' AND name NOT LIKE 'immutable_capability_assurance_%' AND type IN ('table', 'index', 'trigger') ORDER BY type, name"),
+        ("schema_objects", "SELECT type, name, tbl_name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND name NOT LIKE 'research_dossiers%' AND name NOT LIKE 'immutable_research_dossiers_%' AND name NOT LIKE 'research_dossier_decisions%' AND name NOT LIKE 'immutable_research_dossier_decisions_%' AND name NOT LIKE 'capability_assurance_records%' AND name NOT LIKE 'immutable_capability_assurance_%' AND name NOT LIKE 'clinical_etd_panel_decisions%' AND name NOT LIKE 'idx_clinical_etd_panel_decisions_%' AND name NOT LIKE 'immutable_clinical_etd_panel_decisions_%' AND type IN ('table', 'index', 'trigger') ORDER BY type, name"),
         ("verification_runs", "SELECT run_id, created_at_unix_ms, project, module_name, theorem_name, status, source_sha256, report_json FROM verification_runs ORDER BY rowid"),
         ("sequence_conjectures", "SELECT conjecture_id, created_at_unix_ms, status, method, conjecture_json FROM sequence_conjectures ORDER BY rowid"),
         ("sequence_proof_reports", "SELECT proof_id, conjecture_id, created_at_unix_ms, status, report_json FROM sequence_proof_reports ORDER BY rowid"),
@@ -1885,4 +2223,123 @@ mod tests {
         drop(ledger);
         let _ = std::fs::remove_file(path);
     }
+    #[test]
+    fn etd_worm_checkpoint_rejects_malformed_or_future_payloads() {
+        let path = db();
+        let (_record, organization_public_key, _key_dir) =
+            crate::clinical_etd_authority::tests::make_signed_test_record_for_ledger();
+        let ledger = Ledger::open(&path).unwrap();
+        let genesis = ledger.clinical_etd_panel_approval_checkpoint(
+            &organization_public_key, true
+        ).unwrap();
+
+        let mut unknown = genesis.clone();
+        unknown["unexpected"] = serde_json::json!(true);
+        assert!(ledger.matches_clinical_etd_panel_approval_checkpoint_prefix(
+            &unknown, &organization_public_key, true
+        ).is_err());
+
+        let mut malformed_head = genesis.clone();
+        malformed_head["chain_head_sha256"] = serde_json::json!("not-a-digest");
+        assert!(ledger.matches_clinical_etd_panel_approval_checkpoint_prefix(
+            &malformed_head, &organization_public_key, true
+        ).is_err());
+
+        let mut future = genesis;
+        future["created_at_unix_ms"] =
+            serde_json::json!(authority::now_unix_ms().saturating_add(10 * 60 * 1000));
+        assert!(ledger.matches_clinical_etd_panel_approval_checkpoint_prefix(
+            &future, &organization_public_key, true
+        ).unwrap_err().contains("future"));
+
+        drop(ledger);
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn signed_etd_panel_decisions_replay_idempotently_and_remain_append_only() {
+        let path = db();
+        let (record, organization_public_key, key_dir) =
+            crate::clinical_etd_authority::tests::make_signed_test_record_for_ledger();
+        {
+            let mut ledger = Ledger::open(&path).unwrap();
+            let checkpoint = ledger.checkpoint().unwrap();
+            let worm_genesis = ledger.clinical_etd_panel_approval_checkpoint(
+                &organization_public_key, true
+            ).unwrap();
+            assert_eq!(worm_genesis["decision_count"], 0);
+
+            let disabled = ledger.record_clinical_etd_panel_decision(
+                &record, "", true
+            ).unwrap_err();
+            assert!(disabled.contains("disabled"));
+            assert_eq!(ledger.clinical_etd_panel_decisions(10).unwrap().len(), 0);
+
+            let production_rejection = ledger.record_clinical_etd_panel_decision(
+                &record, &organization_public_key, false
+            ).unwrap_err();
+            assert!(production_rejection.contains("synthetic"));
+
+            let record_digest = ledger.record_clinical_etd_panel_decision(
+                &record, &organization_public_key, true
+            ).unwrap();
+            assert_eq!(record_digest.len(), 64);
+            assert_eq!(ledger.record_clinical_etd_panel_decision(
+                &record, &organization_public_key, true
+            ).unwrap(), record_digest, "same exact signed decision must be idempotent");
+            assert_eq!(ledger.clinical_etd_panel_decisions(10).unwrap().len(), 1);
+            assert_eq!(ledger.verify_clinical_etd_panel_decision_chain(
+                &organization_public_key, true
+            ).unwrap(), 1);
+            assert!(ledger.matches_clinical_etd_panel_approval_checkpoint_prefix(
+                &worm_genesis, &organization_public_key, true
+            ).unwrap(), "a local append must remain an extension of the external genesis checkpoint");
+            let worm_after_append = ledger.clinical_etd_panel_approval_checkpoint(
+                &organization_public_key, true
+            ).unwrap();
+            assert_eq!(worm_after_append["decision_count"], 1);
+            assert!(ledger.matches_clinical_etd_panel_approval_checkpoint_prefix(
+                &worm_after_append, &organization_public_key, true
+            ).unwrap());
+            let mut forged_worm_checkpoint = worm_after_append.clone();
+            forged_worm_checkpoint["chain_head_sha256"] = serde_json::json!("f".repeat(64));
+            assert!(!ledger.matches_clinical_etd_panel_approval_checkpoint_prefix(
+                &forged_worm_checkpoint, &organization_public_key, true
+            ).unwrap(), "altered external chain head must not match local state");
+            assert!(ledger.matches_checkpoint(&checkpoint).unwrap(),
+                "EtD panel ledger must remain outside the existing v3 checkpoint digest domain");
+            assert!(ledger.connection.execute(
+                "UPDATE clinical_etd_panel_decisions SET record_json='{}' WHERE decision_id=?1",
+                [record["decision_id"].as_str().unwrap()]
+            ).is_err());
+            assert!(ledger.connection.execute(
+                "DELETE FROM clinical_etd_panel_decisions WHERE decision_id=?1",
+                [record["decision_id"].as_str().unwrap()]
+            ).is_err());
+
+            let mut tampered_record_digest = record.clone();
+            tampered_record_digest["record_sha256"] = serde_json::json!("0".repeat(64));
+            assert!(ledger.record_clinical_etd_panel_decision(
+                &tampered_record_digest, &organization_public_key, true
+            ).is_err(), "tampered signed-record digest must be rejected before ledger append");
+
+            let mut tampered = record.clone();
+            tampered["exact_source_inputs"]["decision_json_utf8"] = serde_json::json!("{}");
+            assert!(ledger.record_clinical_etd_panel_decision(
+                &tampered, &organization_public_key, true
+            ).is_err(), "tampered source bytes must not reach the ledger");
+        }
+        {
+            let ledger = Ledger::open(&path).unwrap();
+            assert_eq!(ledger.clinical_etd_panel_decisions(10).unwrap().len(), 1);
+            assert_eq!(ledger.verify_clinical_etd_panel_decision_chain(
+                &organization_public_key, true
+            ).unwrap(), 1, "signature, source replay and chain must survive ledger reopen");
+        }
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(path.with_extension("sqlite3-wal"));
+        let _ = std::fs::remove_file(path.with_extension("sqlite3-shm"));
+        let _ = std::fs::remove_dir_all(key_dir);
+    }
+
 }
