@@ -48,7 +48,7 @@ The campaign verifier consumes the current integrated GBM computational report a
 - HER2 PDB 3PP0 remains an exploratory counter-screen rather than a calibrated selectivity measure;
 - full ADMET remains UNKNOWN;
 - no wet-lab experiment, clinical efficacy, safety, or patient benefit is claimed;
-- the Rust dossier refers to the same virtual candidate and retains \`TARGET_CONCEPT\`, \`PENDING_HUMAN_REVIEW\`, and \`NOT_FOR_HUMAN_USE\`;
+- the Rust dossier refers to the same virtual candidate and retains \`TARGET_CONCEPT\`, \`NOT_FOR_HUMAN_USE\`;
 - the dossier is present in a ledger whose hash chain verifies.
 
 The cross-domain campaign manifest binds SHA-256 digests for the mathematical report and retained Lean proof source, molecular report, dossier integration report, and ledger verification/history. It does not assert that a mathematical theorem proves biological activity. The medical output remains a computational candidate hypothesis, not a validated medicine.
