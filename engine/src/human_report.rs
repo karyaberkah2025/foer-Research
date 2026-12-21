@@ -227,12 +227,7 @@ pub fn research_dossier_report(dossier: &ResearchDossier) -> String {
     out.push_str(&format!("Status penelitian : {}\n", dossier.analysis.overall_status));
     out.push_str(&format!("Hipotesis         : {}\nBukti tercatat    : {}\nSumber tercatat   : {}\n",
         dossier.hypotheses.len(), dossier.evidence.len(), dossier.sources.len()));
-    out.push_str(&format!("Otorisasi manusia untuk eksplorasi : {}\n",
-        if dossier.exploration_authorization_required { "DIPERLUKAN" } else { "TIDAK DIPERLUKAN" }));
-    out.push_str(&format!("Disposition manusia               : {}\n",
-        dossier.human_disposition_status));
-    out.push_str(&format!("Otorisasi tindakan berkonsekuensi tinggi       : {}\n\n",
-        if dossier.high_consequence_action_authorization_required { "DIPERLUKAN JIKA BERLAKU" } else { "TIDAK DINYATAKAN DIPERLUKAN" }));
+    out.push_str(&format!("Execution boundary : {}\n\n", dossier.execution_boundary));
 
     out.push_str("2. HIPOTESIS DAN BUKTI\n");
     if dossier.hypotheses.is_empty() {
@@ -331,7 +326,6 @@ pub fn research_dossier_report(dossier: &ResearchDossier) -> String {
         out.push_str(&format!("Identitas/struktur: {}\nPerhitungan/deskriptor: {}\nAktivitas biologis: {}\nDosis manusia: {}\nEfikasi/keamanan klinis: {}\n",
             profile.structure_or_identity, profile.descriptors_or_calculations, profile.biological_activity,
             profile.human_dose, profile.clinical_efficacy_safety));
-        out.push_str(&format!("Disposition otoritas manusia: {} (bukan gerbang eksplorasi).\n", profile.human_authority));
         out.push_str("Skor akurasi 0–100%: NOT_ESTIMABLE dari profil ini saja; skor memerlukan data validasi independen dan kalibrasi yang sesuai.\n");
         out.push_str(&format!("Batas penggunaan: {}\nCatatan: {}\n\n", profile.use_boundary, profile.researcher_note));
     } else {
@@ -470,9 +464,9 @@ mod tests {
     }
 
     #[test]
-    fn dossier_report_explains_optional_human_disposition_and_unknown_accuracy() {
+    fn dossier_report_explains_autonomous_research_and_unknown_accuracy() {
         let dossier = ResearchDossier {
-            schema_version: 1,
+            schema_version: 2,
             dossier_id: "dossier-report-test".into(),
             created_at_unix_ms: 1,
             question: "Can hypothesis H be supported?".into(),
@@ -527,13 +521,10 @@ mod tests {
                 overall_status: "HYPOTHESES_RECORDED_NO_EVIDENCE".into(),
                 epistemic_limit: "No evidence has been supplied.".into(),
             },
-            human_review_status: "PENDING_HUMAN_REVIEW".into(),
-            exploration_authorization_required: false,
-            human_disposition_status: "PENDING_OPTIONAL_HUMAN_DISPOSITION".into(),
-            high_consequence_action_authorization_required: true,
+            execution_boundary: "RESEARCH_ONLY_NO_AUTONOMOUS_WET_LAB_ANIMAL_OR_PATIENT_ACTION".into(),
         };
         let report = research_dossier_report(&dossier);
-        assert!(report.contains("Otorisasi manusia untuk eksplorasi : TIDAK DIPERLUKAN"));
+        assert!(report.contains("RESEARCH_ONLY_NO_AUTONOMOUS_WET_LAB_ANIMAL_OR_PATIENT_ACTION"));
         assert!(report.contains("Variabel:") || report.contains("Variabel:\\n"));
         assert!(report.contains("Reported experimental amount"));
         assert!(report.contains("No human efficacy is inferred"));
@@ -542,13 +533,13 @@ mod tests {
         let chunk_digest = "a".repeat(64);
         assert!(report.contains(chunk_digest.as_str()));
         assert!(report.contains("p. 3"));
-        assert!(report.contains("PENDING_OPTIONAL_HUMAN_DISPOSITION"));
+        assert!(!report.contains("PENDING_HUMAN_REVIEW"));
         assert!(report.contains("Skor akurasi 0–100%: NOT_ESTIMABLE"));
         assert!(report.contains("Prediction confidence : NOT_ESTIMABLE"));
         assert!(report.contains("Evidence strength     : NOT_GRADED_BY_GENERAL_DOSSIER"));
         assert!(report.contains("Calibration           : NOT_CALIBRATED"));
         assert!(report.contains("Independent verification menentukan"));
-        assert!(!report.contains("Human review is mandatory"));
+        assert!(!report.contains("human review"));
     }
 }
 
