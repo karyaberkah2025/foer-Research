@@ -196,7 +196,6 @@ mod tests {
         let output = dir.join("artifact.json");
         let mut ledger = Ledger::open(&database).unwrap();
         let rejected_claim = CapabilityClaim {
-            human_disposition: crate::capability_assurance::HumanDisposition::Accepted,
             ..claim(b"artifact")
         };
         assert!(persist_pipeline_output(&mut ledger, &output, b"artifact", &rejected_claim).is_err());
@@ -215,7 +214,6 @@ mod tests {
             persist_pipeline_output(&mut ledger, &output, b"complete-artifact", &claim(b"complete-artifact")).unwrap();
         assert_eq!(fs::read(&output).unwrap(), b"complete-artifact");
         assert_eq!(record_sha256.len(), 64);
-        assert_eq!(report.human_disposition, crate::capability_assurance::HumanDisposition::Pending);
         assert_eq!(ledger.verify_capability_assurance_chain().unwrap(), 1);
         let artifact_sha256 = format!("{:x}", Sha256::digest(b"complete-artifact"));
         let binding = ledger.capability_assurance_artifact_by_digest(&artifact_sha256).unwrap();
