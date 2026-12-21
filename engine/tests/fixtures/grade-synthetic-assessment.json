@@ -103,7 +103,7 @@
   "overall_evidence_excerpt_ids": [
     "SYNTHETIC-OVERALL-EXCERPT"
   ],
-  "reviewer_id": "ci-synthetic-reviewer",
-  "reviewed_on": "2026-12-14",
+  "researcher_reference": "ci-synthetic-researcher",
+  "assessed_on": "2026-12-14",
   "fixture_marker": "SYNTHETIC_CI_FIXTURE_NOT_CLINICAL_ASSESSMENT"
 }
