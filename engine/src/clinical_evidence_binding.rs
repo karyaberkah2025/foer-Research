@@ -342,7 +342,7 @@ mod tests {
             "domains": [{
                 "evidence_excerpt_ids": [excerpt_id]
             }],
-            "human_assessment": {
+            "researcher_assessment": {
                 "overall_evidence_excerpt_ids": [excerpt_id]
             }
         }).to_string()
