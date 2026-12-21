@@ -57,4 +57,4 @@ The cross-domain campaign manifest binds SHA-256 digests for the mathematical re
 
 The CI workflow runs Python unit tests, executes the Lean proof-search benchmarks after the pinned MIZAN Lean library rebuild, and uploads the mathematical report and retained Lean source with the verified ledger snapshot. The dependent molecular job restores that snapshot, runs the existing GBM docking and Rust dossier integration, builds the cross-domain campaign manifest, and uploads the combined evidence.
 
-Human review remains pending. Candidate use, treatment, and experiments are not authorized by this package.
+No human-review or approval state is emitted. The package remains computational research only; candidate use, treatment, and physical experiments are not performed by MIZAN.
