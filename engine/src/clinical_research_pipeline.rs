@@ -205,17 +205,6 @@ pub fn reproducibility_manifest_json(
     }))
 }
 
-/// Validate the pipeline and return its deterministic provenance manifest.
-pub fn run_pipeline_with_manifest_json(
-    bundle_raw: &str,
-    registry_raw: &str,
-    reports_raw: &str,
-) -> Result<Value, String> {
-    let artifact = run_pipeline_json(bundle_raw, registry_raw, reports_raw)?;
-    let manifest = reproducibility_manifest_json(bundle_raw, registry_raw, reports_raw, &artifact)?;
-    Ok(json!({"pipeline_artifact":artifact,"reproducibility_manifest":manifest}))
-}
-
 /// Build a fail-closed technical claim. Clinical formal proof and runtime enforcement
 /// are explicitly UNKNOWN; human disposition remains PENDING.
 pub fn assurance_claim(artifact_sha256: &str) -> CapabilityClaim {

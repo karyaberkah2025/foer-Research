@@ -41,11 +41,18 @@ DEFAULT_PROBLEMS = [
         "statement": "∀ n : Nat, Nat.choose n 0 = 1",
         "description": "The zeroth binomial coefficient is one.",
     },
+    {
+        "problem_id": "general-propositional-identity",
+        "domain": "general",
+        "statement": "∀ P : Prop, P → P",
+        "description": "A proposition implies itself; general-purpose proof-search smoke test.",
+    },
 ]
 TACTIC_PORTFOLIOS = {
     "number_theory": ["omega", "norm_num", "simp", "decide", "aesop"],
     "algebra": ["ring", "nlinarith", "linarith", "norm_num", "simp", "aesop"],
     "combinatorics": ["simp", "omega", "norm_num", "aesop", "decide"],
+    "general": ["simp", "aesop", "decide", "omega", "norm_num", "ring", "linarith", "nlinarith"],
 }
 FORBIDDEN_STATEMENT_TOKENS = re.compile(
     r"\b(?:by|sorry|admit|axiom|theorem|lemma|example|unsafe|run_tac|elab|macro|eval|where|termination_by)\b",
@@ -361,6 +368,8 @@ def run_discovery(problems: list[dict[str, str]], engine_dir: Path, output_path:
         "unknown_count": unknown,
         "status": "MATHEMATICAL_DISCOVERY_COMPLETED" if unknown == 0 else "MATHEMATICAL_DISCOVERY_PARTIAL",
         "human_review_status": "PENDING_HUMAN_REVIEW",
+        "human_disposition_status": "PENDING_OPTIONAL_HUMAN_DISPOSITION",
+        "exploration_authorization_required": False,
         "human_acceptance": "NOT_GRANTED",
         "results": results,
         "claim_boundary": [

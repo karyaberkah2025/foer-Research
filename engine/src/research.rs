@@ -244,7 +244,25 @@ pub struct ResearchDossier {
     #[serde(default)]
     pub candidate_count: Option<usize>,
     pub analysis: ResearchAnalysis,
+    /// Legacy-compatible disposition label. It never blocks local exploration or research recording.
     pub human_review_status: String,
+    /// Human authorization is not a prerequisite for scientific exploration.
+    #[serde(default)]
+    pub exploration_authorization_required: bool,
+    /// Human disposition is optional for continued research and separate from technical verification.
+    #[serde(default = "default_human_disposition_status")]
+    pub human_disposition_status: String,
+    /// Separate authorization may be required for high-consequence high-consequence external actions.
+    #[serde(default = "default_high_consequence_action_authorization_required")]
+    pub high_consequence_action_authorization_required: bool,
+}
+
+fn default_human_disposition_status() -> String {
+    "PENDING_OPTIONAL_HUMAN_DISPOSITION".into()
+}
+
+fn default_high_consequence_action_authorization_required() -> bool {
+    true
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -290,7 +308,11 @@ impl ResearchDossier {
             bridge_generated_at_utc: normalized.bridge_generated_at_utc,
             candidate_count: normalized.candidate_count,
             analysis,
+            // Retained for existing consumers; this is a disposition state, not an exploration gate.
             human_review_status: "PENDING_HUMAN_REVIEW".into(),
+            exploration_authorization_required: false,
+            human_disposition_status: default_human_disposition_status(),
+            high_consequence_action_authorization_required: true,
         })
     }
 
@@ -450,8 +472,8 @@ fn normalize(mut input: ResearchDossierInput) -> Result<ResearchDossierInput, St
         ].iter().any(|value| value.is_empty()) {
             return Err("medical accuracy profile requires every field to be explicit".into());
         }
-        if profile.human_authority != "PENDING_HUMAN_REVIEW" {
-            return Err("a newly ingested dossier must remain PENDING_HUMAN_REVIEW".into());
+        if !["PENDING_HUMAN_REVIEW", "PENDING_OPTIONAL_HUMAN_DISPOSITION"].contains(&profile.human_authority.as_str()) {
+            return Err("medical dossier disposition must be PENDING_HUMAN_REVIEW (legacy) or PENDING_OPTIONAL_HUMAN_DISPOSITION".into());
         }
         if profile.use_boundary != "NOT_FOR_HUMAN_USE" {
             return Err("medical package bridge inputs must remain NOT_FOR_HUMAN_USE".into());
@@ -799,9 +821,9 @@ fn analyze(input: &ResearchDossierInput) -> ResearchAnalysis {
             }
         }
         let disposition = if supporting > 0 && refuting > 0 {
-            "MIXED_SUPPORTING_AND_REFUTING_EVIDENCE_REQUIRES_HUMAN_REVIEW"
+            "MIXED_SUPPORTING_AND_REFUTING_EVIDENCE_RECORDED"
         } else if refuting > 0 {
-            "REFUTING_EVIDENCE_RECORDED_REQUIRES_HUMAN_REVIEW"
+            "REFUTING_EVIDENCE_RECORDED"
         } else if supporting > 0 {
             "SUPPORTED_BY_RECORDED_EVIDENCE"
         } else if inconclusive > 0 {
@@ -833,11 +855,11 @@ fn analyze(input: &ResearchDossierInput) -> ResearchAnalysis {
     let overall_status = if input.evidence.is_empty() {
         "HYPOTHESES_RECORDED_NO_EVIDENCE"
     } else if assessments.iter().all(|item| item.refuting_evidence > 0 && item.supporting_evidence == 0) {
-        "REFUTING_EVIDENCE_RECORDED_FOR_ALL_HYPOTHESES_REQUIRES_HUMAN_REVIEW"
+        "REFUTING_EVIDENCE_RECORDED_FOR_ALL_HYPOTHESES"
     } else if assessments.iter().any(|item| item.refuting_evidence > 0 && item.supporting_evidence > 0) {
-        "MIXED_SUPPORTING_AND_REFUTING_EVIDENCE_REQUIRES_HUMAN_REVIEW"
+        "MIXED_SUPPORTING_AND_REFUTING_EVIDENCE_RECORDED"
     } else {
-        "EVIDENCE_RECORDED_REQUIRES_HUMAN_INTERPRETATION"
+        "EVIDENCE_RECORDED_PENDING_INDEPENDENT_VALIDATION"
     };
 
     let methodology_trace = vec![
@@ -855,7 +877,7 @@ fn analyze(input: &ResearchDossierInput) -> ResearchAnalysis {
             operation: "Compare explicit hypotheses against linked supporting, refuting, and inconclusive evidence without inventing probabilities.".into(),
             evidence_basis: format!("hypotheses={}; evidence_items={}; source_linked_evidence={}", input.hypotheses.len(), input.evidence.len(), source_coverage),
             status: "EVIDENCE_LINKED_HYPOTHESIS_COMPARISON".into(),
-            epistemic_limit: "Evidence counts are not calibrated confidence scores; evidence quality, dependence, and study design still require expert appraisal.".into(),
+            epistemic_limit: "Evidence counts are not calibrated confidence scores; evidence quality, dependence, and study design must be assessed independently. Continued exploration does not require academic credentials.".into(),
         },
         MethodologyStep {
             module_id: "TAHAQQIQ".into(),
@@ -863,22 +885,22 @@ fn analyze(input: &ResearchDossierInput) -> ResearchAnalysis {
             operation: "Require explicit adversarial tests, counterexamples, replication, or experiments to register a falsification attempt.".into(),
             evidence_basis: format!("falsification_or_experiment_records={falsification_attempts}; total_evidence_items={}", input.evidence.len()),
             status: if falsification_attempts > 0 { "FALSIFICATION_ATTEMPT_RECORDED" } else { "FALSIFICATION_NOT_PERFORMED" }.into(),
-            epistemic_limit: "A recorded test is not proof of exhaustive falsification; protocol quality and reproducibility must be reviewed.".into(),
+            epistemic_limit: "A recorded test is not proof of exhaustive falsification; protocol quality and reproducibility remain open independent-verification obligations.".into(),
         },
         MethodologyStep {
             module_id: "UMRAN".into(),
             intellectual_anchor: "Ibn Khaldun".into(),
             operation: "Audit population, time, geography, causal mechanism, confounders, and the boundary of generalization.".into(),
             evidence_basis: format!("context_complete={context_complete}; causal_mechanism_and_confounders_present={causal_context_present}"),
-            status: if context_complete && causal_context_present { "CONTEXT_AND_CAUSAL_MODEL_RECORDED_REQUIRES_REVIEW" } else { "CONTEXT_INCOMPLETE_CAUSAL_VALIDATION_NOT_PERFORMED" }.into(),
-            epistemic_limit: "Recording context does not prove causality; confounding, selection effects, source criticism, and external validity remain review obligations.".into(),
+            status: if context_complete && causal_context_present { "CONTEXT_AND_CAUSAL_MODEL_RECORDED" } else { "CONTEXT_INCOMPLETE_CAUSAL_VALIDATION_NOT_PERFORMED" }.into(),
+            epistemic_limit: "Recording context does not prove causality; confounding, selection effects, source criticism, and external validity remain open analytical obligations, not an exploration gate.".into(),
         },
     ];
     ResearchAnalysis {
         hypothesis_assessments: assessments,
         methodology_trace,
         overall_status: overall_status.into(),
-        epistemic_limit: "This dossier is an evidence-organizing and hypothesis-auditing result, not an autonomous declaration of scientific truth. Human review is mandatory.".into(),
+        epistemic_limit: "This dossier records research exploration and evidence-linked hypothesis assessment; it is not an autonomous declaration of scientific truth. Human authorization is not required to continue exploration or record findings. Independent verification remains separate, and human authority applies to high-consequence external actions that require human responsibility or authorization.".into(),
     }
 }
 
@@ -1036,13 +1058,16 @@ mod tests {
         let dossier = ResearchDossier::build(input()).unwrap();
         assert_eq!(dossier.domain, vec!["biology"]);
         assert_eq!(dossier.human_review_status, "PENDING_HUMAN_REVIEW");
+        assert!(!dossier.exploration_authorization_required);
+        assert_eq!(dossier.human_disposition_status, "PENDING_OPTIONAL_HUMAN_DISPOSITION");
+        assert!(dossier.high_consequence_action_authorization_required);
         assert_eq!(dossier.analysis.methodology_trace.iter().map(|step| step.module_id.as_str()).collect::<Vec<_>>(),
             vec!["TARTEEB", "ISTIDLAL", "TAHAQQIQ", "UMRAN"]);
         assert_eq!(dossier.analysis.methodology_trace[0].status, "NORMALIZED_AND_VALIDATED");
         assert_eq!(dossier.analysis.methodology_trace[2].status, "FALSIFICATION_ATTEMPT_RECORDED");
-        assert_eq!(dossier.analysis.methodology_trace[3].status, "CONTEXT_AND_CAUSAL_MODEL_RECORDED_REQUIRES_REVIEW");
+        assert_eq!(dossier.analysis.methodology_trace[3].status, "CONTEXT_AND_CAUSAL_MODEL_RECORDED");
         assert_eq!(dossier.analysis.hypothesis_assessments[0].disposition, "SUPPORTED_BY_RECORDED_EVIDENCE");
-        assert_eq!(dossier.analysis.hypothesis_assessments[1].disposition, "REFUTING_EVIDENCE_RECORDED_REQUIRES_HUMAN_REVIEW");
+        assert_eq!(dossier.analysis.hypothesis_assessments[1].disposition, "REFUTING_EVIDENCE_RECORDED");
     }
 
     #[test]
@@ -1175,9 +1200,11 @@ mod tests {
             .find(|item| item.hypothesis_id == "h1").unwrap();
         assert_eq!(h1.supporting_evidence, 1);
         assert_eq!(h1.refuting_evidence, 1);
-        assert_eq!(h1.disposition, "MIXED_SUPPORTING_AND_REFUTING_EVIDENCE_REQUIRES_HUMAN_REVIEW");
-        assert_eq!(dossier.analysis.overall_status, "MIXED_SUPPORTING_AND_REFUTING_EVIDENCE_REQUIRES_HUMAN_REVIEW");
+        assert_eq!(h1.disposition, "MIXED_SUPPORTING_AND_REFUTING_EVIDENCE_RECORDED");
+        assert_eq!(dossier.analysis.overall_status, "MIXED_SUPPORTING_AND_REFUTING_EVIDENCE_RECORDED");
         assert_eq!(dossier.human_review_status, "PENDING_HUMAN_REVIEW");
+        assert!(!dossier.exploration_authorization_required);
+        assert_eq!(dossier.human_disposition_status, "PENDING_OPTIONAL_HUMAN_DISPOSITION");
     }
 
     #[test]
@@ -1223,7 +1250,7 @@ mod tests {
             biological_activity: "NOT_CLAIMED".into(),
             human_dose: "NOT_PROVIDED".into(),
             clinical_efficacy_safety: "NOT_CLAIMED".into(),
-            human_authority: "PENDING_HUMAN_REVIEW".into(),
+            human_authority: "PENDING_OPTIONAL_HUMAN_DISPOSITION".into(),
             use_boundary: "NOT_FOR_HUMAN_USE".into(),
             researcher_note: "Research organisation only; no clinical claim.".into(),
         });
@@ -1235,7 +1262,7 @@ mod tests {
         let dossier = ResearchDossier::build(value).unwrap();
         let profile = dossier.accuracy_profile.as_ref().unwrap();
         assert_eq!(profile.biological_activity, "NOT_CLAIMED");
-        assert_eq!(profile.human_authority, "PENDING_HUMAN_REVIEW");
+        assert_eq!(profile.human_authority, "PENDING_OPTIONAL_HUMAN_DISPOSITION");
         assert_eq!(profile.use_boundary, "NOT_FOR_HUMAN_USE");
         assert_eq!(dossier.source_package.as_deref(), Some("MIZAN-RARE-DISEASE-RESEARCH-DOSSIER-v1"));
         assert_eq!(dossier.source_report_sha256.as_deref(), Some(source_digest.as_str()));

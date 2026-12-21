@@ -145,6 +145,68 @@ jobs:
 
       - name: Unit-test discovery and medical bridge provenance validators
         run: python3 -m unittest discover -s scripts -p 'test_mizan_*.py' -v
+      - name: Verify autonomous research exploration and human-readable dossier reporting
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --locked dossier_runs_all_four_methods_and_remains_pending_human_review -- --test-threads=1
+          cargo test --locked dossier_report_explains_optional_human_disposition_and_unknown_accuracy -- --test-threads=1
+          cargo test --locked sequence_report_calculates_held_out_hit_rate_with_sample_size_and_interval -- --test-threads=1
+          mkdir -p .mizan
+          python3 - <<'PY'
+          import json, pathlib
+          dossier = {
+              "schema_version": 1,
+              "dossier_id": "dossier-ci-human-authority-boundary",
+              "created_at_unix_ms": 1,
+              "question": "Can hypothesis H be supported by the supplied evidence?",
+              "domain": ["biology"],
+              "variables": [],
+              "assumptions": [],
+              "sources": [],
+              "hypotheses": [{
+                  "hypothesis_id": "h1",
+                  "statement": "Hypothesis H may explain outcome Y",
+                  "premises": []
+              }],
+              "evidence": [],
+              "context": {
+                  "population": "", "time_period": "", "geography": "",
+                  "causal_mechanism": "", "confounders": [],
+                  "generalization_boundary": ""
+              },
+              "drug_development": None,
+              "accuracy_profile": None,
+              "source_package": None,
+              "source_report_sha256": None,
+              "bridge_sha256": None,
+              "bridge_generated_at_utc": None,
+              "candidate_count": None,
+              "analysis": {
+                  "hypothesis_assessments": [{
+                      "hypothesis_id": "h1", "supporting_evidence": 0,
+                      "refuting_evidence": 0, "inconclusive_evidence": 0,
+                      "disposition": "INSUFFICIENT_EVIDENCE"
+                  }],
+                  "methodology_trace": [],
+                  "overall_status": "HYPOTHESES_RECORDED_NO_EVIDENCE",
+                  "epistemic_limit": "No source evidence was supplied."
+              },
+              "human_review_status": "PENDING_HUMAN_REVIEW"
+          }
+          pathlib.Path(".mizan/research-dossier-report-input.json").write_text(
+              json.dumps({"dossier": dossier}), encoding="utf-8"
+          )
+          PY
+          cargo run --locked -- research-report .mizan/research-dossier-report-input.json > .mizan/research-dossier-report.txt
+          grep -q "Otorisasi manusia untuk eksplorasi : TIDAK DIPERLUKAN" .mizan/research-dossier-report.txt
+          grep -q "PENDING_OPTIONAL_HUMAN_DISPOSITION" .mizan/research-dossier-report.txt
+          grep -q "NOT_ESTIMABLE" .mizan/research-dossier-report.txt
+          grep -q "Prediction confidence : NOT_ESTIMABLE" .mizan/research-dossier-report.txt
+          grep -q "Evidence strength     : NOT_GRADED_BY_GENERAL_DOSSIER" .mizan/research-dossier-report.txt
+          grep -q "Calibration           : NOT_CALIBRATED" .mizan/research-dossier-report.txt
+          grep -q "Independent verification menentukan" .mizan/research-dossier-report.txt
+          echo "Research dossier can be reported without human approval; unsupported accuracy is explicitly NOT_ESTIMABLE."
 
       - name: Verify medical bridge provenance and accuracy survive Rust dossier persistence
         shell: bash
@@ -166,7 +228,7 @@ jobs:
           dossier = created["dossier"]
           assert bridge["source_report_sha256"] == hashlib.sha256(source_path.read_bytes()).hexdigest()
           assert created["source_report_integrity"] == "SOURCE_ARTIFACT_SHA256_MATCHED"
-          assert dossier["accuracy_profile"]["human_authority"] == "PENDING_HUMAN_REVIEW"
+          assert dossier["accuracy_profile"]["human_authority"] == "PENDING_OPTIONAL_HUMAN_DISPOSITION"
           assert dossier["accuracy_profile"]["use_boundary"] == "NOT_FOR_HUMAN_USE"
           assert dossier["accuracy_profile"]["biological_activity"] == "NOT_CLAIMED"
           assert dossier["source_package"] == "docs/HUNTINGTON_HTT_LOWERING_RESEARCH_PACKAGE_v1.md"
@@ -206,15 +268,15 @@ jobs:
           } for item in d["results"]], indent=2))
           assert d["schema_id"] == "MIZAN-GENERAL-MATHEMATICAL-DISCOVERY-v1"
           assert d["status"] == "MATHEMATICAL_DISCOVERY_COMPLETED"
-          assert d["input_problem_count"] == 3
-          assert d["formally_proven_count"] == 3
+          assert d["input_problem_count"] == 4
+          assert d["formally_proven_count"] == 4
           assert d["unknown_count"] == 0
-          assert {item["domain"] for item in d["results"]} == {"number_theory", "algebra", "combinatorics"}
+          assert {item["domain"] for item in d["results"]} == {"number_theory", "algebra", "combinatorics", "general"}
           assert all(item["status"] == "FORMALLY_PROVEN" for item in d["results"])
           assert all(len(item["generated_lean_sha256"]) == 64 for item in d["results"])
           assert all(len(item["import_closure"]["source_sha256"]) == 64 and len(item["import_closure"]["olean_sha256"]) == 64 for item in d["results"])
           assert all(item["source_artifact_path"] and (p.parent / item["source_artifact_path"]).is_file() for item in d["results"])
-          print("three-domain Lean proof search, axiom audits, source retention, and import-closure hashes verified")
+          print("four-domain Lean proof search including a general proposition portfolio, axiom audits, source retention, and import-closure hashes verified")
           PY
 
       - name: Upload mathematical proof-search diagnostics
@@ -643,8 +705,14 @@ jobs:
           starter=json.loads(pathlib.Path(".mizan/pdcd-disease-starter.json").read_text())
           dossier=starter["dossier"]
           assert starter["status"] == "RESEARCH_STARTER_CREATED_NO_EVIDENCE"
-          assert starter["human_review_required"] is True
+          assert starter["human_review_required"] is False
+          assert starter["human_review_required_for_exploration"] is False
+          assert starter["human_disposition_status"] == "PENDING_OPTIONAL_HUMAN_DISPOSITION"
+          assert starter["high_consequence_action_authorization_required"] is True
           assert dossier["human_review_status"] == "PENDING_HUMAN_REVIEW"
+          assert dossier["exploration_authorization_required"] is False
+          assert dossier["human_disposition_status"] == "PENDING_OPTIONAL_HUMAN_DISPOSITION"
+          assert dossier["high_consequence_action_authorization_required"] is True
           assert dossier["analysis"]["overall_status"] == "HYPOTHESES_RECORDED_NO_EVIDENCE"
           assert len(dossier["analysis"]["methodology_trace"]) == 4
           assert dossier["evidence"] == [] and dossier["drug_development"] is None
@@ -654,7 +722,7 @@ jobs:
           assert any(item["dossier_id"]==dossier["dossier_id"] for item in history["dossiers"])
           verify=json.loads(pathlib.Path(".mizan/research-chain-verify.json").read_text())
           assert verify["status"] == "RESEARCH_DOSSIER_CHAIN_VALID"
-          print("registry-to-source-linked research dossier, four methodologies, human-pending state, and append-only ledger verification passed")
+          print("registry-linked research dossier, four methodologies, no exploration approval gate, optional human disposition, and append-only ledger verification passed")
           PY
       - name: Reproduce published EGFR mutant assay triage and persist lead dossier
         shell: bash
@@ -671,9 +739,14 @@ jobs:
           triage = run["triage_report"]
           dossier = run["dossier"]
           assert run["status"] == "DRUG_DISCOVERY_ASSAY_TRIAGE_RECORDED"
-          assert run["human_review_required"] is True
+          assert run["human_review_required"] is False
+          assert run["human_review_required_for_exploration"] is False
+          assert run["human_disposition"] == "PENDING_OPTIONAL_HUMAN_DISPOSITION"
+          assert run["high_consequence_action_authorization_required"] is True
           assert run["clinical_recommendation_generated"] is False
           assert run["treatment_or_experiment_execution_authorized"] is False
+          assert dossier["exploration_authorization_required"] is False
+          assert dossier["high_consequence_action_authorization_required"] is True
           assert triage["report_status"] == "ASSAY_BASED_CANDIDATE_TRIAGE_REPRODUCED"
           assert triage["candidate_count"] == 18
           assert triage["summary"]["top_synthesized_analogue"] == "6a"
@@ -882,9 +955,16 @@ jobs:
           dossier = created["dossier"]
           assert dossier["schema_version"] == 1
           assert dossier["human_review_status"] == "PENDING_HUMAN_REVIEW"
+          assert dossier["exploration_authorization_required"] is False
+          assert dossier["human_disposition_status"] == "PENDING_OPTIONAL_HUMAN_DISPOSITION"
+          assert dossier["high_consequence_action_authorization_required"] is True
+          assert created["human_review_required"] is False
+          assert created["human_review_required_for_exploration"] is False
+          assert created["human_disposition_status"] == "PENDING_OPTIONAL_HUMAN_DISPOSITION"
+          assert history["human_review_required"] is False
           assert [step["module_id"] for step in dossier["analysis"]["methodology_trace"]] == ["TARTEEB", "ISTIDLAL", "TAHAQQIQ", "UMRAN"]
           assert dossier["analysis"]["methodology_trace"][2]["status"] == "FALSIFICATION_ATTEMPT_RECORDED"
-          assert dossier["analysis"]["methodology_trace"][3]["status"] == "CONTEXT_AND_CAUSAL_MODEL_RECORDED_REQUIRES_REVIEW"
+          assert dossier["analysis"]["methodology_trace"][3]["status"] == "CONTEXT_AND_CAUSAL_MODEL_RECORDED"
           assert len(created["record_sha256"]) == 64
           assert created["integrity_domain"] == "APPEND_ONLY_SHA256_CHAIN_NOT_OWNER_SIGNED"
           assert history["count"] >= 1 and any(item["dossier_id"] == dossier["dossier_id"] for item in history["dossiers"])
@@ -893,7 +973,7 @@ jobs:
           assert review_history["count"] == 0
           assert review_chain["status"] == "RESEARCH_HUMAN_REVIEW_CHAIN_VALID" and review_chain["verified_decisions"] == 0
           assert review_chain["signature_policy"] == "NO_DECISIONS_YET_TRUST_ANCHOR_NOT_CONFIGURED"
-          print("GDR persistence, signed-review challenge binding, fail-closed unsigned rejection, and review-chain readback passed")
+          print("GDR persistence, open exploration, optional human disposition, signed-review challenge binding, fail-closed unsigned rejection, and review-chain readback passed")
           PY
 
       - name: Exercise signed Human Review on source-backed research dossiers with ephemeral TEST-ONLY trust anchor
@@ -981,7 +1061,7 @@ jobs:
           assert plant["sources"][0]["url"] == "https://www.cancer.gov/research/progress/discovery/taxol"
           assert plant["sources"][1]["url"] == "https://www.accessdata.fda.gov/drugsatfda_docs/label/2023/216338s001lbl.pdf"
           assert {item["hypothesis_id"]: item["disposition"] for item in plant["analysis"]["hypothesis_assessments"]}["h-crude-extract-equivalence"] == "INCONCLUSIVE_EVIDENCE_ONLY"
-          assert {item["hypothesis_id"]: item["disposition"] for item in plant["analysis"]["hypothesis_assessments"]}["h-raw-bark-sustainable-supply"] == "REFUTING_EVIDENCE_RECORDED_REQUIRES_HUMAN_REVIEW"
+          assert {item["hypothesis_id"]: item["disposition"] for item in plant["analysis"]["hypothesis_assessments"]}["h-raw-bark-sustainable-supply"] == "REFUTING_EVIDENCE_RECORDED"
           assert [step["module_id"] for step in plant["analysis"]["methodology_trace"]] == ["TARTEEB", "ISTIDLAL", "TAHAQQIQ", "UMRAN"]
           formulation = plant["drug_development"]
           assert formulation["candidate_id"] == "paclitaxel-albumin-bound-reference"
@@ -1001,8 +1081,8 @@ jobs:
           assert traditional["sources"][1]["epistemic_status"] == "PROPHETIC_HADITH_TEXT_NOT_QURAN_AND_NOT_BIOMEDICAL_TRIAL"
           assert traditional["sources"][2]["url"] == "https://pmc.ncbi.nlm.nih.gov/articles/PMC11314015/"
           assert traditional["sources"][3]["url"] == "https://pubmed.ncbi.nlm.nih.gov/37859312/"
-          assert {item["hypothesis_id"]: item["disposition"] for item in traditional["analysis"]["hypothesis_assessments"]}["h-honey-chronic-wound-outcomes"] == "MIXED_SUPPORTING_AND_REFUTING_EVIDENCE_REQUIRES_HUMAN_REVIEW"
-          assert {item["hypothesis_id"]: item["disposition"] for item in traditional["analysis"]["hypothesis_assessments"]}["h-nigella-high-certainty-generalized-efficacy"] == "REFUTING_EVIDENCE_RECORDED_REQUIRES_HUMAN_REVIEW"
+          assert {item["hypothesis_id"]: item["disposition"] for item in traditional["analysis"]["hypothesis_assessments"]}["h-honey-chronic-wound-outcomes"] == "MIXED_SUPPORTING_AND_REFUTING_EVIDENCE_RECORDED"
+          assert {item["hypothesis_id"]: item["disposition"] for item in traditional["analysis"]["hypothesis_assessments"]}["h-nigella-high-certainty-generalized-efficacy"] == "REFUTING_EVIDENCE_RECORDED"
           assert [step["module_id"] for step in traditional["analysis"]["methodology_trace"]] == ["TARTEEB", "ISTIDLAL", "TAHAQQIQ", "UMRAN"]
           historical = ibn_zuhr["dossier"]
           assert historical["human_review_status"] == "PENDING_HUMAN_REVIEW"
@@ -1326,6 +1406,9 @@ jobs:
           assert report["governance"]["human_review_status"] == "PENDING_HUMAN_REVIEW"
           assert integrated["status"] == "COMPUTATIONAL_DISCOVERY_DOSSIER_RECORDED"
           assert integrated["human_review_status"] == "PENDING_HUMAN_REVIEW"
+          assert integrated["human_disposition_status"] == "PENDING_OPTIONAL_HUMAN_DISPOSITION"
+          assert integrated["exploration_authorization_required"] is False
+          assert integrated["high_consequence_action_authorization_required"] is True
           assert integrated["human_use_status"] == "NOT_FOR_HUMAN_USE"
           assert integrated["experiment_or_treatment_authorized"] is False
           assert len(integrated["dossier_record_sha256"]) == 64
@@ -1334,7 +1417,7 @@ jobs:
           assert ledger_verification["status"] == "RESEARCH_DOSSIER_CHAIN_VALID"
           assert ledger_verification["verified_records"] == ledger_history["count"]
           assert any(item["dossier_id"] == integrated["dossier"]["dossier_id"] for item in ledger_history["dossiers"])
-          print("392 structures, explicit four-model EGFR altloc docking, dual-receptor Vina screen, ADMET unknowns, adversarial evidence, Human Authority gate, and dossier ledger persistence verified")
+          print("392 structures, explicit four-model EGFR altloc docking, dual-receptor Vina screen, ADMET unknowns, adversarial evidence, open exploration, separate high-consequence authority, and dossier ledger persistence verified")
           PY
 
       - name: Verify integrated mathematics and GBM research campaign

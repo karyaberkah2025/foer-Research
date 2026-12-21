@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """MIZAN virtual hit generation and structure-based docking; research use only."""
 from __future__ import annotations
-import argparse, hashlib, itertools, json, math, statistics, subprocess, sys, tempfile, urllib.request
+import argparse, hashlib, itertools, json, math, os, statistics, subprocess, sys, tempfile, urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import urlparse
 from rdkit import Chem, rdBase
 from rdkit.Chem import AllChem, Crippen, Descriptors, FilterCatalog, Lipinski, QED, rdMolDescriptors
 
@@ -79,14 +80,49 @@ def choose(library, count):
         raise RuntimeError("not enough structures passed the declared heuristic filters")
     return filtered[:count]
 
-def download_pdb(url, path):
+def _validate_pdb_bytes(raw, label):
+    if len(raw) < 1000 or not raw.startswith((b"HEADER", b"TITLE", b"REMARK", b"ATOM", b"HETATM")):
+        raise RuntimeError(f"invalid PDB content from {label}")
+
+
+def download_pdb(url, path, cache_dir=None, offline=False):
+    cache_dir = Path(cache_dir or os.environ.get("MIZAN_PDB_CACHE_DIR", ".mizan/pdb-cache"))
+    cache_name = Path(urlparse(url).path).name
+    if not cache_name or cache_name in {".", ".."}:
+        raise RuntimeError(f"cannot derive a safe PDB cache filename from {url}")
+    cache_file = cache_dir / cache_name
+    if cache_file.is_file():
+        cached = cache_file.read_bytes()
+        sidecar = cache_file.with_name(cache_file.name + ".sha256")
+        try:
+            _validate_pdb_bytes(cached, f"local cache {cache_file}")
+            expected_digest = sidecar.read_text(encoding="ascii").strip()
+            actual_digest = hashlib.sha256(cached).hexdigest()
+            if len(expected_digest) != 64 or expected_digest != actual_digest:
+                raise RuntimeError(f"local PDB cache digest mismatch: {cache_file}")
+        except (OSError, RuntimeError):
+            if offline:
+                raise
+        else:
+            path.write_bytes(cached)
+            return actual_digest, "LOCAL_CACHE"
+    if offline:
+        raise RuntimeError(f"offline mode requires a valid cached PDB and SHA-256 sidecar: {cache_file}")
     request = urllib.request.Request(url, headers={"User-Agent": "MIZAN-Research/1.0"})
     with urllib.request.urlopen(request, timeout=45) as response:
         raw = response.read()
-    if len(raw) < 1000 or not raw.startswith((b"HEADER", b"TITLE", b"REMARK", b"ATOM", b"HETATM")):
-        raise RuntimeError(f"invalid PDB response from {url}")
+    _validate_pdb_bytes(raw, url)
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    temporary = cache_file.with_name(cache_file.name + ".tmp")
+    temporary.write_bytes(raw)
+    temporary.replace(cache_file)
+    digest = hashlib.sha256(raw).hexdigest()
+    sidecar = cache_file.with_name(cache_file.name + ".sha256")
+    sidecar_temporary = sidecar.with_name(sidecar.name + ".tmp")
+    sidecar_temporary.write_text(digest + "\n", encoding="ascii")
+    sidecar_temporary.replace(sidecar)
     path.write_bytes(raw)
-    return hashlib.sha256(raw).hexdigest()
+    return digest, "DOWNLOADED_AND_CACHED"
 
 def run_meeko(command, label, timeout):
     try:
@@ -139,10 +175,10 @@ def receptor_altloc_variants(clean_pdb, chain_id, max_models=16):
     return variants
 
 
-def prepare_structure(spec, work):
+def prepare_structure(spec, work, offline=False, cache_dir=None):
     from Bio.PDB import PDBIO, PDBParser, Select
     pdb = work / f"{spec['pdb']}.pdb"
-    digest = download_pdb(spec["url"], pdb)
+    digest, source_mode = download_pdb(spec["url"], pdb, cache_dir=cache_dir, offline=offline)
     structure = PDBParser(QUIET=True).get_structure(spec["pdb"], str(pdb))
     model = next(structure.get_models())
     if spec["chain"] not in model:
@@ -267,7 +303,7 @@ def run(output, count):
     selected = choose(library, count)
     with tempfile.TemporaryDirectory(prefix="mizan-molecular-") as tmp:
         work = Path(tmp)
-        receptor_data = {key: prepare_structure(spec, work) for key, spec in STRUCTURES.items()}
+        receptor_data = {key: prepare_structure(spec, work, offline=offline, cache_dir=cache_dir) for key, spec in STRUCTURES.items()}
         receptor_models = {key: value["receptors"] for key, value in receptor_data.items()}
         parent = Chem.MolFromSmiles(PARENT_SMILES)
         control = {
@@ -361,6 +397,9 @@ def run(output, count):
             "governance": {
                 "clinical_efficacy": "NOT_ESTABLISHED", "clinical_safety": "NOT_ESTABLISHED",
                 "patient_benefit": "NOT_ESTABLISHED", "human_review_status": "PENDING_HUMAN_REVIEW",
+                "human_disposition_status": "PENDING_OPTIONAL_HUMAN_DISPOSITION",
+                "exploration_authorization_required": False,
+                "high_consequence_action_authorization_required": True,
                 "human_use_status": "NOT_FOR_HUMAN_USE", "treatment_or_experiment_execution_authorized": False,
             },
             "provenance": {
@@ -388,6 +427,41 @@ def self_test():
         "ATOM      4  CA BASP A 831      4.100   5.100   6.100  0.50 20.00           C",
     ]
     with tempfile.TemporaryDirectory(prefix="mizan-altloc-selftest-") as tmp:
+        cache_dir = Path(tmp) / "pdb-cache"
+        cache_dir.mkdir()
+        cached_pdb = b"HEADER    MIZAN OFFLINE CACHE FIXTURE\n" + (b" " * 1200)
+        (cache_dir / "1M17.pdb").write_bytes(cached_pdb)
+        (cache_dir / "1M17.pdb.sha256").write_text(
+            hashlib.sha256(cached_pdb).hexdigest() + "\n", encoding="ascii"
+        )
+        copied_pdb = Path(tmp) / "copied-1M17.pdb"
+        digest, source_mode = download_pdb(
+            "https://files.rcsb.org/download/1M17.pdb",
+            copied_pdb, cache_dir=cache_dir, offline=True
+        )
+        assert source_mode == "LOCAL_CACHE"
+        assert copied_pdb.read_bytes() == cached_pdb
+        assert digest == hashlib.sha256(cached_pdb).hexdigest()
+        (cache_dir / "1M17.pdb.sha256").write_text("0" * 64, encoding="ascii")
+        try:
+            download_pdb(
+                "https://files.rcsb.org/download/1M17.pdb",
+                Path(tmp) / "tampered-1M17.pdb", cache_dir=cache_dir, offline=True
+            )
+        except RuntimeError as error:
+            assert "local PDB cache digest mismatch" in str(error)
+        else:
+            raise AssertionError("offline mode must reject a cache with a mismatched digest")
+        try:
+            download_pdb(
+                "https://files.rcsb.org/download/3PP0.pdb",
+                Path(tmp) / "missing-3PP0.pdb", cache_dir=cache_dir, offline=True
+            )
+        except RuntimeError as error:
+            assert "offline mode requires a valid cached PDB" in str(error)
+        else:
+            raise AssertionError("offline mode must reject a missing local PDB cache")
+
         fixture = Path(tmp) / "altloc-fixture.pdb"
         fixture.write_text("\n".join(synthetic) + "\n", encoding="ascii")
         variants = receptor_altloc_variants(fixture, "A")
@@ -404,6 +478,8 @@ def self_test():
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--self-test", action="store_true")
+    parser.add_argument("--offline", action="store_true", help="use only validated local PDB cache entries")
+    parser.add_argument("--cache-dir", type=Path, default=Path(os.environ.get("MIZAN_PDB_CACHE_DIR", ".mizan/pdb-cache")))
     parser.add_argument("--max-candidates", type=int, default=12)
     parser.add_argument("--output", type=Path, default=Path(".mizan/gbm-egfr-computational-discovery.json"))
     args = parser.parse_args()
@@ -411,7 +487,7 @@ def main():
         self_test(); return 0
     if not 4 <= args.max_candidates <= 24: parser.error("--max-candidates must be 4..24")
     try:
-        report = run(args.output, args.max_candidates)
+        report = run(args.output, args.max_candidates, offline=args.offline, cache_dir=args.cache_dir)
         print(json.dumps({"status": report["report_status"], "output": str(args.output),
             "enumerated": report["generation"]["enumerated_unique_structures"],
             "docked_generated": report["generation"]["docked_generated_candidates"],
