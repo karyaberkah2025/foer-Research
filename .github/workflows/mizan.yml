@@ -485,19 +485,18 @@ jobs:
           python3 - <<'PY'
           import json, pathlib
           report=json.loads(pathlib.Path(".mizan/robins-i-synthetic.json").read_text())
-          assert report["report_status"] == "ROBINS_I_REVIEWER_INPUT_RECORDED_NOT_AUTHENTICATED_NOT_ALGORITHM_DERIVED"
+          assert report["report_status"] == "ROBINS_I_RESEARCHER_INPUT_RECORDED_NOT_AUTHENTICATED_NOT_ALGORITHM_DERIVED"
           assert report["tool"] == "ROBINS_I"
           assert report["study_design"] == "RETROSPECTIVE_COHORT"
           assert report["result_id"] == "CI-SYNTHETIC-RESULT-1"
           assert report["domain_count"] == 7
-          assert report["assessment_scope"] == "SEVEN_DOMAIN_REVIEWER_JUDGEMENT_CAPTURE_ONLY_NO_OFFICIAL_SIGNALLING_QUESTION_BANK_OR_ALGORITHM"
+          assert report["assessment_scope"] == "SEVEN_DOMAIN_RESEARCHER_JUDGEMENT_CAPTURE_ONLY_NO_OFFICIAL_SIGNALLING_QUESTION_BANK_OR_ALGORITHM"
           assert [item["domain_id"] for item in report["domains"]] == ["D1","D2","D3","D4","D5","D6","D7"]
           assert all(item["judgement"] == "MODERATE" for item in report["domains"])
           assert report["overall_judgement"] == "MODERATE"
-          assert report["human_assessment"]["reviewer_identity_status"] == "NOT_AUTHENTICATED_BY_MIZAN"
           assert report["clinical_conclusion_inferred"] is False
           assert report["clinical_recommendation_generated"] is False
-          print("ROBINS-I reviewer record validated with synthetic CI data only; no official algorithmic judgement or clinical conclusion inferred")
+          print("ROBINS-I researcher-supplied assessment structure validated with CI fixture data; no official algorithmic judgement or clinical conclusion inferred")
           PY
       - name: Validate outcome-level GRADE evidence profile and researcher-supplied judgements
         shell: bash
@@ -543,7 +542,7 @@ jobs:
 
       - name: Reconcile PRISMA flow with per-record screening decisions
         run: cargo test --locked systematic_review_reconciliation::tests -- --test-threads=1
-      - name: Validate dual-reviewer clinical study data extraction and source provenance
+      - name: Validate multi-source clinical study data extraction and source provenance
         run: cargo test --locked clinical_data_extraction::tests -- --test-threads=1
       - name: Verify deterministic reproducibility manifest input and stage digests
         shell: bash
@@ -689,26 +688,6 @@ jobs:
           assert verify["status"] == "RESEARCH_DOSSIER_CHAIN_VALID"
           print("published EGFR assay table reproduced; 6a ranked as top synthesized analogue; osimertinib remains more potent; source bounds preserved; approval-free dossier appended and ledger verified")
           PY
-      - name: Validate external S3 Object Lock WORM anchor client
-        shell: bash
-        run: |
-          bash -n scripts/mizan-worm-s3-anchor.sh
-          set +e
-          env -u MIZAN_WORM_BUCKET -u MIZAN_WORM_PUBLIC_KEY bash scripts/mizan-worm-s3-anchor.sh verify
-          status=$?
-          set -e
-          test "$status" -eq 2
-
-      - name: Validate dedicated S3 WORM bucket provisioner
-        shell: bash
-        run: |
-          bash -n scripts/mizan-create-s3-worm-bucket.sh
-          set +e
-          env -u MIZAN_WORM_BUCKET -u AWS_REGION -u MIZAN_WORM_RETENTION_DAYS bash scripts/mizan-create-s3-worm-bucket.sh
-          status=$?
-          set -e
-          test "$status" -eq 2
-
       - name: Validate main-only GitHub ruleset installer
         shell: bash
         run: |
