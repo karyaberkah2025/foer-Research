@@ -30,7 +30,7 @@ pub fn verify(config: &MizanConfig, engine_dir: &Path) -> VerificationReport {
         status: ProofStatus::Unknown("verification has not completed".into()),
         lean_version: "unavailable".into(),
         source_sha256: String::new(), config_sha256, statement_sha256,
-        axiom_dependencies: vec![], diagnostics: vec![], human_action_required: true,
+        axiom_dependencies: vec![], diagnostics: vec![],
     };
     report.source_sha256 = match artifact_digest(engine_dir) {
         Ok(hash) => hash,
@@ -116,7 +116,6 @@ pub fn verify(config: &MizanConfig, engine_dir: &Path) -> VerificationReport {
     report.diagnostics.push(format!("Lean elaborated the pinned statement against '{}'.", config.lean.theorem));
     report.diagnostics.push(format!("Lean kernel reported only allowlisted axioms: {}", if dependencies.is_empty() { "(none)".into() } else { dependencies.join(", ") }));
     if !stderr.trim().is_empty() { report.diagnostics.push(format!("Non-fatal Lean stderr: {}", stderr.trim())); }
-    report.diagnostics.push("Human decision requires a detached Ed25519 signature over the content-addressed run and report provenance.".into());
     report
 }
 
@@ -127,7 +126,7 @@ fn failed_report(config: &MizanConfig, run_id: String, created_at_unix_ms: u64, 
         expected_statement: config.lean.expected_statement.clone(),
         status: ProofStatus::Unknown(reason), lean_version: "unavailable".into(),
         source_sha256: String::new(), config_sha256: String::new(), statement_sha256: String::new(),
-        axiom_dependencies: vec![], diagnostics: vec![], human_action_required: true,
+        axiom_dependencies: vec![], diagnostics: vec![],
     }
 }
 

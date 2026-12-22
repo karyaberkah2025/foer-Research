@@ -46,7 +46,7 @@ fn validate_evidence_ids(value: &Value, field: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Validates a result-specific, reviewer-entered ROBINS-I record.
+/// Validates a result-specific, researcher-supplied ROBINS-I record.
 /// This deliberately does not infer signalling answers or calculate official ROBINS-I judgements.
 pub fn validate_robins_i_assessment_json(input_raw: &str, registry_raw: &str) -> Result<Value, String> {
     let input: Value = serde_json::from_str(input_raw)
@@ -124,13 +124,13 @@ pub fn validate_robins_i_assessment_json(input_raw: &str, registry_raw: &str) ->
             "judgement": judgement,
             "justification": justification,
             "evidence_excerpt_ids": domain["evidence_excerpt_ids"],
-            "judgement_origin": "REVIEWER_SUPPLIED_NOT_AUTHENTICATED_NOT_ALGORITHM_DERIVED"
+            "judgement_origin": "RESEARCHER_SUPPLIED_NOT_ALGORITHM_DERIVED"
         }));
     }
 
-    let review = input.get("human_assessment")
-        .ok_or_else(|| "ROBINS-I requires human_assessment metadata".to_string())?;
-    let reviewer_id = required_text(review, "reviewer_id")?;
+    let review = input.get("researcher_assessment")
+        .ok_or_else(|| "ROBINS-I requires researcher_assessment metadata".to_string())?;
+    let researcher_reference = required_text(review, "researcher_reference")?;
     let assessed_on = required_text(review, "assessed_on")?;
     if !valid_iso_date(assessed_on) {
         return Err("assessed_on must use YYYY-MM-DD format".into());
@@ -146,9 +146,9 @@ pub fn validate_robins_i_assessment_json(input_raw: &str, registry_raw: &str) ->
         "schema_version": 1,
         "assessment_id": assessment_id,
         "tool": "ROBINS_I",
-        "tool_version": "2016_SEVEN_DOMAIN_FRAMEWORK_REVIEWER_INPUT_V1",
-        "assessment_scope": "SEVEN_DOMAIN_REVIEWER_JUDGEMENT_CAPTURE_ONLY_NO_OFFICIAL_SIGNALLING_QUESTION_BANK_OR_ALGORITHM",
-        "report_status": "ROBINS_I_REVIEWER_INPUT_RECORDED_NOT_AUTHENTICATED_NOT_ALGORITHM_DERIVED",
+        "tool_version": "2016_SEVEN_DOMAIN_FRAMEWORK_RESEARCHER_INPUT_V1",
+        "assessment_scope": "SEVEN_DOMAIN_RESEARCHER_SUPPLIED_JUDGEMENT_CAPTURE_ONLY_NO_OFFICIAL_SIGNALLING_QUESTION_BANK_OR_ALGORITHM",
+        "report_status": "ROBINS_I_RESEARCHER_INPUT_RECORDED_NOT_ALGORITHM_DERIVED",
         "study_design": design,
         "source_id": source_id,
         "source_reference": {
@@ -165,20 +165,19 @@ pub fn validate_robins_i_assessment_json(input_raw: &str, registry_raw: &str) ->
         "comparator": comparator,
         "domain_count": domain_reports.len(),
         "domains": domain_reports,
-        "human_assessment": {
-            "reviewer_id": reviewer_id,
-            "reviewer_identity_status": "NOT_AUTHENTICATED_BY_MIZAN",
+        "researcher_assessment": {
+            "researcher_reference": researcher_reference,
             "assessed_on": assessed_on,
             "overall_judgement": overall,
             "overall_justification": overall_justification,
             "overall_evidence_excerpt_ids": review["overall_evidence_excerpt_ids"],
-            "judgement_origin": "REVIEWER_SUPPLIED_NOT_AUTHENTICATED_NOT_ALGORITHM_DERIVED"
+            "judgement_origin": "RESEARCHER_SUPPLIED_NOT_ALGORITHM_DERIVED"
         },
         "overall_judgement": overall,
-        "overall_judgement_status": "REVIEWER_SUPPLIED_NOT_AUTHENTICATED_NOT_ALGORITHM_DERIVED",
+        "overall_judgement_status": "RESEARCHER_SUPPLIED_NOT_ALGORITHM_DERIVED",
         "clinical_conclusion_inferred": false,
         "clinical_recommendation_generated": false,
-        "warning": "MIZAN records reviewer-supplied ROBINS-I domain and overall judgements. It does not authenticate reviewer identity, resolve excerpt IDs against verified source text, infer signalling responses, or calculate judgements with an official ROBINS-I algorithm. This report does not establish intervention efficacy or safety."
+        "warning": "MIZAN records researcher-supplied ROBINS-I domain and overall judgements. It does not independently validate researcher-supplied judgements, resolve excerpt IDs against verified source text, infer signalling responses, or calculate judgements with an official ROBINS-I algorithm. This report does not establish intervention efficacy or safety."
     }))
 }
 
@@ -215,7 +214,7 @@ mod tests {
         let domains = DOMAINS.iter().map(|d| json!({
             "domain_id": d.id,
             "judgement": "MODERATE",
-            "justification": "Synthetic reviewer rationale for schema validation only.",
+            "justification": "Synthetic researcher-supplied rationale for schema validation only.",
             "evidence_excerpt_ids": [format!("synthetic-{}-excerpt", d.id)]
         })).collect::<Vec<_>>();
         json!({
@@ -233,8 +232,8 @@ mod tests {
             "intervention": "Synthetic intervention",
             "comparator": "Synthetic usual-care comparator",
             "domains": domains,
-            "human_assessment": {
-                "reviewer_id": "ci-synthetic-reviewer",
+            "researcher_assessment": {
+                "researcher_reference": "ci-synthetic-researcher",
                 "assessed_on": "2026-12-14",
                 "overall_judgement": "MODERATE",
                 "overall_justification": "Synthetic overall rationale for schema validation only.",
@@ -244,14 +243,14 @@ mod tests {
     }
 
     #[test]
-    fn validates_seven_domain_result_level_human_record_without_algorithm_claim() {
+    fn validates_seven_domain_researcher_assessment_without_algorithm_claim() {
         let report = validate_robins_i_assessment_json(&assessment().to_string(), &registry()).unwrap();
-        assert_eq!(report["report_status"], "ROBINS_I_REVIEWER_INPUT_RECORDED_NOT_AUTHENTICATED_NOT_ALGORITHM_DERIVED");
+        assert_eq!(report["report_status"], "ROBINS_I_RESEARCHER_INPUT_RECORDED_NOT_ALGORITHM_DERIVED");
         assert_eq!(report["domain_count"], 7);
-        assert_eq!(report["assessment_scope"], "SEVEN_DOMAIN_REVIEWER_JUDGEMENT_CAPTURE_ONLY_NO_OFFICIAL_SIGNALLING_QUESTION_BANK_OR_ALGORITHM");
+        assert_eq!(report["assessment_scope"], "SEVEN_DOMAIN_RESEARCHER_SUPPLIED_JUDGEMENT_CAPTURE_ONLY_NO_OFFICIAL_SIGNALLING_QUESTION_BANK_OR_ALGORITHM");
         assert_eq!(report["domains"][0]["judgement"], "MODERATE");
         assert_eq!(report["overall_judgement"], "MODERATE");
-        assert_eq!(report["human_assessment"]["reviewer_identity_status"], "NOT_AUTHENTICATED_BY_MIZAN");
+        assert_eq!(report["researcher_assessment"]["researcher_reference"], "ci-synthetic-researcher");
         assert_eq!(report["clinical_conclusion_inferred"], false);
     }
 
@@ -271,7 +270,7 @@ mod tests {
         assert!(validate_robins_i_assessment_json(&input.to_string(), &registry).unwrap_err().contains("unsupported judgement"));
 
         let mut input = assessment();
-        input["human_assessment"]["assessed_on"] = json!("14-12-2026");
+        input["researcher_assessment"]["assessed_on"] = json!("14-12-2026");
         assert!(validate_robins_i_assessment_json(&input.to_string(), &registry).unwrap_err().contains("YYYY-MM-DD"));
     }
 

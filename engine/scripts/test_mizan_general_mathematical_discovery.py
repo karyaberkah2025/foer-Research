@@ -11,12 +11,12 @@ from mizan_general_mathematical_discovery import (
 
 
 class GeneralMathematicalDiscoveryTests(unittest.TestCase):
-    def test_benchmark_set_covers_three_distinct_mathematical_domains(self):
+    def test_benchmark_set_covers_three_specialized_and_one_general_domain(self):
         domains = {validate_problem(problem)["domain"] for problem in DEFAULT_PROBLEMS}
-        self.assertEqual(domains, {"number_theory", "algebra", "combinatorics"})
+        self.assertEqual(domains, {"number_theory", "algebra", "combinatorics", "general"})
 
     def test_each_domain_has_a_nonempty_deterministic_tactic_portfolio(self):
-        for domain in ("number_theory", "algebra", "combinatorics"):
+        for domain in ("number_theory", "algebra", "combinatorics", "general"):
             portfolio = TACTIC_PORTFOLIOS[domain]
             self.assertTrue(portfolio)
             self.assertEqual(len(portfolio), len(set(portfolio)))
@@ -83,6 +83,10 @@ class GeneralMathematicalDiscoveryTests(unittest.TestCase):
             import hashlib
             self.assertEqual(hashlib.sha256(retained.read_bytes()).hexdigest(), report["results"][0]["generated_lean_sha256"])
             self.assertEqual(report["results"][0]["status"], "FORMALLY_PROVEN")
+            self.assertEqual(report["execution_boundary"], "RESEARCH_ONLY_NO_AUTONOMOUS_WET_LAB_ANIMAL_OR_PATIENT_ACTION")
+            self.assertIs(report["physical_intervention_executed_by_mizan"], False)
+            for retired in ("human_review_status", "human_disposition_status", "human_acceptance", "exploration_authorization_required"):
+                self.assertNotIn(retired, report)
             self.assertEqual(len(report["results"][0]["generated_lean_sha256"]), 64)
             self.assertEqual(len(report["report_sha256"]), 64)
             stored = json.loads((root / ".mizan/report.json").read_text(encoding="utf-8"))

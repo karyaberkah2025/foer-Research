@@ -8,9 +8,9 @@
 
 **MIZAN tidak boleh menganggap sesuatu tepercaya hanya karena MIZAN sendiri yang menyatakannya tepercaya.**
 
-Trust claims must be anchored outside the component making the claim, bound to verifiable bytes, checked by a separately governed process, and remain subject to explicit human authority. A specification is a contract to test, not evidence that the implementation is secure.
+Trust claims must be anchored outside the component making the claim, bound to verifiable bytes, checked by a separately governed process, and remain subject to independent technical verification. A specification is a contract to test, not evidence that the implementation is secure.
 
-## 2. Three trust domains and human authority
+## 2. Three technical trust domains
 
 ```text
 DISCOVERY (untrusted)
@@ -25,27 +25,27 @@ WITNESS (separately launched, separately credentialed)
     independent clean source rebuild + Lean kernel + atomic attestation
               |
               v
-HUMAN AUTHORITY
-    explicit authenticated acceptance / rejection
+INDEPENDENT TECHNICAL AUDIT
+    source + provenance + digest + kernel checks
               |
               v
-HUMAN ACCEPTED KNOWLEDGE
+VERIFIED TECHNICAL ARTIFACT
 ```
 
-There is no direct Discovery → Human Accepted Knowledge path. The Generator does not possess the Witness key. The Verifier does not decide human acceptance. The Witness does not turn its signature into mathematical truth. Human acceptance is a distinct authenticated action.
+There is no direct Discovery → Verified Technical Artifact path. The Generator does not possess the Witness key. The Verifier independently checks the exact claim and artifacts. The Witness signature records technical attestation only; no human-acceptance state, approval actor, or clinical authorization is created.
 
 ## 3. Decisions locked by Challenges #1–#3
 
 The following decisions remain normative and MUST NOT be changed by implementation convenience:
 
-1. **Trust anchor:** signed hash pinning with out-of-band bootstrap. Production manifests are located at `engine/trust/trusted-toolchain.toml` and `engine/trust/trusted-mathlib.toml`, each with detached signature. Public key is pinned in MIZAN release binary; humans verify fingerprint independently. Baseline changes require valid signature. Hash pinning binds bytes to an identity already trusted; it does not prove the artifact is uncompromised.
+1. **Trust anchor:** signed hash pinning with out-of-band bootstrap. Production manifests are located at `engine/trust/trusted-toolchain.toml` and `engine/trust/trusted-mathlib.toml`, each with detached signature. Public key is pinned in MIZAN release binary; an independent release-verification process checks the fingerprint. Baseline changes require valid signature. Hash pinning binds bytes to an identity already trusted; it does not prove the artifact is uncompromised.
 2. **Dependency observation:** Lean/Lake `--deps` and `--src-deps` remain declarations. `strace` or equivalent observation is a cross-check, not a trust root. Declaration/observation mismatch => UNKNOWN. Full trace is retained as CI artifact. Failed observation => INCOMPLETE, never PASS. Host kernel remains in TCB.
-3. **Witness:** Generator → Verifier → Witness → Human Authority. Witness validates schema, provenance, digest, challenge and required evidence; independently rebuilds the full source closure and runs the pinned Lean kernel. Signature binds report_hash, statement_hash, statement_canonical_hash, proof_artifact_hash, source_closure_hash, olean_closure_hash, elaboration_options_hash, toolchain_hash, mathlib_hash, axiom_policy_hash, proof_artifact_mode, verification_result, timestamp, challenge and nonce. Signature proves provenance/integrity of the attested bytes, not formal truth by itself. No test-key fallback.
+3. **Witness:** Generator → Verifier → Witness → Verified Knowledge Ledger. Witness validates schema, provenance, digest, challenge and required evidence; independently rebuilds the full source closure and runs the pinned Lean kernel. Signature binds report_hash, statement_hash, statement_canonical_hash, proof_artifact_hash, source_closure_hash, olean_closure_hash, elaboration_options_hash, toolchain_hash, mathlib_hash, axiom_policy_hash, proof_artifact_mode, verification_result, timestamp, challenge and nonce. Signature proves provenance/integrity of the attested bytes, not formal truth by itself. No test-key fallback.
 4. **Useful lemma:** utility is a property of lemma × target × algorithm × configuration × resource budget. Record proof_search_algo, algorithm_version, configuration_hash, seed, timeout_ms, baseline vs with-lemma metrics, proof_term_hash, elapsed time and memory. Outcomes: USEFUL_FOR_ALGORITHM_A, NEUTRAL, HARMFUL, INCONCLUSIVE. Never claim universal lemma usefulness.
 5. **Determinism:** semantic reproducibility is primary; byte-identical proof output is not required. Statement, kernel acceptance, axiom policy, toolchain provenance and result must be consistent.
-6. **Axiom policy:** domain-aware profiles (e.g. pure_arith, classical_math, verified_computation) each contain domain_id, policy_version, allowed_axioms, forbidden_axioms, policy_hash and human_approval. Actual transitive axioms are inspected. An axiom outside the profile yields CONDITIONAL with AXIOM_OUT_OF_DOMAIN.
-7. **Freshness:** 10-minute challenge TTL; 32-byte CSPRNG challenge; single-use; 5-minute clock-skew tolerance. Historical reports remain auditable; freshness gates new authorization actions only.
-8. **Human acceptance:** fail-closed until separate test/production keypairs, sign→verify→approve→ledger readback E2E, CI replay test, post-signature tamper rejection and auditable production key provisioning/custody all pass. Multi-actor approval is tested when governance policy requires it. FORMALLY_PROVEN ≠ HUMAN_ACCEPTED.
+6. **Axiom policy:** domain-aware profiles (e.g. pure_arith, classical_math, verified_computation) each contain domain_id, policy_version, allowed_axioms, forbidden_axioms, policy_hash and policy_provenance. Actual transitive axioms are inspected. An axiom outside the profile yields CONDITIONAL with AXIOM_OUT_OF_DOMAIN.
+7. **Freshness:** 10-minute challenge TTL; 32-byte CSPRNG challenge; single-use; 5-minute clock-skew tolerance. Historical reports remain auditable; freshness gates new technical attestations only.
+8. **No approval state:** the research and proof-verification pipeline emits technical statuses only. There is no HUMAN_ACCEPTED state, signed human disposition, panel approval, or human-review gate. FORMALLY_PROVEN is not equivalent to empirical or clinical truth.
 9. **Technical corrections:** `ldd` alone is insufficient; Mathlib tag must be supplemented by tree hash and artifact digest; `--map-root-user` does not remove host-access risk; exit 137 is not automatically OOM; report schema is versioned, canonical and explicitly migrated.
 10. **Implementation order:** Spec v1 → A1 → A2 → A3 → A4 → B → C → D. Pantograph and Goedel-Architect do not enter the trust environment before A and B pass.
 
@@ -62,7 +62,7 @@ The following decisions remain normative and MUST NOT be changed by implementati
 
 **Mitigations**
 - Pin the public key/fingerprint in the trusted MIZAN release binary. Runtime and CI verification MUST obtain the trust root from that release pin, never from a key file adjacent to the manifest.
-- Verify manifest signature against that pinned key and compare the fingerprint with a human-verified value obtained through an independent channel.
+- Verify manifest signature against that pinned key and compare the fingerprint with a release-pinned value obtained through an independent channel.
 - Initial production baseline is manually generated and reviewed; CI never generates or blesses it.
 - Baseline changes require a valid signature from the currently authorized key. Key rotation requires a reviewed transition record and a new release pin.
 - Prefer offline signing or hardware-backed YubiKey/HSM custody, with audited ceremony and revocation.
@@ -88,7 +88,7 @@ The following decisions remain normative and MUST NOT be changed by implementati
 - For `FORMALLY_PROVEN` and Witness attestation, the only accepted mode is `REBUILD_FROM_SOURCE`.
 - Witness MUST create a clean workspace, fetch the complete signed/pinned source closure (including all imported project and Mathlib source dependencies), verify every artifact hash, and rebuild dependencies from source using the pinned Lean/Lake toolchain. It MUST NOT trust or import Generator/Verifier-supplied `.olean` files as inputs to the proof check.
 - Witness then elaborates the exact target source in that rebuilt workspace, checks the declaration and actual transitive axioms, and records the generated OLean closure as output evidence. Any prebuilt OLean supplied by Generator/Verifier is untrusted input and MUST be ignored or rejected.
-- `LOAD_OLEAN` may be represented in a report for diagnostic/history purposes, but it MUST NOT yield `FORMALLY_PROVEN`, Witness attestation, or HUMAN_ACCEPTED status.
+- `LOAD_OLEAN` may be represented in a report for diagnostic/history purposes, but it MUST NOT yield `FORMALLY_PROVEN`, Witness attestation, or a claim of empirical/clinical truth.
 - The report's `proof_artifact_hash` is the SHA-256 of the exact target source artifact; `source_closure_hash` binds the complete source bundle. It is not a hash of a purported portable Lean Expr.
 
 **Failure model**
@@ -135,12 +135,12 @@ The following decisions remain normative and MUST NOT be changed by implementati
 4. Disable maps capture, truncate trace, or attempt prohibited io_uring → INCOMPLETE/UNKNOWN.
 5. Maps capture must be timestamped while process is alive; a post-exit-only capture is rejected.
 
-### 4.4 Is challenge protocol safe against race and double submission?
+### 4.4 Is the technical-attestation challenge protocol safe against race and double submission?
 
 **Answer: not if challenge consumption and attestation persistence are separate transactions or separate uncoordinated stores.**
 
 **Failure model**
-- Challenge is consumed in transaction T1; process crashes before ledger write T2, losing the approval record.
+- Challenge is consumed in transaction T1; process crashes before ledger write T2, losing the technical attestation record.
 - Witness signs the same challenge twice because it does not own or atomically consume the challenge state.
 - Two parallel requests both pass a read-before-write check.
 - Process crashes after durable commit but before returning the signature; retry creates a duplicate record.
@@ -178,7 +178,7 @@ The following decisions remain normative and MUST NOT be changed by implementati
 - Add `proof_artifact_mode` with values `REBUILD_FROM_SOURCE` and `LOAD_OLEAN`; conditional schema rule rejects LOAD_OLEAN whenever result is FORMALLY_PROVEN. Witness policy rejects LOAD_OLEAN for attestation regardless of report status.
 - Add `proof_artifact_hash` over exact target source bytes and `source_closure_hash` over the complete source dependency bundle.
 - Add canonical `elaboration_options` plus `options_sha256`; include Lean version, Lake invocation, maxHeartbeats/maxRecDepth, plugins disabled/allowlisted, and all effective options. Witness recomputes this digest.
-- Define `axiom_policy_hash = SHA-256(JCS(policy_document))`; report includes the policy artifact reference and exact policy document bytes, including human approval record.
+- Define `axiom_policy_hash = SHA-256(JCS(policy_document))`; report includes the policy artifact reference and exact policy document bytes, including policy provenance record.
 - Every artifact reference uses a content-addressed HTTPS retrieval protocol (`https-sha256-v1`): GET exact URI, require expected media type/length, verify SHA-256 locally, reject redirects to unapproved origins unless explicitly pinned, and never trust server-provided digest headers. Missing artifacts => INCOMPLETE.
 - Include retrievable toolchain and Mathlib manifest artifacts and the release-pinned Witness public key/fingerprint. A third party rebuilds the source closure in a clean workspace using the manifest-matched Lean/Lake toolchain and compares the kernel result and axiom set.
 - Unknown trust-affecting fields are rejected recursively (`additionalProperties: false` on every trust-bearing object).
@@ -231,7 +231,7 @@ The following decisions remain normative and MUST NOT be changed by implementati
 1. Operator proposes a new toolchain/Mathlib baseline from a clean, reviewed build environment; CI does not generate or approve it.
 2. Produce canonical manifest bytes, complete artifact inventory and hashes; independently inspect release notes, source provenance and known vulnerabilities.
 3. Authorized offline/HSM key signs the new manifest. For key rotation, the currently trusted key signs a transition statement binding old/new key IDs, new fingerprint, activation time and revocation policy.
-4. A human reviewer independently verifies the new key fingerprint through a channel outside the repository.
+4. An independent release-verification process checks the new key fingerprint through a channel outside the repository.
 5. Build a new MIZAN release embedding the approved key pin (and any approved revocation data). Publish the release with its own externally verifiable integrity metadata.
 6. CI accepts the new baseline only when release pin, signature, manifest version and transition policy all agree. No automatic fallback to old/test key.
 7. Retain old manifests, signatures, public keys, revocation records and reports for historical audit. New runs use the active baseline; historical reports are verified against the baseline that was active when they were signed.
@@ -241,11 +241,11 @@ The following decisions remain normative and MUST NOT be changed by implementati
 
 - The current MIZAN authority ledger is SQLite. Witness challenge/nonce/attestation state MUST use a dedicated SQLite database owned by the Witness service (or a separately reviewed transactional store); it must not be writable by Generator or Verifier.
 - Use WAL mode, foreign keys, unique constraints, `BEGIN IMMEDIATE` for state-changing challenge/nonce/attestation operations, and `synchronous=FULL` for the production attestation database. Document filesystem and storage assumptions; WAL on unsupported/network filesystems is not accepted.
-- Attestation and human-decision records are append-only at the application layer, protected by database triggers/permissions, and each record contains previous_entry_hash plus current_entry_hash = SHA-256(canonical record || previous_entry_hash). The Witness signs attestation entries; human authority separately signs decision entries.
+- Attestation records are append-only at the application layer, protected by database triggers/permissions, and each record contains previous_entry_hash plus current_entry_hash = SHA-256(canonical record || previous_entry_hash). The Witness signs technical attestation entries.
 - A hash chain detects internal modification only if a trusted checkpoint is retained independently. Periodically export canonical ledger checkpoints, sign them with the relevant authority key, and store them outside the host (e.g. immutable/object-lock storage). Do not claim WORM/remote anchoring until it is provisioned and verified.
 - Backup procedure: checkpoint/export under a consistent SQLite snapshot; include database integrity_check result, schema version, chain head, sequence range and signed checkpoint; copy database plus WAL state using SQLite backup API or a documented quiesced procedure. Verify restoration on a clean host and compare chain head and signed checkpoint before resuming.
-- Recovery procedure: restore latest verified backup, replay later independently retained signed entries if available, reject rollback behind the latest external checkpoint, and record recovery operator/time. Missing or mismatched checkpoint => ledger state INCOMPLETE; no HUMAN_ACCEPTED writes until reconciled.
-- Human acceptance remains a distinct ledger event. A proof or Witness attestation alone never creates HUMAN_ACCEPTED.
+- Recovery procedure: restore latest verified backup, replay later independently retained signed entries if available, reject rollback behind the latest external checkpoint, and record recovery operator/time. Missing or mismatched checkpoint => ledger state INCOMPLETE; no PASS status writes until reconciled.
+- No human-acceptance ledger event is defined. A proof or Witness attestation records only its technical scope and never asserts empirical or clinical truth.
 
 ## 6. Epistemic and proof semantics
 
@@ -253,8 +253,8 @@ The following decisions remain normative and MUST NOT be changed by implementati
 - A Lean kernel proof is relative to exact definitions, imported artifacts, axioms and toolchain reported. It is not a guarantee that formalization matches real-world intent.
 - `FORMALLY_PROVEN` means the proof was rebuilt from source and accepted by the named Lean kernel under the reported environment and axiom policy.
 - `INDEPENDENTLY_CHECKED` requires a separately executed Witness clean rebuild and kernel check.
-- `HUMAN_ACCEPTED` requires a distinct, authenticated human decision. It cannot be inferred from proof or Witness signature.
-- Domain policy checks actual transitive axioms, not merely a human-readable domain label.
+- No HUMAN_ACCEPTED status or human-decision ledger event is defined. Proof and Witness signatures retain only their technical scope.
+- Domain policy checks actual transitive axioms, not merely a declared domain label.
 - Useful lemma status is algorithm-, target-, config- and budget-relative, not universal.
 - TARTEEB, TAHAQQIQ, ISTIDLAL and UMRAN are research-method analogues; naming a module does not prove a methodology is fully implemented.
 

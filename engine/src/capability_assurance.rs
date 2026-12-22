@@ -1,13 +1,13 @@
 //! Evidence-gated capability assurance for the four MIZAN proof obligations.
 //!
-//! This module evaluates claims; it does not execute workloads, prove theorems,
-//! or grant human acceptance. Evidence producers must supply independently
+//! This module evaluates technical capability claims. It does not execute
+//! workloads or prove theorems. Evidence producers supply independently
 //! checkable artifacts and test/runtime identifiers.
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
-pub const ASSURANCE_SCHEMA_VERSION: u32 = 1;
+pub const ASSURANCE_SCHEMA_VERSION: u32 = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
@@ -46,14 +46,6 @@ pub enum FormalizationStatus {
     NotApplicable,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum HumanDisposition {
-    Pending,
-    Accepted,
-    Rejected,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EvidenceRecord {
     pub evidence_id: String,
@@ -80,8 +72,6 @@ pub struct CapabilityClaim {
     pub formalization_status: FormalizationStatus,
     pub required_obligations: Vec<Obligation>,
     pub evidence: Vec<EvidenceRecord>,
-    /// Human disposition is intentionally orthogonal to technical verification.
-    pub human_disposition: HumanDisposition,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -107,7 +97,6 @@ pub struct AssuranceReport {
     pub capability_id: String,
     pub status: AssuranceStatus,
     pub technical_verification: String,
-    pub human_disposition: HumanDisposition,
     pub obligations: Vec<ObligationResult>,
     pub limitations: Vec<String>,
 }
@@ -196,7 +185,7 @@ fn evaluate_obligation(
 
 /// Evaluate all four proof obligations. Missing obligations are always INCOMPLETE.
 /// Unsupported capability claims are UNSUPPORTED, never PASS.
-/// FORMALLY_PROVEN is not equivalent to human acceptance.
+/// FORMALLY_PROVEN is a bounded formal result; it does not establish empirical or clinical truth.
 pub fn evaluate_claim(claim: &CapabilityClaim) -> AssuranceReport {
     let mut limitations = Vec::new();
     if claim.schema_version != ASSURANCE_SCHEMA_VERSION {
@@ -269,7 +258,6 @@ pub fn evaluate_claim(claim: &CapabilityClaim) -> AssuranceReport {
             AssuranceStatus::Incomplete => "INSUFFICIENT_OR_BOUNDED_EVIDENCE".into(),
             AssuranceStatus::Unsupported => "CAPABILITY_NOT_SUPPORTED".into(),
         },
-        human_disposition: claim.human_disposition,
         obligations,
         limitations,
     }
@@ -303,15 +291,13 @@ mod tests {
             formalization_status: FormalizationStatus::FormallyProven,
             required_obligations: Obligation::ALL.to_vec(),
             evidence: Obligation::ALL.into_iter().map(evidence).collect(),
-            human_disposition: HumanDisposition::Pending,
         }
     }
 
     #[test]
-    fn all_four_verified_obligations_pass_technical_gate_but_not_human_acceptance() {
+    fn all_four_verified_obligations_pass_technical_assurance() {
         let report = evaluate_claim(&claim());
         assert_eq!(report.status, AssuranceStatus::Pass);
-        assert_eq!(report.human_disposition, HumanDisposition::Pending);
         assert_eq!(report.technical_verification, "FOUR_OBLIGATIONS_VERIFIED");
     }
 
@@ -390,12 +376,4 @@ mod tests {
         assert!(report.limitations.iter().any(|item| item == "FORMALIZATION_IS_BOUNDED"));
     }
 
-    #[test]
-    fn human_rejection_does_not_rewrite_technical_evidence() {
-        let mut input = claim();
-        input.human_disposition = HumanDisposition::Rejected;
-        let report = evaluate_claim(&input);
-        assert_eq!(report.status, AssuranceStatus::Pass);
-        assert_eq!(report.human_disposition, HumanDisposition::Rejected);
-    }
 }

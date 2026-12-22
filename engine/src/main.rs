@@ -1,4 +1,3 @@
-mod authority;
 mod capability_assurance;
 mod evidence_assurance_bridge;
 mod config;
@@ -21,21 +20,25 @@ mod clinical_grade;
 mod clinical_research_workspace;
 mod clinical_meta_analysis_extensions;
 mod clinical_data_extraction;
-mod clinical_etd;
-mod clinical_etd_authority;
 mod systematic_review_prisma;
 mod systematic_review_decisions;
 mod systematic_review_reconciliation;
 mod clinical_research_pipeline;
-mod clinical_source_attestation;
 mod causal_review;
 mod research_methodology;
 mod artifact_persistence;
 mod number_theory;
 mod verifier;
 
-use crate::{authority::{AUTHORITY_KEY_ID, hex_encode, now_unix_ms, payload_bytes, report_sha256},
-    config::MizanConfig, discovery::discover_sequence, formalization::{prove_sequence_candidate, SequenceProofReport}, human_report::sequence_research_report, ledger::{CorpusChunk, CorpusManifest, Ledger, LedgerCheckpoint}, model::HumanDecision, research::{ResearchDossier, ResearchDossierInput, ResearchHumanDecision}, verifier::{artifact_digest, verify}};
+use crate::{
+    config::MizanConfig,
+    discovery::discover_sequence,
+    formalization::{prove_sequence_candidate, SequenceProofReport},
+    human_report::{research_dossier_report, sequence_research_report},
+    ledger::{CorpusChunk, CorpusManifest, Ledger, LedgerCheckpoint},
+    research::{ResearchDossier, ResearchDossierInput},
+    verifier::{artifact_digest, verify},
+};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::{env, path::PathBuf, process};
@@ -46,8 +49,6 @@ struct HistoryOutput { count: usize, runs: Vec<model::VerificationReport> }
 struct CandidateOutput { count: usize, candidates: Vec<discovery::SequenceConjecture> }
 #[derive(Serialize)]
 struct SequenceProofOutput { count: usize, proofs: Vec<SequenceProofReport> }
-#[derive(Serialize)]
-struct DecisionChallengeOutput { created_at_unix_ms: u64, payload: String, payload_hex: String }
 
 fn main() { process::exit(run_cli()); }
 
@@ -77,13 +78,11 @@ fn run_cli() -> i32 {
             if report.status.is_proven() { 0 } else { 1 }
         }
         "discover-prove-sequence" => {
-            let human = args.iter().any(|arg| arg == "--human");
-            let sequence_args = args.iter().skip(1).filter(|arg| arg.as_str() != "--human").collect::<Vec<_>>();
-            if sequence_args.len() != 1 {
-                eprintln!("discover-prove-sequence syntax: discover-prove-sequence <comma-separated-integer-terms> [--human]");
+            if args.len() != 2 {
+                eprintln!("discover-prove-sequence syntax: discover-prove-sequence <comma-separated-integer-terms>");
                 return 2;
             }
-            let values = match sequence_args[0].split(',').map(|v| v.trim().parse::<i128>()).collect::<Result<Vec<_>, _>>() {
+            let values = match args[1].split(',').map(|v| v.trim().parse::<i128>()).collect::<Result<Vec<_>, _>>() {
                 Ok(v) => v, Err(e) => { eprintln!("invalid integer sequence: {e}"); return 2; }
             };
             match discover_sequence(&values) {
@@ -93,14 +92,7 @@ fn run_cli() -> i32 {
                         eprintln!("discovery/proof ledger transaction failed: {e}");
                         return 2;
                     }
-                    if human {
-                        print!("{}", sequence_research_report(&candidate, Some(&proof)));
-                    } else {
-                        println!("{}", serde_json::to_string_pretty(&serde_json::json!({
-                            "conjecture": candidate,
-                            "proof": proof
-                        })).expect("serialize discovery proof output"));
-                    }
+                    print!("{}", sequence_research_report(&candidate, Some(&proof)));
                     if proof.is_proven() { 0 } else { 1 }
                 }
                 Err(e) => { eprintln!("MIZAN did not emit a conjecture: {e}"); 1 }
@@ -316,7 +308,7 @@ fn run_cli() -> i32 {
                 "disease_id": args[1],
                 "dossier": dossier,
                 "record_sha256": record_sha256,
-                "human_review_required": true,
+                "execution_boundary": "RESEARCH_ONLY_NO_AUTONOMOUS_WET_LAB_ANIMAL_OR_PATIENT_ACTION",
                 "no_clinical_recommendation": true
             })).expect("serialize disease research starter"));
             0
@@ -347,10 +339,9 @@ fn run_cli() -> i32 {
                 "triage_report": triage_report,
                 "dossier": dossier,
                 "dossier_record_sha256": dossier_record_sha256,
-                "human_review_required": true,
-                "human_disposition": "PENDING",
-                "clinical_recommendation_generated": false,
-                "treatment_or_experiment_execution_authorized": false
+                "execution_boundary": dossier.execution_boundary.clone(),
+                "physical_intervention_executed_by_mizan": false,
+                "clinical_recommendation_generated": false
             })).expect("serialize drug-discovery triage output"));
             0
         }
@@ -381,9 +372,8 @@ fn run_cli() -> i32 {
                 "candidate_id": dossier.drug_development.as_ref().map(|plan| plan.candidate_id.clone()),
                 "dossier": dossier,
                 "dossier_record_sha256": dossier_record_sha256,
-                "human_review_status": "PENDING_HUMAN_REVIEW",
-                "human_use_status": "NOT_FOR_HUMAN_USE",
-                "experiment_or_treatment_authorized": false
+                "execution_boundary": dossier.execution_boundary.clone(),
+                "physical_intervention_executed_by_mizan": false
             })).expect("serialize computational discovery integration output"));
             0
         }
@@ -427,13 +417,8 @@ fn run_cli() -> i32 {
             }
         }
         "clinical-grade-derive" => {
-            if args.len() != 3 && args.len() != 4 {
-                eprintln!("clinical-grade-derive syntax: clinical-grade-derive <assessment.json> <verified-source-reports.json> [--allow-synthetic-fixtures]");
-                return 2;
-            }
-            let allow_synthetic = args.len() == 4 && args[3] == "--allow-synthetic-fixtures";
-            if args.len() == 4 && !allow_synthetic {
-                eprintln!("unsupported clinical-grade-derive option {}; expected --allow-synthetic-fixtures", args[3]);
+            if args.len() != 3 {
+                eprintln!("clinical-grade-derive syntax: clinical-grade-derive <assessment.json> <verified-source-reports.json>");
                 return 2;
             }
             let input_raw = match std::fs::read_to_string(&args[1]) {
@@ -450,7 +435,7 @@ fn run_cli() -> i32 {
                 Err(error) => { eprintln!("cannot read disease/target/source registry {}: {error}", registry_path.display()); return 2; }
             };
             match clinical_grade::derive_grade_certainty_json(
-                &input_raw, &registry_raw, &reports_raw, allow_synthetic
+                &input_raw, &registry_raw, &reports_raw, false
             ) {
                 Ok(report) => { println!("{}", serde_json::to_string_pretty(&report).unwrap()); 0 }
                 Err(error) => { eprintln!("GRADE certainty derivation rejected: {error}"); 1 }
@@ -475,13 +460,8 @@ fn run_cli() -> i32 {
             }
         }
         "clinical-appraisal-bind-verify" => {
-            if args.len() != 5 && args.len() != 6 {
-                eprintln!("clinical-appraisal-bind-verify syntax: clinical-appraisal-bind-verify <AUTO|ROB_2|ROBINS_I|GRADE> <assessment.json> <registry.json> <verified-source-reports.json> [--allow-synthetic-fixtures]");
-                return 2;
-            }
-            let allow_synthetic = args.get(5).is_some_and(|value| value == "--allow-synthetic-fixtures");
-            if args.len() == 6 && !allow_synthetic {
-                eprintln!("the only optional flag is --allow-synthetic-fixtures");
+            if args.len() != 5 {
+                eprintln!("clinical-appraisal-bind-verify syntax: clinical-appraisal-bind-verify <AUTO|ROB_2|ROBINS_I|GRADE> <assessment.json> <registry.json> <verified-source-reports.json>");
                 return 2;
             }
             let assessment_raw = match std::fs::read_to_string(&args[2]) {
@@ -497,7 +477,7 @@ fn run_cli() -> i32 {
                 Err(error) => { eprintln!("cannot read verified source reports {}: {error}", args[4]); return 2; }
             };
             match clinical_evidence_binding::validate_and_bind_appraisal_json(
-                &args[1], &assessment_raw, &registry_raw, &reports_raw, allow_synthetic
+                &args[1], &assessment_raw, &registry_raw, &reports_raw, false
             ) {
                 Ok(report) => { println!("{}", serde_json::to_string_pretty(&report).unwrap()); 0 }
                 Err(error) => { eprintln!("clinical appraisal/evidence binding rejected: {error}"); 1 }
@@ -515,51 +495,6 @@ fn run_cli() -> i32 {
             match research_methodology::evaluate_research_methodology_json(&raw) {
                 Ok(report) => { println!("{}", serde_json::to_string_pretty(&report).unwrap()); 0 }
                 Err(error) => { eprintln!("research methodology evaluation rejected: {error}"); 1 }
-            }
-        }
-        "clinical-source-attestation-challenge" => {
-            if args.len() != 3 {
-                eprintln!("clinical-source-attestation-challenge syntax: clinical-source-attestation-challenge <verified-reports.json> <signer-id>");
-                return 2;
-            }
-            let raw = match std::fs::read_to_string(&args[1]) {
-                Ok(value) => value,
-                Err(error) => { eprintln!("cannot read verified source reports {}: {error}", args[1]); return 2; }
-            };
-            let reports: serde_json::Value = match serde_json::from_str(&raw) {
-                Ok(value) => value,
-                Err(error) => { eprintln!("invalid verified source reports JSON: {error}"); return 2; }
-            };
-            let envelope = match clinical_source_attestation::create_unsigned_envelope(&args[2], reports) {
-                Ok(value) => value,
-                Err(error) => { eprintln!("source attestation challenge rejected: {error}"); return 1; }
-            };
-            let payload = match clinical_source_attestation::signing_payload(&envelope) {
-                Ok(value) => value,
-                Err(error) => { eprintln!("cannot encode source attestation challenge: {error}"); return 1; }
-            };
-            println!("{}", serde_json::to_string_pretty(&serde_json::json!({
-                "envelope": envelope,
-                "signing_payload_utf8": String::from_utf8_lossy(&payload),
-                "signing_payload_hex": hex_encode(&payload),
-                "signing_algorithm": "ED25519",
-                "private_key_custody": "EXTERNAL_TO_MIZAN_PROCESS_AND_REPOSITORY"
-            })).unwrap());
-            0
-        }
-        "clinical-source-attestation-verify" => {
-            if args.len() != 2 {
-                eprintln!("clinical-source-attestation-verify syntax: clinical-source-attestation-verify <signed-reports-envelope.json>");
-                return 2;
-            }
-            let raw = match std::fs::read_to_string(&args[1]) {
-                Ok(value) => value,
-                Err(error) => { eprintln!("cannot read source attestation envelope {}: {error}", args[1]); return 2; }
-            };
-            let trusted_key = authority::trusted_public_key_pem();
-            match clinical_source_attestation::verify_attested_reports_json(&raw, &trusted_key) {
-                Ok(report) => { println!("{}", serde_json::to_string_pretty(&report).unwrap()); 0 }
-                Err(error) => { eprintln!("clinical source attestation rejected: {error}"); 1 }
             }
         }
         "causal-review" => {
@@ -707,8 +642,8 @@ fn run_cli() -> i32 {
                 "reproducibility_manifest": manifest,
                 "reproducibility_manifest_sha256": manifest_digest,
                 "replay": {"status":"IDENTICAL_OUTPUT", "runs":2},
-                "human_disposition":"PENDING",
-                "authority_boundary":"Technical validation and replay do not constitute human acceptance."
+                
+                "verification_boundary":"Technical validation and deterministic replay verify the recorded computational artifact only."
             });
             let output_raw = match serde_json::to_vec_pretty(&output) {
                 Ok(value) => value, Err(error) => { eprintln!("cannot serialize pipeline output: {error}"); return 2; }
@@ -723,261 +658,6 @@ fn run_cli() -> i32 {
             println!("ASSURANCE LEDGER RECORD SHA-256: {record_sha256}");
             println!("ASSURANCE STATUS: {:?}", assurance.status);
             if assurance.status == capability_assurance::AssuranceStatus::Pass { 0 } else { 1 }
-        }
-        "clinical-etd-credential-registry-payload" => {
-            if args.len() != 2 {
-                eprintln!("clinical-etd-credential-registry-payload syntax: clinical-etd-credential-registry-payload <credential-registry.json>");
-                return 2;
-            }
-            let raw = match std::fs::read_to_string(&args[1]) {
-                Ok(value) => value,
-                Err(error) => { eprintln!("cannot read panel credential registry {}: {error}", args[1]); return 2; }
-            };
-            match clinical_etd_authority::credential_registry_signing_payload_json(&raw) {
-                Ok(report) => { println!("{}", serde_json::to_string_pretty(&report).unwrap()); 0 }
-                Err(error) => { eprintln!("panel credential registry rejected: {error}"); 1 }
-            }
-        }
-        "clinical-etd-signing-payload" => {
-            if args.len() != 5 && args.len() != 6 {
-                eprintln!("clinical-etd-signing-payload syntax: clinical-etd-signing-payload <decision.json> <workspace.json> <verified-source-reports.json> <signed-credential-registry.json> [--allow-synthetic-fixtures]");
-                return 2;
-            }
-            let allow_synthetic = args.len() == 6 && args[5] == "--allow-synthetic-fixtures";
-            if args.len() == 6 && !allow_synthetic {
-                eprintln!("unsupported clinical-etd-signing-payload option {}; expected --allow-synthetic-fixtures", args[5]);
-                return 2;
-            }
-            if allow_synthetic && !cfg!(debug_assertions) {
-                eprintln!("--allow-synthetic-fixtures is disabled in optimized release builds");
-                return 2;
-            }
-            let decision_raw = match std::fs::read_to_string(&args[1]) {
-                Ok(value) => value, Err(error) => { eprintln!("cannot read EtD decision {}: {error}", args[1]); return 2; }
-            };
-            let workspace_raw = match std::fs::read_to_string(&args[2]) {
-                Ok(value) => value, Err(error) => { eprintln!("cannot read clinical workspace {}: {error}", args[2]); return 2; }
-            };
-            let reports_raw = match std::fs::read_to_string(&args[3]) {
-                Ok(value) => value, Err(error) => { eprintln!("cannot read verified source reports {}: {error}", args[3]); return 2; }
-            };
-            let envelope_raw = match std::fs::read_to_string(&args[4]) {
-                Ok(value) => value, Err(error) => { eprintln!("cannot read signed panel credential registry {}: {error}", args[4]); return 2; }
-            };
-            let disease_registry_path = engine_dir.join("corpus/disease_research_targets.json");
-            let disease_registry_raw = match std::fs::read_to_string(&disease_registry_path) {
-                Ok(value) => value, Err(error) => { eprintln!("cannot read disease registry {}: {error}", disease_registry_path.display()); return 2; }
-            };
-            let authority_public_key = authority::trusted_public_key_pem();
-            match clinical_etd_authority::create_signing_challenge_json(
-                &decision_raw, &workspace_raw, &reports_raw, &disease_registry_raw,
-                &envelope_raw, &authority_public_key, allow_synthetic
-            ) {
-                Ok(report) => { println!("{}", serde_json::to_string_pretty(&report).unwrap()); 0 }
-                Err(error) => { eprintln!("EtD member signing challenge rejected: {error}"); 1 }
-            }
-        }
-        "clinical-etd-signature-verify" | "clinical-etd-approve" => {
-            if args.len() != 6 && args.len() != 7 {
-                eprintln!("{command} syntax: {command} <decision.json> <workspace.json> <verified-source-reports.json> <signed-credential-registry.json> <member-signature-bundle.json> [--allow-synthetic-fixtures]");
-                return 2;
-            }
-            let allow_synthetic = args.len() == 7 && args[6] == "--allow-synthetic-fixtures";
-            if args.len() == 7 && !allow_synthetic {
-                eprintln!("unsupported {command} option {}; expected --allow-synthetic-fixtures", args[6]);
-                return 2;
-            }
-            if allow_synthetic && !cfg!(debug_assertions) {
-                eprintln!("--allow-synthetic-fixtures is disabled in optimized release builds");
-                return 2;
-            }
-            let decision_raw = match std::fs::read_to_string(&args[1]) {
-                Ok(value) => value, Err(error) => { eprintln!("cannot read EtD decision {}: {error}", args[1]); return 2; }
-            };
-            let workspace_raw = match std::fs::read_to_string(&args[2]) {
-                Ok(value) => value, Err(error) => { eprintln!("cannot read clinical workspace {}: {error}", args[2]); return 2; }
-            };
-            let reports_raw = match std::fs::read_to_string(&args[3]) {
-                Ok(value) => value, Err(error) => { eprintln!("cannot read verified source reports {}: {error}", args[3]); return 2; }
-            };
-            let envelope_raw = match std::fs::read_to_string(&args[4]) {
-                Ok(value) => value, Err(error) => { eprintln!("cannot read signed panel credential registry {}: {error}", args[4]); return 2; }
-            };
-            let bundle_raw = match std::fs::read_to_string(&args[5]) {
-                Ok(value) => value, Err(error) => { eprintln!("cannot read panel signature bundle {}: {error}", args[5]); return 2; }
-            };
-            let disease_registry_path = engine_dir.join("corpus/disease_research_targets.json");
-            let disease_registry_raw = match std::fs::read_to_string(&disease_registry_path) {
-                Ok(value) => value, Err(error) => { eprintln!("cannot read disease registry {}: {error}", disease_registry_path.display()); return 2; }
-            };
-            let authority_public_key = authority::trusted_public_key_pem();
-            let record = match clinical_etd_authority::verify_signed_etd_decision_json(
-                &decision_raw, &workspace_raw, &reports_raw, &disease_registry_raw,
-                &envelope_raw, &bundle_raw, &authority_public_key, allow_synthetic
-            ) {
-                Ok(value) => value,
-                Err(error) => { eprintln!("EtD panel signature verification failed: {error}"); return 1; }
-            };
-            if command == "clinical-etd-signature-verify" {
-                println!("{}", serde_json::to_string_pretty(&record).unwrap());
-                return 0;
-            }
-            let chain_digest = match ledger.record_clinical_etd_panel_decision(
-                &record, &authority_public_key, allow_synthetic
-            ) {
-                Ok(value) => value,
-                Err(error) => { eprintln!("EtD signed decision ledger append failed: {error}"); return 1; }
-            };
-            let mut persisted_record = record;
-            persisted_record["approval_ledger"] = serde_json::json!({
-                "status": "ETD_PANEL_APPROVAL_APPENDED",
-                "chain_sha256": chain_digest,
-                "integrity_status": "SIGNED_RECORD_AND_CHAIN_VERIFIED"
-            });
-            println!("{}", serde_json::to_string_pretty(&persisted_record).unwrap());
-            0
-        }
-        "clinical-etd-approval-list" => {
-            if args.len() > 3 {
-                eprintln!("clinical-etd-approval-list syntax: clinical-etd-approval-list [1..100] [--allow-synthetic-fixtures]");
-                return 2;
-            }
-            let mut limit = 10usize;
-            let mut allow_synthetic = false;
-            for argument in args.iter().skip(1) {
-                if argument == "--allow-synthetic-fixtures" {
-                    allow_synthetic = true;
-                } else if let Ok(parsed) = argument.parse::<usize>() {
-                    limit = parsed;
-                } else {
-                    eprintln!("unsupported clinical-etd-approval-list argument {argument}");
-                    return 2;
-                }
-            }
-            if !(1..=100).contains(&limit) {
-                eprintln!("clinical-etd-approval-list limit must be 1..=100");
-                return 2;
-            }
-            if allow_synthetic && !cfg!(debug_assertions) {
-                eprintln!("--allow-synthetic-fixtures is disabled in optimized release builds");
-                return 2;
-            }
-            let authority_public_key = authority::trusted_public_key_pem();
-            if let Err(error) = ledger.verify_clinical_etd_panel_decision_chain(&authority_public_key, allow_synthetic) {
-                eprintln!("EtD panel approval chain verification failed: {error}");
-                return 1;
-            }
-            match ledger.clinical_etd_panel_decisions(limit) {
-                Ok(records) => {
-                    println!("{}", serde_json::to_string_pretty(&serde_json::json!({
-                        "count": records.len(),
-                        "records": records,
-                        "integrity_status": "ETD_PANEL_APPROVAL_CHAIN_VALID"
-                    })).unwrap());
-                    0
-                }
-                Err(error) => { eprintln!("cannot read EtD panel approval history: {error}"); 1 }
-            }
-        }
-        "clinical-etd-approval-checkpoint-payload" => {
-            if args.len() != 1 {
-                eprintln!("clinical-etd-approval-checkpoint-payload accepts no arguments");
-                return 2;
-            }
-            match ledger.clinical_etd_panel_approval_checkpoint(&authority::trusted_public_key_pem(), false) {
-                Ok(payload) => {
-                    match serde_json::to_string(&payload) {
-                        Ok(canonical) => { println!("{canonical}"); 0 }
-                        Err(error) => { eprintln!("cannot encode EtD approval WORM checkpoint: {error}"); 1 }
-                    }
-                }
-                Err(error) => { eprintln!("cannot create EtD approval WORM checkpoint: {error}"); 1 }
-            }
-        }
-        "clinical-etd-approval-checkpoint-prefix-verify" => {
-            if args.len() != 2 {
-                eprintln!("clinical-etd-approval-checkpoint-prefix-verify syntax: clinical-etd-approval-checkpoint-prefix-verify <signed-worm-checkpoint.json>");
-                return 2;
-            }
-            let raw = match std::fs::read_to_string(&args[1]) {
-                Ok(value) => value,
-                Err(error) => { eprintln!("cannot read EtD WORM checkpoint {}: {error}", args[1]); return 2; }
-            };
-            let checkpoint: serde_json::Value = match serde_json::from_str(&raw) {
-                Ok(value) => value,
-                Err(error) => { eprintln!("invalid EtD WORM checkpoint JSON: {error}"); return 1; }
-            };
-            match ledger.matches_clinical_etd_panel_approval_checkpoint_prefix(
-                &checkpoint, &authority::trusted_public_key_pem(), false
-            ) {
-                Ok(true) => { println!("ETD_PANEL_APPROVAL_WORM_PREFIX_VALID"); 0 }
-                Ok(false) => { eprintln!("local EtD approval chain is not an append-only extension of the external WORM checkpoint; rollback or mutation detected"); 1 }
-                Err(error) => { eprintln!("EtD approval WORM prefix verification failed: {error}"); 1 }
-            }
-        }
-        "clinical-etd-approval-verify" => {
-            if args.len() > 2 {
-                eprintln!("clinical-etd-approval-verify syntax: clinical-etd-approval-verify [--allow-synthetic-fixtures]");
-                return 2;
-            }
-            let allow_synthetic = args.len() == 2 && args[1] == "--allow-synthetic-fixtures";
-            if args.len() == 2 && !allow_synthetic {
-                eprintln!("unsupported clinical-etd-approval-verify option {}; expected --allow-synthetic-fixtures", args[1]);
-                return 2;
-            }
-            if allow_synthetic && !cfg!(debug_assertions) {
-                eprintln!("--allow-synthetic-fixtures is disabled in optimized release builds");
-                return 2;
-            }
-            match ledger.verify_clinical_etd_panel_decision_chain(&authority::trusted_public_key_pem(), allow_synthetic) {
-                Ok(count) => {
-                    println!("{}", serde_json::to_string_pretty(&serde_json::json!({
-                        "status": "ETD_PANEL_APPROVAL_CHAIN_VALID",
-                        "verified_decisions": count,
-                        "identity_boundary": "ENROLLED_KEY_CONTROL_VERIFIED; CIVIL_IDENTITY_DEPENDS_ON_EXTERNAL_ENROLLMENT"
-                    })).unwrap());
-                    0
-                }
-                Err(error) => { eprintln!("EtD panel approval chain verification failed: {error}"); 1 }
-            }
-        }
-        "clinical-etd-validate" => {
-            if args.len() != 4 && args.len() != 5 {
-                eprintln!("clinical-etd-validate syntax: clinical-etd-validate <decision.json> <workspace.json> <verified-source-reports.json> [--allow-synthetic-fixtures]");
-                return 2;
-            }
-            let allow_synthetic = args.len() == 5 && args[4] == "--allow-synthetic-fixtures";
-            if args.len() == 5 && !allow_synthetic {
-                eprintln!("unsupported clinical-etd-validate option {}; expected --allow-synthetic-fixtures", args[4]);
-                return 2;
-            }
-            if allow_synthetic && !cfg!(debug_assertions) {
-                eprintln!("--allow-synthetic-fixtures is disabled in optimized release builds");
-                return 2;
-            }
-            let decision_raw = match std::fs::read_to_string(&args[1]) {
-                Ok(value) => value,
-                Err(error) => { eprintln!("cannot read EtD decision {}: {error}", args[1]); return 2; }
-            };
-            let workspace_raw = match std::fs::read_to_string(&args[2]) {
-                Ok(value) => value,
-                Err(error) => { eprintln!("cannot read clinical workspace {}: {error}", args[2]); return 2; }
-            };
-            let reports_raw = match std::fs::read_to_string(&args[3]) {
-                Ok(value) => value,
-                Err(error) => { eprintln!("cannot read verified source reports {}: {error}", args[3]); return 2; }
-            };
-            let registry_path = engine_dir.join("corpus/disease_research_targets.json");
-            let registry_raw = match std::fs::read_to_string(&registry_path) {
-                Ok(value) => value,
-                Err(error) => { eprintln!("cannot read disease/target/source registry {}: {error}", registry_path.display()); return 2; }
-            };
-            match clinical_etd::validate_clinical_etd_json(
-                &decision_raw, &workspace_raw, &registry_raw, &reports_raw, allow_synthetic
-            ) {
-                Ok(report) => { println!("{}", serde_json::to_string_pretty(&report).unwrap()); 0 }
-                Err(error) => { eprintln!("clinical EtD decision rejected: {error}"); 1 }
-            }
         }
         "clinical-research-workspace" => {
             if args.len() != 3 {
@@ -1090,8 +770,7 @@ fn run_cli() -> i32 {
                 Ok((record_sha256, report)) => {
                     println!("{}", serde_json::to_string_pretty(&serde_json::json!({
                         "record_sha256": record_sha256, "claim": claim, "report": report,
-                        "human_disposition": "PENDING",
-                        "note": "Runtime enforcement remains UNKNOWN until a capability-specific host probe is recorded."
+                                "note": "Runtime enforcement remains UNKNOWN until a capability-specific host probe is recorded."
                     })).expect("serialize sequence assurance bridge result"));
                     if report.status == capability_assurance::AssuranceStatus::Pass { 0 } else { 1 }
                 }
@@ -1115,8 +794,7 @@ fn run_cli() -> i32 {
                 Ok((record_sha256, report)) => {
                     println!("{}", serde_json::to_string_pretty(&serde_json::json!({
                         "record_sha256": record_sha256, "claim": claim, "report": report,
-                        "human_disposition": "PENDING",
-                        "note": "This validates source packet integrity and appraisal structure/binding, not clinical truth, independent RoB/GRADE judgement, publisher authentication, extraction fidelity, or runtime enforcement."
+                                "note": "This validates source packet integrity and appraisal structure/binding, not clinical truth, independent RoB/GRADE judgement, publisher authentication, extraction fidelity, or runtime enforcement."
                     })).expect("serialize clinical assurance bridge result"));
                     if report.status == capability_assurance::AssuranceStatus::Pass { 0 } else { 1 }
                 }
@@ -1141,8 +819,7 @@ fn run_cli() -> i32 {
                     println!("{}", serde_json::to_string_pretty(&serde_json::json!({
                         "record_sha256": record_sha256,
                         "report": report,
-                        "human_disposition": "PENDING",
-                        "note": "Technical assurance is not human acceptance."
+                                "note": "Technical assurance is not human acceptance."
                     })).expect("serialize assurance record"));
                     if report.status == capability_assurance::AssuranceStatus::Pass { 0 } else { 1 }
                 }
@@ -1171,97 +848,10 @@ fn run_cli() -> i32 {
                     println!("{}", serde_json::json!({
                         "status": "CAPABILITY_ASSURANCE_CHAIN_VALID",
                         "verified_records": count,
-                        "human_acceptance_inferred": false
                     }));
                     0
                 }
                 Err(error) => { eprintln!("capability assurance integrity verification failed: {error}"); 1 }
-            }
-        }
-        "assurance-decision-payload" => {
-            if args.len() < 4 {
-                eprintln!("assurance-decision-payload syntax: <record-sha256> <accept|reject> <rationale...>");
-                return 2;
-            }
-            let decision = match normalize_decision(&args[2]) {
-                Ok(value) => value, Err(error) => { eprintln!("{error}"); return 2; }
-            };
-            let rationale = args[3..].join(" ");
-            match make_capability_assurance_challenge(&ledger, &args[1], decision, &rationale) {
-                Ok(output) => { println!("{}", serde_json::to_string_pretty(&output).unwrap()); 0 }
-                Err(error) => { eprintln!("capability assurance decision challenge rejected: {error}"); 1 }
-            }
-        }
-        "assurance-human-accept" | "assurance-human-reject" => {
-            if args.len() < 5 {
-                eprintln!("{command} syntax: <record-sha256> <timestamp-ms> <signature-hex> <rationale...>");
-                return 2;
-            }
-            let decision = if command == "assurance-human-accept" { "ACCEPTED" } else { "REJECTED" };
-            let timestamp = match args[2].parse::<u64>() {
-                Ok(value) => value, Err(error) => { eprintln!("invalid timestamp: {error}"); return 2; }
-            };
-            let entry = match ledger.capability_assurance_entry_by_digest(&args[1]) {
-                Ok(value) => value, Err(error) => { eprintln!("{error}"); return 1; }
-            };
-            let report_bytes = match serde_json::to_vec(&entry.report) {
-                Ok(value) => value, Err(error) => { eprintln!("cannot serialize assurance report: {error}"); return 1; }
-            };
-            let decision_record = ledger::CapabilityAssuranceDecision {
-                record_sha256: args[1].clone(),
-                report_sha256: format!("{:x}", Sha256::digest(report_bytes)),
-                decision: decision.into(),
-                actor: AUTHORITY_KEY_ID.into(),
-                rationale: args[4..].join(" "),
-                created_at_unix_ms: timestamp,
-                signature_hex: args[3].clone(),
-            };
-            let trusted_key = authority::trusted_public_key_pem();
-            match ledger.record_capability_assurance_decision_signed(&decision_record, &trusted_key) {
-                Ok(decision_sha256) => {
-                    println!("{}", serde_json::to_string_pretty(&serde_json::json!({
-                        "decision": decision_record,
-                        "decision_sha256": decision_sha256,
-                        "technical_status_unchanged": entry.report.status,
-                        "human_disposition": decision,
-                        "meaning": "Signed human disposition bound to the exact assurance record and report; it does not rewrite technical evidence."
-                    })).unwrap());
-                    0
-                }
-                Err(error) => { eprintln!("signed capability assurance decision rejected: {error}"); 1 }
-            }
-        }
-        "assurance-human-list" => {
-            let limit = match args.get(1).map(|value| value.parse::<usize>()) {
-                None => 20, Some(Ok(value)) if (1..=100).contains(&value) => value,
-                _ => { eprintln!("assurance-human-list limit must be 1..100"); return 2; }
-            };
-            match ledger.capability_assurance_decisions(limit) {
-                Ok(decisions) => {
-                    println!("{}", serde_json::to_string_pretty(&serde_json::json!({
-                        "count": decisions.len(), "decisions": decisions
-                    })).unwrap());
-                    0
-                }
-                Err(error) => { eprintln!("{error}"); 1 }
-            }
-        }
-        "assurance-human-verify" => {
-            if args.len() != 1 { eprintln!("assurance-human-verify accepts no arguments"); return 2; }
-            let trusted_key = authority::trusted_public_key_pem();
-            match ledger.verify_capability_assurance_decision_chain(&trusted_key) {
-                Ok(count) => {
-                    println!("{}", serde_json::json!({
-                        "status": "CAPABILITY_ASSURANCE_HUMAN_REVIEW_CHAIN_VALID",
-                        "verified_decisions": count,
-                        "signature_policy": if count == 0 && trusted_key.trim().is_empty() { "NO_DECISIONS_YET_TRUST_ANCHOR_NOT_CONFIGURED" }
-                            else if cfg!(feature = "test-trust-anchor") { "TEST_ONLY_EPHEMERAL_ED25519_TRUST_ANCHOR" }
-                            else { "ED25519_SIGNATURES_VERIFIED" },
-                        "technical_claims_mutated": false
-                    }));
-                    0
-                }
-                Err(error) => { eprintln!("capability assurance human-review integrity verification failed: {error}"); 1 }
             }
         }
         "research-create" => {
@@ -1314,10 +904,35 @@ fn run_cli() -> i32 {
             println!("{}", serde_json::to_string_pretty(&serde_json::json!({
                 "dossier": dossier,
                 "record_sha256": record_sha256,
-                "integrity_domain": "APPEND_ONLY_SHA256_CHAIN_NOT_OWNER_SIGNED",
+                "integrity_domain": "APPEND_ONLY_SHA256_CHAIN_SHA256_ONLY",
                 "source_report_integrity": if source_report_verified { "SOURCE_ARTIFACT_SHA256_MATCHED" } else { "NOT_APPLICABLE" },
-                "human_review_required": true
+                "execution_boundary": "RESEARCH_ONLY_NO_AUTONOMOUS_WET_LAB_ANIMAL_OR_PATIENT_ACTION"
             })).expect("serialize research dossier result"));
+            0
+        }
+        "research-report" => {
+            if args.len() != 2 {
+                eprintln!("research-report syntax: research-report <dossier.json|research-create-output.json>");
+                return 2;
+            }
+            let raw = match std::fs::read(&args[1]) {
+                Ok(value) => value,
+                Err(error) => { eprintln!("cannot read research dossier report input: {error}"); return 2; }
+            };
+            let value: serde_json::Value = match serde_json::from_slice(&raw) {
+                Ok(value) => value,
+                Err(error) => { eprintln!("invalid research dossier report JSON: {error}"); return 2; }
+            };
+            let dossier_value = value.get("dossier").cloned().unwrap_or(value);
+            let dossier: ResearchDossier = match serde_json::from_value(dossier_value) {
+                Ok(value) => value,
+                Err(error) => { eprintln!("research dossier report input does not match the dossier schema: {error}"); return 2; }
+            };
+            if dossier.schema_version != 2 || dossier.dossier_id.trim().is_empty() {
+                eprintln!("unsupported research dossier schema or empty dossier_id");
+                return 2;
+            }
+            print!("{}", research_dossier_report(&dossier));
             0
         }
         "research-list" => {
@@ -1329,7 +944,7 @@ fn run_cli() -> i32 {
                 Ok(dossiers) => {
                     println!("{}", serde_json::to_string_pretty(&serde_json::json!({
                         "count": dossiers.len(), "dossiers": dossiers,
-                        "human_review_required": true
+                                        "execution_boundary": "Research computation and local recording only; no physical intervention is executed."
                     })).expect("serialize research dossier history"));
                     0
                 }
@@ -1343,78 +958,11 @@ fn run_cli() -> i32 {
                     println!("{}", serde_json::json!({
                         "status": "RESEARCH_DOSSIER_CHAIN_VALID",
                         "verified_records": count,
-                        "integrity_domain": "APPEND_ONLY_SHA256_CHAIN_NOT_OWNER_SIGNED"
+                        "integrity_domain": "APPEND_ONLY_SHA256_CHAIN_SHA256_ONLY"
                     }));
                     0
                 }
                 Err(error) => { eprintln!("research dossier integrity failure: {error}"); 1 }
-            }
-        }
-
-        "research-decision-payload" => {
-            if args.len() < 4 {
-                eprintln!("research-decision-payload syntax: <dossier-id> <accept|reject> <rationale...>");
-                return 2;
-            }
-            let decision = match normalize_decision(&args[2]) { Ok(v) => v, Err(e) => { eprintln!("{e}"); return 2; } };
-            let rationale = args[3..].join(" ");
-            match make_research_challenge(&ledger, &args[1], decision, &rationale) {
-                Ok(output) => { println!("{}", serde_json::to_string_pretty(&output).unwrap()); 0 }
-                Err(e) => { eprintln!("research decision challenge rejected: {e}"); 1 }
-            }
-        }
-        "research-accept" | "research-reject" => {
-            if args.len() < 5 {
-                eprintln!("{command} syntax: <dossier-id> <timestamp-ms> <signature-hex> <rationale...>");
-                return 2;
-            }
-            let decision = if command == "research-accept" { "ACCEPTED" } else { "REJECTED" };
-            let timestamp = match args[2].parse::<u64>() { Ok(v) => v, Err(e) => { eprintln!("invalid timestamp: {e}"); return 2; } };
-            let human_decision = ResearchHumanDecision {
-                dossier_id: args[1].clone(),
-                dossier_record_sha256: match ledger.research_dossier_record_sha256(&args[1]) {
-                    Ok(value) => value, Err(e) => { eprintln!("{e}"); return 1; }
-                },
-                decision: decision.into(), actor: AUTHORITY_KEY_ID.into(),
-                rationale: args[4..].join(" "), created_at_unix_ms: timestamp,
-                signature_hex: args[3].clone(),
-            };
-            let trusted_key = authority::trusted_public_key_pem();
-            match ledger.record_research_decision_signed(&human_decision, &trusted_key) {
-                Ok(record_sha256) => {
-                    println!("{}", serde_json::to_string_pretty(&serde_json::json!({
-                        "decision": human_decision, "record_sha256": record_sha256,
-                        "meaning": "Human acceptance/rejection of this dossier for the research ledger; not an autonomous truth claim."
-                    })).unwrap());
-                    0
-                }
-                Err(e) => { eprintln!("signed human research review rejected: {e}"); 1 }
-            }
-        }
-        "research-review-list" => {
-            let limit = match args.get(1).map(|v| v.parse::<usize>()) {
-                None => 20, Some(Ok(v)) if (1..=100).contains(&v) => v,
-                _ => { eprintln!("research-review-list limit must be 1..100"); return 2; }
-            };
-            match ledger.research_decisions(limit) {
-                Ok(decisions) => { println!("{}", serde_json::to_string_pretty(&serde_json::json!({
-                    "count": decisions.len(), "decisions": decisions
-                })).unwrap()); 0 }
-                Err(e) => { eprintln!("{e}"); 1 }
-            }
-        }
-        "research-review-verify" => {
-            if args.len() != 1 { eprintln!("research-review-verify accepts no arguments"); return 2; }
-            let trusted_key = authority::trusted_public_key_pem();
-            match ledger.verify_research_decision_chain(&trusted_key) {
-                Ok(count) => { println!("{}", serde_json::json!({
-                    "status": "RESEARCH_HUMAN_REVIEW_CHAIN_VALID",
-                    "verified_decisions": count,
-                    "signature_policy": if count == 0 && trusted_key.trim().is_empty() { "NO_DECISIONS_YET_TRUST_ANCHOR_NOT_CONFIGURED" }
-                        else if cfg!(feature = "test-trust-anchor") { "TEST_ONLY_EPHEMERAL_ED25519_TRUST_ANCHOR" }
-                        else { "ED25519_SIGNATURES_VERIFIED" }
-                })); 0 }
-                Err(e) => { eprintln!("human review integrity verification failed: {e}"); 1 }
             }
         }
 
@@ -1437,22 +985,6 @@ fn run_cli() -> i32 {
                 Err(e) => { eprintln!("ledger checkpoint failed: {e}"); 2 }
             }
         }
-        "checkpoint-sign" => {
-            if args.len() != 3 { eprintln!("checkpoint-sign syntax: checkpoint-sign <checkpoint-json-file> <encrypted-private-key-file>"); return 2; }
-            let raw = match std::fs::read(&args[1]) { Ok(v) => v, Err(e) => { eprintln!("cannot read checkpoint payload: {e}"); return 2; } };
-            let checkpoint: LedgerCheckpoint = match serde_json::from_slice(&raw) {
-                Ok(v) => v, Err(e) => { eprintln!("invalid checkpoint payload: {e}"); return 1; }
-            };
-            let canonical = match checkpoint.canonical_bytes() { Ok(v) => v, Err(e) => { eprintln!("{e}"); return 1; } };
-            if canonical != raw { eprintln!("checkpoint payload is not canonical; signing refused"); return 1; }
-            match authority::sign_payload_with_private_key(&canonical, &PathBuf::from(&args[2])) {
-                Ok(signature_hex) => {
-                    println!("{signature_hex}");
-                    0
-                }
-                Err(e) => { eprintln!("checkpoint signing failed: {e}"); 1 }
-            }
-        }
         "checkpoint-prefix-verify" => {
             if args.len() != 2 { eprintln!("checkpoint-prefix-verify syntax: checkpoint-prefix-verify <checkpoint-json-file>"); return 2; }
             let raw = match std::fs::read(&args[1]) { Ok(v) => v, Err(e) => { eprintln!("cannot read checkpoint payload: {e}"); return 2; } };
@@ -1465,49 +997,6 @@ fn run_cli() -> i32 {
                 Ok(true) => { println!("LEDGER_CHECKPOINT_PREFIX_VALID"); 0 }
                 Ok(false) => { eprintln!("local ledger is not an append-only extension of the signed checkpoint; rollback or mutation detected"); 1 }
                 Err(e) => { eprintln!("checkpoint prefix comparison failed: {e}"); 1 }            }
-        }
-        "checkpoint-verify" => {
-            if args.len() != 3 { eprintln!("checkpoint-verify syntax: checkpoint-verify <checkpoint-json-file> <signature-hex>"); return 2; }
-            let raw = match std::fs::read(&args[1]) { Ok(v) => v, Err(e) => { eprintln!("cannot read checkpoint payload: {e}"); return 2; } };
-            let checkpoint: LedgerCheckpoint = match serde_json::from_slice(&raw) {
-                Ok(v) => v, Err(e) => { eprintln!("invalid checkpoint payload: {e}"); return 1; }
-            };
-            let canonical = match checkpoint.canonical_bytes() { Ok(v) => v, Err(e) => { eprintln!("{e}"); return 1; } };
-            if canonical != raw { eprintln!("checkpoint payload is not canonical; signature verification refused"); return 1; }
-            if let Err(e) = authority::verify_signature(&canonical, &args[2]) {
-                eprintln!("checkpoint signature rejected: {e}"); return 1;
-            }
-            match ledger.matches_checkpoint(&checkpoint) {
-                Ok(true) => { println!("LEDGER_CHECKPOINT_VALID"); 0 }
-                Ok(false) => { eprintln!("ledger state differs from signed checkpoint; tampering, rollback, or post-checkpoint writes detected"); 1 }
-                Err(e) => { eprintln!("checkpoint comparison failed: {e}"); 1 }
-            }
-        }
-        "decision-payload" => {
-            if args.len() < 4 { eprintln!("decision-payload syntax: decision-payload <run-id> <accept|reject> <rationale...>"); return 2; }
-            let decision = match normalize_decision(&args[2]) { Ok(v) => v, Err(e) => { eprintln!("{e}"); return 2; } };
-            let rationale = args[3..].join(" ");
-            match make_challenge(&ledger, &engine_dir, &args[1], decision, &rationale) {
-                Ok(output) => { println!("{}", serde_json::to_string_pretty(&output).unwrap()); 0 }
-                Err(e) => { eprintln!("decision challenge rejected: {e}"); 1 }
-            }
-        }
-        "accept" | "reject" => {
-            if args.len() < 5 { eprintln!("{command} syntax: {command} <run-id> <timestamp-ms> <signature-hex> <rationale...>"); return 2; }
-            let decision = if command == "accept" { "ACCEPTED" } else { "REJECTED" };
-            let timestamp = match args[2].parse::<u64>() { Ok(v) => v, Err(e) => { eprintln!("invalid timestamp: {e}"); return 2; } };
-            let rationale = args[4..].join(" ");
-            let report = match ledger.report(&args[1]) { Ok(r) => r, Err(e) => { eprintln!("{e}"); return 1; } };
-            let current = match artifact_digest(&engine_dir) { Ok(v) => v, Err(e) => { eprintln!("{e}"); return 1; } };
-            if current != report.source_sha256 { eprintln!("current artifact differs from verified run; decision rejected"); return 1; }
-            let report_digest = match report_sha256(&report) { Ok(v) => v, Err(e) => { eprintln!("{e}"); return 1; } };
-            let human_decision = HumanDecision { run_id: args[1].clone(), decision: decision.into(),
-                actor: AUTHORITY_KEY_ID.into(), rationale, created_at_unix_ms: timestamp,
-                source_sha256: report.source_sha256, statement_sha256: report.statement_sha256, report_sha256: report_digest, signature_hex: args[3].clone() };
-            match ledger.decide_signed(&human_decision, &current) {
-                Ok(()) => { println!("{}", serde_json::to_string_pretty(&human_decision).unwrap()); 0 }
-                Err(e) => { eprintln!("signed decision rejected: {e}"); 1 }
-            }
         }
         _ => { print_usage(); 2 }
     }
@@ -1602,27 +1091,6 @@ fn find_engine_dir(start: &std::path::Path) -> Result<PathBuf, String> {
     Err(format!("no MIZAN engine root found from {}; set MIZAN_HOME to the engine directory", start.display()))
 }
 
-fn normalize_decision(value: &str) -> Result<&'static str, String> {
-    match value.to_ascii_lowercase().as_str() {
-        "accept" | "accepted" => Ok("ACCEPTED"),
-        "reject" | "rejected" => Ok("REJECTED"),
-        _ => Err("decision must be accept or reject".into()),
-    }
-}
-
-fn make_challenge(ledger: &Ledger, engine_dir: &std::path::Path, run_id: &str, decision: &str, rationale: &str)
-    -> Result<DecisionChallengeOutput, String> {
-    if rationale.trim().is_empty() { return Err("rationale is mandatory".into()); }
-    let report = ledger.report(run_id)?;
-    if decision == "ACCEPTED" && !report.status.is_proven() { return Err("only FORMALLY_PROVEN runs can be accepted".into()); }
-    let current = artifact_digest(engine_dir)?;
-    if current != report.source_sha256 { return Err("current artifact differs from verified run".into()); }
-    let created_at_unix_ms = now_unix_ms();
-    let report_digest = report_sha256(&report)?;
-    let bytes = payload_bytes(run_id, decision, rationale, created_at_unix_ms, &report.source_sha256, &report.config_sha256, &report.statement_sha256, &report_digest)?;
-    Ok(DecisionChallengeOutput { created_at_unix_ms, payload: String::from_utf8(bytes.clone()).unwrap(), payload_hex: hex_encode(&bytes) })
-}
-
 #[cfg(test)]
 mod path_tests {
     use super::*;
@@ -1651,7 +1119,7 @@ mod path_tests {
 
     #[test]
     fn discovers_engine_root_from_nested_runtime_directory() {
-        let root = std::env::temp_dir().join(format!("mizan-engine-root-{}", now_unix_ms()));
+        let root = std::env::temp_dir().join(format!("mizan-engine-root-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis()));
         let nested = root.join("target").join("debug");
         std::fs::create_dir_all(&nested).unwrap();
         std::fs::write(root.join("mizan.toml"), "[project]").unwrap();
@@ -1661,65 +1129,21 @@ mod path_tests {
     }
 }
 
-fn make_capability_assurance_challenge(
-    ledger: &Ledger, record_sha256: &str, decision: &str, rationale: &str,
-) -> Result<DecisionChallengeOutput, String> {
-    if rationale.trim().is_empty() {
-        return Err("human decision rationale is mandatory".into());
-    }
-    let entry = ledger.capability_assurance_entry_by_digest(record_sha256)?;
-    if decision == "ACCEPTED" && entry.report.status != capability_assurance::AssuranceStatus::Pass {
-        return Err("ACCEPTED is permitted only when technical assurance status is PASS".into());
-    }
-    let report_bytes = serde_json::to_vec(&entry.report)
-        .map_err(|e| format!("cannot serialize assurance report digest: {e}"))?;
-    let report_sha256 = format!("{:x}", Sha256::digest(report_bytes));
-    let created_at_unix_ms = now_unix_ms();
-    let bytes = authority::capability_assurance_decision_payload_bytes(
-        record_sha256, &report_sha256, decision, rationale, created_at_unix_ms
-    )?;
-    Ok(DecisionChallengeOutput {
-        created_at_unix_ms,
-        payload: String::from_utf8(bytes.clone()).map_err(|e| e.to_string())?,
-        payload_hex: hex_encode(&bytes),
-    })
-}
-
-fn make_research_challenge(
-    ledger: &Ledger, dossier_id: &str, decision: &str, rationale: &str,
-) -> Result<DecisionChallengeOutput, String> {
-    if rationale.trim().is_empty() { return Err("human review rationale is mandatory".into()); }
-    let dossier_record_sha256 = ledger.research_dossier_record_sha256(dossier_id)?;
-    let created_at_unix_ms = now_unix_ms();
-    let bytes = authority::research_decision_payload_bytes(
-        dossier_id, &dossier_record_sha256, decision, rationale, created_at_unix_ms
-    )?;
-    Ok(DecisionChallengeOutput {
-        created_at_unix_ms,
-        payload: String::from_utf8(bytes.clone()).map_err(|e| e.to_string())?,
-        payload_hex: hex_encode(&bytes),
-    })
-}
-
 fn print_usage() {
     println!("MIZAN — offline-first formal reasoning engine\n\
       Commands:\n\
         mizan verify\n\
         mizan history [1..100]\n\
         mizan discover-sequence CSV\n\
-        mizan discover-prove-sequence CSV [--human]\\n\\
+        mizan discover-prove-sequence CSV\\n\\
         mizan explain-sequence CSV\n\
         mizan candidates [1..100]\n\
         mizan proofs [1..100]\n\
-        mizan research-create DOSSIER_INPUT_JSON\n\
+        mizan research-create DOSSIER_INPUT_JSON [SOURCE_REPORT_JSON]\n\
+        mizan research-report DOSSIER_JSON|RESEARCH_CREATE_OUTPUT_JSON\n\
         mizan research-list [1..100]\n\
         mizan research-verify\n\
         mizan checkpoint-payload\n\
-        mizan checkpoint-sign CHECKPOINT_JSON_FILE ENCRYPTED_PRIVATE_KEY_FILE\n\
-        mizan checkpoint-verify CHECKPOINT_JSON_FILE SIGNATURE_HEX\n\\
-        mizan decision-payload RUN_ID accept|reject RATIONALE...\n\
-        mizan accept RUN_ID TIMESTAMP_MS SIGNATURE_HEX RATIONALE...\n\
-        mizan reject RUN_ID TIMESTAMP_MS SIGNATURE_HEX RATIONALE...\n\
         mizan help");
     println!("        mizan research-sequence CSV ARTIFACT_JSON");
     println!("        mizan verify-sequence-artifact ARTIFACT_JSON");
@@ -1738,26 +1162,15 @@ fn print_usage() {
     println!("        mizan drug-discovery-integrate COMPUTATIONAL_REPORT_JSON");
     println!("        mizan clinical-evidence-assess RECORDS_JSON");
     println!("        mizan clinical-source-verify PACKET_JSON ORIGINAL_BYTES EXTRACTED_TEXT");
-    println!("        mizan clinical-source-attestation-challenge VERIFIED_REPORTS_JSON SIGNER_ID");
-    println!("        mizan clinical-source-attestation-verify SIGNED_REPORTS_ENVELOPE_JSON");
     println!("        mizan research-methodology RESEARCH_INPUT_JSON");
     println!("        mizan causal-review CAUSAL_MODEL_JSON");
-    println!("        mizan clinical-appraisal-bind-verify <AUTO|ROB_2|ROBINS_I|GRADE> ASSESSMENT REGISTRY VERIFIED_SOURCE_REPORTS [--allow-synthetic-fixtures]");
+    println!("        mizan clinical-appraisal-bind-verify <AUTO|ROB_2|ROBINS_I|GRADE> ASSESSMENT REGISTRY VERIFIED_SOURCE_REPORTS");
     println!("        mizan clinical-rob2-validate ASSESSMENT_JSON");
     println!("        mizan clinical-robins-i-validate ASSESSMENT_JSON REGISTRY_JSON");
     println!("        mizan clinical-grade-validate ASSESSMENT_JSON");
-    println!("        mizan clinical-grade-derive ASSESSMENT_JSON VERIFIED_SOURCE_REPORTS_JSON [--allow-synthetic-fixtures]");
+    println!("        mizan clinical-grade-derive ASSESSMENT_JSON VERIFIED_SOURCE_REPORTS_JSON");
     println!("        mizan clinical-study-data-extraction-validate EXTRACTION_JSON SCREENING_RECONCILIATION_REPORT_JSON VERIFIED_SOURCE_REPORTS_JSON");
     println!("        mizan clinical-research-pipeline BUNDLE_JSON VERIFIED_SOURCE_REPORTS_JSON OUTPUT_ARTIFACT_JSON");
-    println!("        mizan clinical-etd-validate DECISION_JSON WORKSPACE_JSON VERIFIED_SOURCE_REPORTS_JSON [--allow-synthetic-fixtures]");
-    println!("        mizan clinical-etd-credential-registry-payload CREDENTIAL_REGISTRY_JSON");
-    println!("        mizan clinical-etd-signing-payload DECISION WORKSPACE SOURCE_REPORTS SIGNED_CREDENTIAL_REGISTRY [--allow-synthetic-fixtures]");
-    println!("        mizan clinical-etd-signature-verify DECISION WORKSPACE SOURCE_REPORTS SIGNED_CREDENTIAL_REGISTRY SIGNATURE_BUNDLE [--allow-synthetic-fixtures]");
-    println!("        mizan clinical-etd-approve DECISION WORKSPACE SOURCE_REPORTS SIGNED_CREDENTIAL_REGISTRY SIGNATURE_BUNDLE [--allow-synthetic-fixtures]");
-    println!("        mizan clinical-etd-approval-list [1..100] [--allow-synthetic-fixtures]");
-    println!("        mizan clinical-etd-approval-verify [--allow-synthetic-fixtures]");
-    println!("        mizan clinical-etd-approval-checkpoint-payload");
-    println!("        mizan clinical-etd-approval-checkpoint-prefix-verify SIGNED_WORM_CHECKPOINT_JSON");
     println!("        mizan clinical-research-workspace WORKSPACE_JSON VERIFIED_SOURCE_REPORTS_JSON");
     println!("        mizan systematic-review-prisma-validate REVIEW_FLOW_JSON");
     println!("        mizan systematic-review-reconciliation-validate RECONCILIATION_JSON");
@@ -1766,19 +1179,9 @@ fn print_usage() {
     println!("        mizan corpus-import MANIFEST_JSON CHUNKS_JSONL");
     println!("        mizan corpus-search TEXT [LIMIT]");
     println!("        mizan corpus-stats");
-    println!("        mizan research-decision-payload DOSSIER_ID accept|reject RATIONALE...");
-    println!("        mizan research-accept DOSSIER_ID TIMESTAMP_MS SIGNATURE_HEX RATIONALE...");
-    println!("        mizan research-reject DOSSIER_ID TIMESTAMP_MS SIGNATURE_HEX RATIONALE...");
-    println!("        mizan research-review-list [1..100]");
     println!("        mizan assurance-bridge-sequence ARTIFACT_JSON");
     println!("        mizan assurance-bridge-clinical TOOL ASSESSMENT_JSON PACKET_JSON ORIGINAL_BYTES EXTRACTED_TEXT");
     println!("        mizan assurance-record CLAIM_JSON");
     println!("        mizan assurance-list [1..100]");
     println!("        mizan assurance-verify");
-    println!("        mizan assurance-decision-payload RECORD_SHA256 accept|reject RATIONALE...");
-    println!("        mizan assurance-human-accept RECORD_SHA256 TIMESTAMP_MS SIGNATURE_HEX RATIONALE...");
-    println!("        mizan assurance-human-reject RECORD_SHA256 TIMESTAMP_MS SIGNATURE_HEX RATIONALE...");
-    println!("        mizan assurance-human-list [1..100]");
-    println!("        mizan assurance-human-verify");
-    println!("        mizan research-review-verify");
 }

@@ -23,13 +23,13 @@ The CI acceptance step runs `assurance-verify` immediately before and after the 
 
 ## Positive-path limitation
 
-This repository currently has synthetic source-verification fixtures, while the production pipeline deliberately calls the extraction and workspace validators with synthetic-fixture bypass disabled. The existing CI therefore does not yet have a legitimate, human-reviewed source packet suitable for a successful production-path pipeline run. This package does not weaken that gate or relabel synthetic data as clinical evidence.
+This repository currently has synthetic source-verification fixtures, while the production pipeline deliberately calls the extraction and workspace validators with synthetic-fixture bypass disabled. The existing CI therefore does not yet have a rights-cleared, source-authenticated primary-source packet suitable for a successful production-path pipeline run. This package does not weaken that gate or relabel synthetic data as clinical evidence.
 
-A positive-path end-to-end acceptance test remains pending until a properly rights-cleared and human-reviewed primary-source packet, compatible PRISMA decisions, dual extraction, and matching workspace inputs are available. Until then, this CI step proves CLI dispatch and fail-closed schema rejection only; it does not prove a successful clinical pipeline execution.
+A positive-path end-to-end acceptance test remains pending until a properly rights-cleared and source-authenticated primary-source packet, compatible PRISMA decisions, dual extraction, and matching workspace inputs are available. Until then, this CI step proves CLI dispatch and fail-closed schema rejection only; it does not prove a successful clinical pipeline execution.
 
-## Authority and assurance
+## Research execution and assurance
 
-No capability assurance record is created for a rejected bundle, no output artifact is accepted, and no human disposition is inferred. Formalization and runtime enforcement remain outside this pipeline's demonstrated scope.
+No capability assurance record is created for a rejected bundle, no output artifact is accepted, and no approval state is emitted. Formalization and runtime enforcement remain outside this pipeline's demonstrated scope.
 
 ## Artifact and ledger publication ordering
 

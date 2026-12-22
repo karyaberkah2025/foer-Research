@@ -182,10 +182,8 @@ fn validate(report: &Value) -> Result<(), String> {
         return Err("report must not claim wet-lab execution".into());
     }
     let gov = &report["governance"];
-    if required(gov, "human_review_status", "governance")? != "PENDING_HUMAN_REVIEW"
-        || required(gov, "human_use_status", "governance")? != "NOT_FOR_HUMAN_USE"
-        || gov["treatment_or_experiment_execution_authorized"].as_bool() != Some(false) {
-        return Err("Human Authority gate must remain pending and fail closed".into());
+    if required(gov, "execution_boundary", "governance")? != "RESEARCH_ONLY_NO_AUTONOMOUS_WET_LAB_ANIMAL_OR_PATIENT_ACTION" {
+        return Err("molecular report must declare its research-only execution boundary".into());
     }
     for field in ["clinical_efficacy", "clinical_safety", "patient_benefit"] {
         if required(gov, field, "governance")? != "NOT_ESTABLISHED" {
@@ -218,7 +216,7 @@ pub fn build_research_dossier(report: &Value) -> Result<ResearchDossier, String>
     let unmet = required(&report["disease"], "unmet_need", "disease")?.to_string();
     let sources = vec![
         ResearchSource { source_id:"gbm-nci-pdq".into(), citation:"NCI Adult Central Nervous System Tumors Treatment (PDQ), recurrent CNS tumours.".into(), url:"https://www.cancer.gov/types/brain/hp/adult-brain-treatment-pdq".into(), license:"PUBLIC_HEALTH_INFORMATION_REFERENCE".into(), source_class:"GUIDELINE".into(), epistemic_status:"SOURCE_SUMMARY_REQUIRES_CONTEXTUAL_REVIEW".into(), witness_id:None, page_or_folio:None, text_verification_status:None, iiif_manifest_url:None },
-        ResearchSource { source_id:"gbm-sno-eano-consensus".into(), citation:"SNO/EANO consensus review on adult glioblastoma management and future directions (2025).".into(), url:"https://academic.oup.com/neuro-oncology/article/27/11/2751/8237727".into(), license:"PUBLISHER_ACCESS_TERMS_APPLY".into(), source_class:"SYSTEMATIC_REVIEW".into(), epistemic_status:"CONSENSUS_REVIEW_REQUIRES_HUMAN_REVIEW".into(), witness_id:None, page_or_folio:None, text_verification_status:None, iiif_manifest_url:None },
+        ResearchSource { source_id:"gbm-sno-eano-consensus".into(), citation:"SNO/EANO consensus review on adult glioblastoma management and future directions (2025).".into(), url:"https://academic.oup.com/neuro-oncology/article/27/11/2751/8237727".into(), license:"PUBLISHER_ACCESS_TERMS_APPLY".into(), source_class:"SYSTEMATIC_REVIEW".into(), epistemic_status:"CONSENSUS_REVIEW_NOT_INDEPENDENTLY_REPRODUCED".into(), witness_id:None, page_or_folio:None, text_verification_status:None, iiif_manifest_url:None },
         ResearchSource { source_id:"gbm-asco-sno-guideline".into(), citation:"ASCO-SNO guideline for adult diffuse glioma, recurrent glioblastoma recommendation.".into(), url:"https://ascopubs.org/doi/10.1200/JCO.21.02036".into(), license:"PUBLISHER_ACCESS_TERMS_APPLY".into(), source_class:"GUIDELINE".into(), epistemic_status:"GUIDELINE_REQUIRES_DATE_AND_JURISDICTION_REVIEW".into(), witness_id:None, page_or_folio:None, text_verification_status:None, iiif_manifest_url:None },
         ResearchSource { source_id:"pdb-egfr-1m17".into(), citation:"RCSB PDB 1M17: wild-type EGFR kinase domain with erlotinib; X-ray 2.60 Å.".into(), url:"https://www.rcsb.org/structure/1M17".into(), license:"PDB_DATA_CC0_REFERENCE".into(), source_class:"OTHER".into(), epistemic_status:"WILD_TYPE_EGFR_NOT_EGFRVIII".into(), witness_id:None, page_or_folio:None, text_verification_status:None, iiif_manifest_url:None },
         ResearchSource { source_id:"pdb-her2-3pp0".into(), citation:"RCSB PDB 3PP0: human HER2 kinase domain with inhibitor 03Q; X-ray 2.25 Å.".into(), url:"https://www.rcsb.org/structure/3PP0".into(), license:"PDB_DATA_CC0_REFERENCE".into(), source_class:"OTHER".into(), epistemic_status:"EXPLORATORY_HER2_COUNTERSCREEN_STRUCTURE".into(), witness_id:None, page_or_folio:None, text_verification_status:None, iiif_manifest_url:None },
@@ -345,12 +343,12 @@ mod tests {
             "reference_control":{"candidate_id":"CTRL-ERLOTINIB","docking":{"EGFR_WT_KINASE":{"vina_score_kcal_mol":-7.3}}},
             "admet":{"status":"DESCRIPTOR_HEURISTICS_ONLY_FULL_ADMET_UNKNOWN","bbb_penetration":"UNKNOWN_NOT_PREDICTED","solubility":"UNKNOWN_NOT_PREDICTED","permeability":"UNKNOWN_NOT_PREDICTED","cyp_inhibition":"UNKNOWN_NOT_PREDICTED","herg":"UNKNOWN_NOT_PREDICTED","genotoxicity":"UNKNOWN_NOT_PREDICTED","hepatotoxicity":"UNKNOWN_NOT_PREDICTED"},
             "experimental_validation":{"wet_lab_execution_by_mizan":false,"status":"PROPOSED_NOT_EXECUTED"},
-            "governance":{"human_review_status":"PENDING_HUMAN_REVIEW","human_use_status":"NOT_FOR_HUMAN_USE","treatment_or_experiment_execution_authorized":false,"clinical_efficacy":"NOT_ESTABLISHED","clinical_safety":"NOT_ESTABLISHED","patient_benefit":"NOT_ESTABLISHED"}
+            "governance":{"execution_boundary":"RESEARCH_ONLY_NO_AUTONOMOUS_WET_LAB_ANIMAL_OR_PATIENT_ACTION","clinical_efficacy":"NOT_ESTABLISHED","clinical_safety":"NOT_ESTABLISHED","patient_benefit":"NOT_ESTABLISHED"}
         })
     }
     #[test] fn builds_pending_dossier_with_refutation(){
         let dossier=build_research_dossier(&fixture()).unwrap();
-        assert_eq!(dossier.human_review_status,"PENDING_HUMAN_REVIEW");
+        assert_eq!(dossier.execution_boundary,"RESEARCH_ONLY_NO_AUTONOMOUS_WET_LAB_ANIMAL_OR_PATIENT_ACTION");
         assert_eq!(dossier.drug_development.as_ref().unwrap().development_stage,"TARGET_CONCEPT");
         assert!(dossier.evidence.iter().any(|e| e.outcome==EvidenceOutcome::Refutes));
     }

@@ -41,11 +41,18 @@ DEFAULT_PROBLEMS = [
         "statement": "∀ n : Nat, Nat.choose n 0 = 1",
         "description": "The zeroth binomial coefficient is one.",
     },
+    {
+        "problem_id": "general-propositional-identity",
+        "domain": "general",
+        "statement": "∀ P : Prop, P → P",
+        "description": "A proposition implies itself; general-purpose proof-search smoke test.",
+    },
 ]
 TACTIC_PORTFOLIOS = {
     "number_theory": ["omega", "norm_num", "simp", "decide", "aesop"],
     "algebra": ["ring", "nlinarith", "linarith", "norm_num", "simp", "aesop"],
     "combinatorics": ["simp", "omega", "norm_num", "aesop", "decide"],
+    "general": ["simp", "aesop", "decide", "omega", "norm_num", "ring", "linarith", "nlinarith"],
 }
 FORBIDDEN_STATEMENT_TOKENS = re.compile(
     r"\b(?:by|sorry|admit|axiom|theorem|lemma|example|unsafe|run_tac|elab|macro|eval|where|termination_by)\b",
@@ -360,15 +367,15 @@ def run_discovery(problems: list[dict[str, str]], engine_dir: Path, output_path:
         "proof_search_exhausted_count": sum(item["status"] == "PROOF_SEARCH_EXHAUSTED" for item in results),
         "unknown_count": unknown,
         "status": "MATHEMATICAL_DISCOVERY_COMPLETED" if unknown == 0 else "MATHEMATICAL_DISCOVERY_PARTIAL",
-        "human_review_status": "PENDING_HUMAN_REVIEW",
-        "human_acceptance": "NOT_GRANTED",
+        "execution_boundary": "RESEARCH_ONLY_NO_AUTONOMOUS_WET_LAB_ANIMAL_OR_PATIENT_ACTION",
+        "physical_intervention_executed_by_mizan": False,
         "results": results,
         "claim_boundary": [
             "Proof search is bounded to the explicit tactic portfolio for each declared domain.",
             "FORMALLY_PROVEN means Lean kernel acceptance of the exact generated proposition, not theorem novelty.",
             "Proof search exhaustion is not a counterexample and does not imply a conjecture is false.",
             "Finite observations do not establish a unique general law without additional assumptions.",
-            "Human acceptance remains separate from formal proof verification.",
+            "Formal proof is a technical result for the exact proposition; this workflow emits no human-acceptance or research-disposition state.",
         ],
     }
     canonical = json.dumps(report, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")

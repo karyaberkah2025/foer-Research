@@ -1,7 +1,7 @@
 use crate::{
     capability_assurance::{
         CapabilityClaim, EvidenceRecord, EvidenceStatus, FormalizationStatus,
-        HumanDisposition, Obligation, ASSURANCE_SCHEMA_VERSION,
+        Obligation, ASSURANCE_SCHEMA_VERSION,
     },
     clinical_evidence, clinical_evidence_binding,
     config::MizanConfig,
@@ -124,11 +124,10 @@ pub fn sequence_claim_from_artifact(
         formalization_status,
         required_obligations: Obligation::ALL.to_vec(),
         evidence,
-        human_disposition: HumanDisposition::Pending,
     })
 }
 
-/// Verify a primary-source packet and bind a reviewer-entered clinical appraisal to
+/// Verify a primary-source packet and bind a researcher-supplied clinical appraisal to
 /// its exact source excerpts before creating a ledger claim. This is structural and
 /// provenance validation, not an independent clinical judgement.
 pub fn clinical_claim_from_source_and_appraisal(
@@ -195,14 +194,14 @@ pub fn clinical_claim_from_source_and_appraisal(
             Obligation::OperationalAcceptance,
             "clinical-appraisal.validate-and-bind.v1",
             &report_digest,
-            "The selected result-level appraisal schema was validated and every cited excerpt resolved to the verified source packet. Reviewer judgements were not independently recomputed.",
+            "The selected result-level appraisal schema was validated and every cited excerpt resolved to the verified source packet. Supplied appraisal judgements were not independently recomputed.",
         ),
         verified_evidence(
             "clinical-formalization-boundary",
             Obligation::FormalizationBoundary,
             "clinical-formalization.boundary-declared.v1",
             &report_digest,
-            "Formal theorem proving is not applicable to this clinical appraisal workflow; evidence synthesis and reviewer judgement are not represented as mathematical proof.",
+            "Formal theorem proving is not applicable to this clinical appraisal workflow; evidence synthesis and supplied appraisal judgements are not represented as mathematical proof.",
         ),
         unknown_evidence(
             "clinical-runtime-enforcement",
@@ -223,7 +222,6 @@ pub fn clinical_claim_from_source_and_appraisal(
         formalization_status: FormalizationStatus::NotApplicable,
         required_obligations: Obligation::ALL.to_vec(),
         evidence,
-        human_disposition: HumanDisposition::Pending,
     })
 }
 
@@ -245,15 +243,13 @@ mod tests {
             schema_version: ASSURANCE_SCHEMA_VERSION,
             capability_id: "bridge.regression".into(),
             domain: "test".into(),
-            declared_scope: "test-only bridge gate".into(),
+            declared_scope: "regression fixture: runtime enforcement absent".into(),
             supported: true,
             formalization_status: FormalizationStatus::Bounded,
             required_obligations: Obligation::ALL.to_vec(),
             evidence,
-            human_disposition: HumanDisposition::Pending,
-        };
+            };
         assert_eq!(evaluate_claim(&claim).status, AssuranceStatus::Incomplete);
-        assert_eq!(evaluate_claim(&claim).human_disposition, HumanDisposition::Pending);
     }
 
     #[test]

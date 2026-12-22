@@ -14,7 +14,7 @@ The first target is recurrent adult glioblastoma, with EGFRvIII-positive disease
 4. Potency/selectivity/ADMET: MW, cLogP, TPSA, HBD/HBA, rotatable bonds, QED and PAINS are descriptor/heuristic filters only. Vina is not Ki/Kd/IC50. HER2 score is a non-calibrated counter-screen, not a selectivity ratio. BBB, CYP, hERG, solubility, permeability and other full ADMET endpoints remain UNKNOWN.
 5. Adversarial research: The Rust gate records that 1M17 is wild-type EGFR, not EGFRvIII; docking is approximate; cross-target docking is not selectivity proof; and biological activity remains unknown. Native-ligand redocking/RMSD, multi-conformer validation and wet-lab assays are required falsification work.
 6. Experimental pathway: Proposed steps include LC-MS/NMR identity confirmation, biochemical EGFR/HER2 concentration-response, EGFRvIII-positive/negative isogenic cells, target engagement, CNS permeability/efflux, then appropriately supervised PK/toxicology. No experiment is claimed to have run.
-7. Human authority: The report is rejected unless human review remains PENDING_HUMAN_REVIEW, candidate stage is TARGET_CONCEPT, human use is NOT_FOR_HUMAN_USE, and experiment/treatment execution is unauthorized.
+7. Research execution boundary: The dossier must identify the candidate stage as TARGET_CONCEPT and human use as NOT_FOR_HUMAN_USE; it must not claim physical experiment, treatment, or clinical execution.
 
 ## Structural boundary
 
@@ -33,7 +33,7 @@ The full run requires network access to RCSB PDB downloads. The self-test checks
 
 ## Failure policy and claim boundary
 
-Missing/malformed PDB files, missing co-crystal ligands, Meeko preparation failures, invalid molecular structures, non-finite Vina scores, or incomplete reports stop the run. Rust rejects relabelled EGFR structures, novelty overclaims, ADMET pass claims, wet-lab claims, clinical claims, and Human Authority bypasses.
+Missing/malformed PDB files, missing co-crystal ligands, Meeko preparation failures, invalid molecular structures, non-finite Vina scores, or incomplete reports stop the run. Rust rejects relabelled EGFR structures, novelty overclaims, ADMET pass claims, wet-lab claims, clinical claims, and unsupported claims of physical experiment, treatment, or clinical execution.
 
 A green CI run demonstrates execution of the software pipeline on that runner. It does not prove global chemical novelty, pose accuracy, binding, potency, ADMET, BBB penetration, animal efficacy, clinical benefit or safety.
 

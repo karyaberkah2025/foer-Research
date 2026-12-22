@@ -224,6 +224,9 @@ def main() -> int:
         source_page_count = parsed_source_page_count
     source_digest = sha256(raw)
     evidence_type = "OCR_UNVERIFIED" if ("IMAGE_ONLY" in source.get("content_status", "") or "OCR_NOT_VALIDATED" in source.get("content_status", "")) else "TRANSCRIPTION_UNVERIFIED"
+    # The evidence type is also the explicit text-verification state. It is
+    # provenance metadata, not an approval/review workflow.
+    text_verification_status = evidence_type
     ingested_at = datetime.now(timezone.utc).isoformat()
 
     output_dir = args.output_root / args.source_id / source_digest
@@ -254,7 +257,7 @@ def main() -> int:
                 "source_url": source["source_url"],
                 "evidence_type": evidence_type,
                 "epistemic_status": "INGESTED_UNVERIFIED",
-                "human_review_status": "PENDING_SCHOLAR_COLLATION",
+                "text_verification_status": text_verification_status,
                 "eligible_as_formal_proof": False,
                 "ingested_at_utc": ingested_at,
             })
@@ -282,7 +285,7 @@ def main() -> int:
         "chunk_count": len(records),
         "evidence_type": evidence_type,
         "epistemic_status": "INGESTED_UNVERIFIED",
-        "human_review_status": "PENDING_SCHOLAR_COLLATION",
+        "text_verification_status": text_verification_status,
         "eligible_as_formal_proof": False,
         "ingested_at_utc": ingested_at,
         "source_copy_stored_in_git": False,

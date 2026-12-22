@@ -1,7 +1,7 @@
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
-const VERIFIED_PACKET_STATUS: &str = "PRIMARY_SOURCE_PACKET_INTEGRITY_CHECKED_PENDING_HUMAN_REVIEW";
+const VERIFIED_PACKET_STATUS: &str = "PRIMARY_SOURCE_PACKET_INTEGRITY_CHECKED_NOT_A_CLINICAL_APPRAISAL";
 
 #[derive(Clone, Debug)]
 struct EvidenceReference {
@@ -111,7 +111,7 @@ fn verified_excerpt_index(
         for (field, expected) in [
             ("source_authentication_status", "NOT_INDEPENDENTLY_AUTHENTICATED_BY_MIZAN"),
             ("extraction_fidelity_status", "NOT_INDEPENDENTLY_VERIFIED"),
-            ("source_location_status", "USER_SUPPLIED_REQUIRES_HUMAN_CONFIRMATION"),
+            ("source_location_status", "USER_SUPPLIED_NOT_INDEPENDENTLY_VERIFIED"),
         ] {
             if required_text(&report, field, &packet_id)? != expected {
                 return Err(format!("source report {packet_id} has an unsupported or overstated {field}"));
@@ -316,7 +316,7 @@ mod tests {
             "source_identity_status": "REGISTRY_SOURCE_AND_BIBLIOGRAPHIC_IDENTIFIERS_MATCHED",
             "source_authentication_status": "NOT_INDEPENDENTLY_AUTHENTICATED_BY_MIZAN",
             "extraction_fidelity_status": "NOT_INDEPENDENTLY_VERIFIED",
-            "source_location_status": "USER_SUPPLIED_REQUIRES_HUMAN_CONFIRMATION",
+            "source_location_status": "USER_SUPPLIED_NOT_INDEPENDENTLY_VERIFIED",
             "source_artifact_sha256": "a".repeat(64),
             "extracted_text_sha256": "b".repeat(64),
             "packet_json_sha256": "c".repeat(64),
@@ -342,7 +342,7 @@ mod tests {
             "domains": [{
                 "evidence_excerpt_ids": [excerpt_id]
             }],
-            "human_assessment": {
+            "researcher_assessment": {
                 "overall_evidence_excerpt_ids": [excerpt_id]
             }
         }).to_string()
@@ -364,7 +364,7 @@ mod tests {
             "source_identity_status": "REGISTRY_SOURCE_AND_BIBLIOGRAPHIC_IDENTIFIERS_MATCHED",
             "source_authentication_status": "NOT_INDEPENDENTLY_AUTHENTICATED_BY_MIZAN",
             "extraction_fidelity_status": "NOT_INDEPENDENTLY_VERIFIED",
-            "source_location_status": "USER_SUPPLIED_REQUIRES_HUMAN_CONFIRMATION",
+            "source_location_status": "USER_SUPPLIED_NOT_INDEPENDENTLY_VERIFIED",
             "source_artifact_sha256": "a".repeat(64),
             "extracted_text_sha256": "b".repeat(64),
             "packet_json_sha256": "c".repeat(64),

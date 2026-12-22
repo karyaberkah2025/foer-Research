@@ -398,12 +398,7 @@ pub fn validate_prisma_2020_flow_json(raw: &str) -> Result<Value, String> {
             "study_ids": all_study_ids,
             "report_ids": all_report_ids
         },
-        "human_authority": {
-            "selection_decisions_authenticated": false,
-            "eligibility_decisions_inferred_by_mizan": false,
-            "scientific_conclusion_generated": false,
-            "human_review_required": true
-        },
+
         "limitations": [
             "Validates researcher-entered flow counts and report-to-study identifiers; it does not search, deduplicate, screen, retrieve, or determine eligibility.",
             "Count validation does not establish search completeness, appropriate eligibility criteria, or trustworthiness of included studies.",
@@ -494,10 +489,6 @@ mod tests {
         );
         assert_eq!(report["included"]["new_studies_included"], 4);
         assert_eq!(report["included"]["reports_of_included_studies"], 7);
-        assert_eq!(
-            report["human_authority"]["selection_decisions_authenticated"],
-            false
-        );
     }
 
     #[test]

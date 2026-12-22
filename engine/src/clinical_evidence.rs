@@ -223,7 +223,6 @@ pub fn assess_clinical_evidence_json(input_raw: &str, registry_raw: &str) -> Res
             "record_validation_status": "SCHEMA_AND_PROVENANCE_VALIDATED",
             "source_link_status": "SOURCE_LINKED_TO_TARGET_AND_DISEASE",
             "evidence_appraisal_status": "NOT_GRADED_BY_MIZAN",
-            "human_review_status": "PENDING_HUMAN_APPRAISAL",
             "source_content_verified_by_mizan": false,
             "risk_of_bias_provenance": "USER_SUPPLIED_NOT_VERIFIED_BY_MIZAN",
             "replication_provenance": "USER_SUPPLIED_NOT_VERIFIED_BY_MIZAN",
@@ -242,7 +241,7 @@ pub fn assess_clinical_evidence_json(input_raw: &str, registry_raw: &str) -> Res
 
     Ok(json!({
         "schema_version": 1,
-        "report_status": "APPRAISAL_INTAKE_VALIDATED_PENDING_HUMAN_REVIEW",
+        "report_status": "APPRAISAL_INTAKE_VALIDATED_CONTENT_NOT_APPRAISED",
         "assessment_scope": "SCHEMA_AND_PROVENANCE_INTAKE_ONLY_STUDY_CONTENT_NOT_APPRAISED",
         "record_count": appraisals.len(),
         "records": appraisals,
@@ -264,7 +263,6 @@ pub fn assess_clinical_evidence_json(input_raw: &str, registry_raw: &str) -> Res
                 "status": "POPULATION_COMPARATOR_FOLLOW_UP_AND_JURISDICTION_RECORDED_CAUSAL_GENERALIZATION_REVIEW_NOT_PERFORMED"
             }
         ],
-        "human_review_required": true,
         "clinical_conclusion_inferred": false,
         "clinical_recommendation_generated": false,
         "dose_or_safety_inference_generated": false,
@@ -459,7 +457,7 @@ pub fn verify_primary_source_packet_json(
             "excerpt_id": excerpt_id,
             "claim_id": claim_id,
             "location": location,
-            "location_provenance": "USER_SUPPLIED_REQUIRES_HUMAN_CONFIRMATION",
+            "location_provenance": "USER_SUPPLIED_NOT_INDEPENDENTLY_VERIFIED",
             "exact_text_sha256": sha256_hex(exact_text.as_bytes()),
             "byte_start": byte_start,
             "byte_end_exclusive": byte_end,
@@ -482,7 +480,7 @@ pub fn verify_primary_source_packet_json(
 
     Ok(json!({
         "schema_version": 1,
-        "report_status": "PRIMARY_SOURCE_PACKET_INTEGRITY_CHECKED_PENDING_HUMAN_REVIEW",
+        "report_status": "PRIMARY_SOURCE_PACKET_INTEGRITY_CHECKED_NOT_A_CLINICAL_APPRAISAL",
         "packet_id": packet_id,
         "disease_id": disease_id,
         "target_id": target_id,
@@ -501,11 +499,10 @@ pub fn verify_primary_source_packet_json(
         "verified_excerpts": verified_excerpts,
         "source_authentication_status": "NOT_INDEPENDENTLY_AUTHENTICATED_BY_MIZAN",
         "extraction_fidelity_status": "NOT_INDEPENDENTLY_VERIFIED",
-        "source_location_status": "USER_SUPPLIED_REQUIRES_HUMAN_CONFIRMATION",
+        "source_location_status": "USER_SUPPLIED_NOT_INDEPENDENTLY_VERIFIED",
         "clinical_interpretation_status": "NOT_PERFORMED",
         "clinical_conclusion_inferred": false,
         "clinical_recommendation_generated": false,
-        "human_review_required": true,
         "fixture_marker": fixture_marker,
         "warning": "MIZAN hashed the supplied original bytes and extracted text and verified exact excerpt occurrence. It did not authenticate the publisher or download chain, parse the source file, verify extraction fidelity, confirm page/section labels, assess risk of bias, grade certainty, or infer clinical conclusions."
     }))
@@ -537,7 +534,7 @@ mod tests {
                 "risk_of_bias": "NOT_ASSESSED",
                 "replication_status": "NOT_ASSESSED",
                 "follow_up": "NOT_REPORTED_IN_REGISTRY_METADATA",
-                "jurisdiction": "United States guideline source; jurisdiction and currency require human review",
+                "jurisdiction": "United States guideline source; jurisdiction and currency are not independently verified by MIZAN",
                 "limitations": "Synthetic unit-test record; no study results or clinical outcomes represented."
             }]
         })
@@ -592,7 +589,7 @@ mod tests {
         let packet = primary_source_packet();
         let registry = source_packet_registry();
         let report = verify_packet(&packet, &registry, SYNTHETIC_ARTIFACT, SYNTHETIC_EXTRACT).unwrap();
-        assert_eq!(report["report_status"], "PRIMARY_SOURCE_PACKET_INTEGRITY_CHECKED_PENDING_HUMAN_REVIEW");
+        assert_eq!(report["report_status"], "PRIMARY_SOURCE_PACKET_INTEGRITY_CHECKED_NOT_A_CLINICAL_APPRAISAL");
         assert_eq!(report["source_identity_status"], "REGISTRY_SOURCE_AND_BIBLIOGRAPHIC_IDENTIFIERS_MATCHED");
         assert_eq!(report["source_reference"]["doi"], "10.1056/NEJMoa1903387");
         assert_eq!(report["source_reference"]["pmid"], "31157963");
@@ -606,7 +603,6 @@ mod tests {
         assert_eq!(report["extraction_fidelity_status"], "NOT_INDEPENDENTLY_VERIFIED");
         assert_eq!(report["clinical_conclusion_inferred"], false);
         assert_eq!(report["clinical_recommendation_generated"], false);
-        assert_eq!(report["human_review_required"], true);
         assert_eq!(report["fixture_marker"], "SYNTHETIC_CI_FIXTURE_NOT_ARTICLE_CONTENT");
     }
 
@@ -667,13 +663,13 @@ mod tests {
     }
 
     #[test]
-    fn guideline_intake_validates_provenance_and_remains_pending_human_review() {
+    fn guideline_intake_validates_provenance_without_claiming_appraisal() {
         let report = assess(&valid_input(), &registry_value()).unwrap();
-        assert_eq!(report["report_status"], "APPRAISAL_INTAKE_VALIDATED_PENDING_HUMAN_REVIEW");
+        assert_eq!(report["report_status"], "APPRAISAL_INTAKE_VALIDATED_CONTENT_NOT_APPRAISED");
         assert_eq!(report["record_count"], 1);
         assert_eq!(report["records"][0]["source_link_status"], "SOURCE_LINKED_TO_TARGET_AND_DISEASE");
         assert_eq!(report["records"][0]["evidence_appraisal_status"], "NOT_GRADED_BY_MIZAN");
-        assert_eq!(report["records"][0]["human_review_status"], "PENDING_HUMAN_APPRAISAL");
+        assert_eq!(report["records"][0]["evidence_appraisal_status"], "NOT_GRADED_BY_MIZAN");
         assert_eq!(report["records"][0]["clinical_scope_status"], "GUIDELINE_OR_EVIDENCE_SUMMARY_NOT_GRADED");
         assert_eq!(report["records"][0]["source_content_verified_by_mizan"], false);
         assert!(report["records"][0]["intake_record"]["population"].as_str().unwrap().contains("Guideline-defined"));

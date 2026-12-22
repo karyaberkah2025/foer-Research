@@ -145,6 +145,67 @@ jobs:
 
       - name: Unit-test discovery and medical bridge provenance validators
         run: python3 -m unittest discover -s scripts -p 'test_mizan_*.py' -v
+      - name: Verify autonomous research exploration and human-readable dossier reporting
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --locked research::tests -- --test-threads=1
+          cargo test --locked dossier_report_explains_autonomous_research_and_unknown_accuracy -- --test-threads=1
+          cargo test --locked sequence_report_calculates_held_out_hit_rate_with_sample_size_and_interval -- --test-threads=1
+          mkdir -p .mizan
+          python3 - <<'PY'
+          import json, pathlib
+          dossier = {
+              "schema_version": 2,
+              "dossier_id": "dossier-ci-autonomous-research",
+              "created_at_unix_ms": 1,
+              "question": "Can hypothesis H be supported by the supplied evidence?",
+              "domain": ["biology"],
+              "variables": [],
+              "assumptions": [],
+              "sources": [],
+              "hypotheses": [{
+                  "hypothesis_id": "h1",
+                  "statement": "Hypothesis H may explain outcome Y",
+                  "premises": []
+              }],
+              "evidence": [],
+              "context": {
+                  "population": "", "time_period": "", "geography": "",
+                  "causal_mechanism": "", "confounders": [],
+                  "generalization_boundary": ""
+              },
+              "drug_development": None,
+              "accuracy_profile": None,
+              "source_package": None,
+              "source_report_sha256": None,
+              "bridge_sha256": None,
+              "bridge_generated_at_utc": None,
+              "candidate_count": None,
+              "analysis": {
+                  "hypothesis_assessments": [{
+                      "hypothesis_id": "h1", "supporting_evidence": 0,
+                      "refuting_evidence": 0, "inconclusive_evidence": 0,
+                      "disposition": "INSUFFICIENT_EVIDENCE"
+                  }],
+                  "methodology_trace": [],
+                  "overall_status": "HYPOTHESES_RECORDED_NO_EVIDENCE",
+                  "epistemic_limit": "No source evidence was supplied."
+              },
+          }
+          pathlib.Path(".mizan/research-dossier-report-input.json").write_text(
+              json.dumps({"dossier": dossier}), encoding="utf-8"
+          )
+          PY
+          cargo run --locked -- research-report .mizan/research-dossier-report-input.json > .mizan/research-dossier-report.txt
+          grep -q "Eksplorasi, analisis, verifikasi komputasional, dan penyimpanan temuan lokal berjalan tanpa gerbang persetujuan manusia" .mizan/research-dossier-report.txt
+          ! grep -Eqi "PENDING_HUMAN|PENDING_OPTIONAL_HUMAN|human review|human authorization" .mizan/research-dossier-report.txt
+          grep -q "NOT_ESTIMABLE" .mizan/research-dossier-report.txt
+          grep -q "Prediction confidence : NOT_ESTIMABLE" .mizan/research-dossier-report.txt
+          grep -q "Evidence strength     : NOT_GRADED_BY_GENERAL_DOSSIER" .mizan/research-dossier-report.txt
+          grep -q "Calibration           : NOT_CALIBRATED" .mizan/research-dossier-report.txt
+          grep -q "Independent verification menentukan" .mizan/research-dossier-report.txt
+          echo "Research dossier report has no approval state; unsupported accuracy is explicitly NOT_ESTIMABLE."
 
       - name: Verify medical bridge provenance and accuracy survive Rust dossier persistence
         shell: bash
@@ -166,13 +227,11 @@ jobs:
           dossier = created["dossier"]
           assert bridge["source_report_sha256"] == hashlib.sha256(source_path.read_bytes()).hexdigest()
           assert created["source_report_integrity"] == "SOURCE_ARTIFACT_SHA256_MATCHED"
-          assert dossier["accuracy_profile"]["human_authority"] == "PENDING_HUMAN_REVIEW"
           assert dossier["accuracy_profile"]["use_boundary"] == "NOT_FOR_HUMAN_USE"
           assert dossier["accuracy_profile"]["biological_activity"] == "NOT_CLAIMED"
           assert dossier["source_package"] == "docs/HUNTINGTON_HTT_LOWERING_RESEARCH_PACKAGE_v1.md"
           assert dossier["source_report_sha256"] == bridge["source_report_sha256"]
           assert dossier["bridge_sha256"] == bridge["bridge_sha256"]
-          assert dossier["human_review_status"] == "PENDING_HUMAN_REVIEW"
           assert dossier["sources"] == [] and dossier["evidence"] == []
           assert dossier["analysis"]["overall_status"] == "HYPOTHESES_RECORDED_NO_EVIDENCE"
           print("medical source byte digest, bridge digest, accuracy profile, and honest no-evidence status persisted")
@@ -206,15 +265,15 @@ jobs:
           } for item in d["results"]], indent=2))
           assert d["schema_id"] == "MIZAN-GENERAL-MATHEMATICAL-DISCOVERY-v1"
           assert d["status"] == "MATHEMATICAL_DISCOVERY_COMPLETED"
-          assert d["input_problem_count"] == 3
-          assert d["formally_proven_count"] == 3
+          assert d["input_problem_count"] == 4
+          assert d["formally_proven_count"] == 4
           assert d["unknown_count"] == 0
-          assert {item["domain"] for item in d["results"]} == {"number_theory", "algebra", "combinatorics"}
+          assert {item["domain"] for item in d["results"]} == {"number_theory", "algebra", "combinatorics", "general"}
           assert all(item["status"] == "FORMALLY_PROVEN" for item in d["results"])
           assert all(len(item["generated_lean_sha256"]) == 64 for item in d["results"])
           assert all(len(item["import_closure"]["source_sha256"]) == 64 and len(item["import_closure"]["olean_sha256"]) == 64 for item in d["results"])
           assert all(item["source_artifact_path"] and (p.parent / item["source_artifact_path"]).is_file() for item in d["results"])
-          print("three-domain Lean proof search, axiom audits, source retention, and import-closure hashes verified")
+          print("four-domain Lean proof search including a general proposition portfolio, axiom audits, source retention, and import-closure hashes verified")
           PY
 
       - name: Upload mathematical proof-search diagnostics
@@ -232,19 +291,6 @@ jobs:
         run: |
           rustc --version
           cargo --version
-
-      - name: Verify owner Ed25519 key provisioning in an isolated CI workspace
-        shell: bash
-        run: |
-          temp_dir="$(mktemp -d)"
-          trap 'rm -rf "$temp_dir"' EXIT
-          MIZAN_KEY_PASSPHRASE='mizan-ci-passphrase' MIZAN_KEY_DIR="$temp_dir/authority" bash scripts/mizan-authority-keygen.sh > "$temp_dir/keygen.log"
-          grep -q "BEGIN PUBLIC KEY" "$temp_dir/keygen.log"
-          test "$(stat -c '%a' "$temp_dir/authority")" = "700"
-          test "$(stat -c '%a' "$temp_dir/authority/human-authority-ed25519-private.pem")" = "600"
-          openssl pkey -in "$temp_dir/authority/human-authority-ed25519-private.pem" -passin pass:mizan-ci-passphrase -pubout -out "$temp_dir/derived-public.pem"
-          cmp "$temp_dir/derived-public.pem" "$temp_dir/authority/human-authority-ed25519-public.pem"
-          echo "encrypted Ed25519 keypair provisioning verified; ephemeral private key removed at job exit"
 
       - name: Validate four-scholar source registry and provenance pins
         run: |
@@ -369,7 +415,7 @@ jobs:
           assert all(x["url"].startswith("https://") for x in med["sources"])
           new_disease_ids={"breast-cancer","colorectal-cancer","type-2-diabetes","coronary-artery-disease","tuberculosis","rheumatoid-arthritis"}
           assert {x["disease_id"] for x in med["diseases"] if x["disease_id"] in new_disease_ids} == new_disease_ids
-          assert all(x["review_status"] == "PENDING_HUMAN_SOURCE_REVIEW" for x in med["diseases"] if x["disease_id"] in new_disease_ids)
+          assert all(x["source_validation_status"] == "SOURCE_CLAIMS_NOT_INDEPENDENTLY_AUTHENTICATED" for x in med["diseases"] if x["disease_id"] in new_disease_ids)
           assert len(med["sources"]) == 19
           pdcd=next(x for x in med["diseases"] if x["disease_id"]=="primary-pyruvate-dehydrogenase-complex-deficiency")
           assert "2026-12-11" in pdcd["known_care_summary"]
@@ -395,14 +441,13 @@ jobs:
           assert mq["scholar_count"] == 1 and mq["scholars"][0]["scholar_id"] == "al-samawal"
           assert d["disease_count"] == 15 and d["target_count"] == 21
           assert dq["disease_count"] == 1 and dq["targets"][0]["target_id"] == "alexander-gfap"
-          assert clinical["report_status"] == "APPRAISAL_INTAKE_VALIDATED_PENDING_HUMAN_REVIEW"
-          assert clinical["record_count"] == 1 and clinical["human_review_required"] is True
+          assert clinical["report_status"] == "APPRAISAL_INTAKE_VALIDATED_CONTENT_NOT_APPRAISED"
+          assert clinical["record_count"] == 1 and "human_review_required" not in clinical
           assert clinical["fixture_marker"] == "SYNTHETIC_CI_FIXTURE_NOT_CLINICAL_EVIDENCE"
           assert clinical["automatic_certainty_grade"] == "NOT_GRADED_BY_MIZAN"
           assert clinical["clinical_conclusion_inferred"] is False and clinical["clinical_recommendation_generated"] is False
           assert clinical["records"][0]["source_link_status"] == "SOURCE_LINKED_TO_TARGET_AND_DISEASE"
-          assert clinical["records"][0]["human_review_status"] == "PENDING_HUMAN_APPRAISAL"
-          assert source_check["report_status"] == "PRIMARY_SOURCE_PACKET_INTEGRITY_CHECKED_PENDING_HUMAN_REVIEW"
+          assert source_check["report_status"] == "PRIMARY_SOURCE_PACKET_INTEGRITY_CHECKED_NOT_A_CLINICAL_APPRAISAL"
           assert source_check["source_identity_status"] == "REGISTRY_SOURCE_AND_BIBLIOGRAPHIC_IDENTIFIERS_MATCHED"
           assert source_check["source_reference"]["doi"] == "10.1056/NEJMoa1903387"
           assert len(source_check["source_artifact_sha256"]) == 64 and len(source_check["extracted_text_sha256"]) == 64
@@ -410,7 +455,7 @@ jobs:
           assert source_check["source_authentication_status"] == "NOT_INDEPENDENTLY_AUTHENTICATED_BY_MIZAN"
           assert source_check["extraction_fidelity_status"] == "NOT_INDEPENDENTLY_VERIFIED"
           assert source_check["fixture_marker"] == "SYNTHETIC_CI_FIXTURE_NOT_ARTICLE_CONTENT"
-          print("clinical evidence intake and primary-source packet integrity CLI tests passed; source authentication and extraction fidelity remain explicit human-review limits")
+          print("clinical evidence intake and source packet integrity passed; publisher authentication and extraction fidelity remain explicitly unverified")
           PY
       - name: Test unified clinical evidence binding and design routing
         run: cargo test --locked clinical_evidence_binding::tests -- --test-threads=1
@@ -429,10 +474,9 @@ jobs:
           assert report["domain_count"] == 5 and report["signalling_question_count"] == 22
           assert report["answered_question_count"] == 0
           assert report["overall_judgement"] == "NOT_CALCULATED"
-          assert report["human_review_required"] is True
           print("RoB 2 result-level worksheet structure and RCT routing passed; no risk-of-bias judgement fabricated")
           PY
-      - name: Validate ROBINS-I routing and reviewer-entered result-level assessment
+      - name: Validate ROBINS-I routing and researcher-supplied result-level assessment
         shell: bash
         run: |
           cargo test --locked clinical_robins_i::tests -- --test-threads=1
@@ -441,45 +485,34 @@ jobs:
           python3 - <<'PY'
           import json, pathlib
           report=json.loads(pathlib.Path(".mizan/robins-i-synthetic.json").read_text())
-          assert report["report_status"] == "ROBINS_I_REVIEWER_INPUT_RECORDED_NOT_AUTHENTICATED_NOT_ALGORITHM_DERIVED"
+          assert report["report_status"] == "ROBINS_I_RESEARCHER_INPUT_RECORDED_NOT_ALGORITHM_DERIVED"
           assert report["tool"] == "ROBINS_I"
           assert report["study_design"] == "RETROSPECTIVE_COHORT"
           assert report["result_id"] == "CI-SYNTHETIC-RESULT-1"
           assert report["domain_count"] == 7
-          assert report["assessment_scope"] == "SEVEN_DOMAIN_REVIEWER_JUDGEMENT_CAPTURE_ONLY_NO_OFFICIAL_SIGNALLING_QUESTION_BANK_OR_ALGORITHM"
+          assert report["assessment_scope"] == "SEVEN_DOMAIN_RESEARCHER_SUPPLIED_JUDGEMENT_CAPTURE_ONLY_NO_OFFICIAL_SIGNALLING_QUESTION_BANK_OR_ALGORITHM"
           assert [item["domain_id"] for item in report["domains"]] == ["D1","D2","D3","D4","D5","D6","D7"]
           assert all(item["judgement"] == "MODERATE" for item in report["domains"])
           assert report["overall_judgement"] == "MODERATE"
-          assert report["human_assessment"]["reviewer_identity_status"] == "NOT_AUTHENTICATED_BY_MIZAN"
           assert report["clinical_conclusion_inferred"] is False
           assert report["clinical_recommendation_generated"] is False
-          print("ROBINS-I reviewer record validated with synthetic CI data only; no official algorithmic judgement or clinical conclusion inferred")
+          print("ROBINS-I researcher-supplied assessment structure validated with CI fixture data; no official algorithmic judgement or clinical conclusion inferred")
           PY
-      - name: Validate outcome-level GRADE evidence profile and reviewer judgements
+      - name: Validate outcome-level GRADE evidence profile and researcher-supplied judgements
         shell: bash
         run: |
           cargo test --locked clinical_grade::tests -- --test-threads=1
           mkdir -p .mizan
           cargo run --locked -- clinical-grade-validate tests/fixtures/grade-synthetic-assessment.json > .mizan/grade-synthetic.json
-          cargo run --locked -- clinical-grade-derive tests/fixtures/grade-certainty-synthetic-assessment.json .mizan/clinical-source-verification.json --allow-synthetic-fixtures > .mizan/grade-certainty-derived.json
           python3 - <<'PY'
           import json, pathlib
           report=json.loads(pathlib.Path(".mizan/grade-synthetic.json").read_text())
-          derived=json.loads(pathlib.Path(".mizan/grade-certainty-derived.json").read_text())
-          assert derived["report_status"] == "GRADE_CERTAINTY_DERIVED_PROVISIONAL_REQUIRES_HUMAN_CONFIRMATION"
-          assert derived["schema"] == "MIZAN-GRADE-CERTAINTY-DERIVATION-v1"
-          assert derived["starting_certainty"] == "HIGH" and derived["derived_certainty"] == "HIGH"
-          assert derived["legacy_reviewer_final_certainty_ignored"] == "VERY_LOW"
-          assert derived["source_excerpt_ids_resolved_against_verified_text"] is True
-          assert derived["clinical_conclusion_inferred"] is False
-          assert derived["clinical_recommendation_generated"] is False
-          assert derived["human_confirmation_required_before_acceptance"] is True
-          assert report["report_status"] == "GRADE_OUTCOME_PROFILE_VALIDATED_REVIEWER_ENTERED_NOT_ALGORITHM_DERIVED"
+          assert report["report_status"] == "GRADE_OUTCOME_PROFILE_VALIDATED_RESEARCHER_SUPPLIED_NOT_ALGORITHM_DERIVED"
           assert report["outcome_id"] == "progression-free-survival"
           assert report["evidence_count"] == 1
           assert report["starting_certainty"] == "HIGH"
           assert report["final_certainty"] == "MODERATE"
-          assert report["final_certainty_provenance"] == "HUMAN_REVIEWER_ENTERED_NOT_CALCULATED_BY_MIZAN"
+          assert report["final_certainty_provenance"] == "RESEARCHER_SUPPLIED_NOT_CALCULATED_BY_MIZAN"
           assert len(report["downgrade_domains"]) == 5 and len(report["upgrade_domains"]) == 3
           assert report["effect_pooling_status"] == "NOT_PERFORMED"
           assert report["risk_of_bias_recalculated"] is False
@@ -487,70 +520,7 @@ jobs:
           assert report["source_excerpt_ids_resolved_against_verified_text"] is False
           assert report["clinical_conclusion_inferred"] is False and report["clinical_recommendation_generated"] is False
           assert report["fixture_marker"] == "SYNTHETIC_CI_FIXTURE_NOT_CLINICAL_ASSESSMENT"
-          print("GRADE outcome profile validated; v1 certainty derivation, evidence binding, fail-closed domain completeness, and human-confirmation gate verified")
-          PY
-      - name: Validate human-governed GRADE Evidence-to-Decision panel record
-        shell: bash
-        run: |
-          cargo test --locked clinical_etd::tests -- --test-threads=1
-          cargo run --locked -- clinical-etd-validate tests/fixtures/clinical-etd-synthetic-decision.json tests/fixtures/clinical-etd-synthetic-workspace.json .mizan/clinical-source-verification.json --allow-synthetic-fixtures > .mizan/clinical-etd-synthetic.json
-          python3 - <<'PY'
-          import json, pathlib
-          report=json.loads(pathlib.Path(".mizan/clinical-etd-synthetic.json").read_text())
-          assert report["report_status"] == "ETD_HUMAN_PANEL_DECISION_VALIDATED_PENDING_EXTERNAL_ADOPTION"
-          assert report["schema"] == "MIZAN-CLINICAL-ETD-DECISION-v1"
-          assert report["outcome_importance"] == "CRITICAL"
-          assert len(report["criteria"]) == 12
-          assert {item["criterion"] for item in report["criteria"]} == {"PROBLEM_PRIORITY","DESIRABLE_EFFECTS","CERTAINTY_OF_EFFECTS","UNDESIRABLE_EFFECTS","VALUES","BALANCE_OF_EFFECTS","COST_EFFECTIVENESS","RESOURCES","CERTAINTY_OF_RESOURCE_USE","EQUITY","ACCEPTABILITY","FEASIBILITY"}
-          assert report["grade_certainty"]["derived_certainty"] == "HIGH"
-          assert report["grade_certainty"]["human_confirmed_certainty"] == "HIGH"
-          assert report["grade_certainty"]["legacy_reviewer_final_certainty"] == "VERY_LOW"
-          assert report["grade_certainty"]["legacy_reviewer_final_certainty_matches_human_confirmation"] is False
-          assert report["grade_certainty"]["legacy_reviewer_final_certainty_used_in_derivation"] is False
-          assert report["panel"]["quorum_status"] == "QUORUM_MET"
-          assert report["panel"]["approval_threshold"] == "SIMPLE_MAJORITY"
-          assert report["panel"]["approval_threshold_declared_on"] == "2026-12-14"
-          assert all(item["assessed_by_member_ids"] == ["clinician-1","patient-1","economist-1"] for item in report["criteria"])
-          assert report["panel"]["decision_status"] == "APPROVAL_THRESHOLD_MET_WITH_RECORDED_DISSENT"
-          assert report["panel"]["vote_counts"]["for_intervention"] == 2
-          assert report["panel"]["vote_counts"]["against_intervention"] == 1
-          assert report["researcher_recommendation_summary"] == "The human panel recorded a conditional recommendation: Synthetic human-panel recommendation statement."
-          assert report["evidence_binding"]["source_excerpt_ids_resolved_against_verified_text"] is True
-          assert report["recommendation_origin"] == "HUMAN_PANEL_ENTERED"
-          assert report["recommendation_automatically_inferred_by_mizan"] is False
-          assert report["clinical_recommendation_generated_by_mizan"] is False
-          assert report["treatment_or_experiment_execution_authorized"] is False
-          assert report["human_authority_required_for_adoption"] is True
-          print("GRADE EtD criteria, certainty confirmation, source binding, panel quorum, conflict disclosure, dissent, and human authority validated")
-          PY
-      - name: Test signed EtD panel credential registry and individual member signatures
-        run: cargo test --locked clinical_etd_authority::tests -- --test-threads=1
-      - name: Test append-only signed EtD panel approval ledger and checkpoint compatibility
-        run: cargo test --locked ledger::tests::signed_etd_panel_decisions_replay_idempotently_and_remain_append_only -- --test-threads=1
-      - name: Test strict EtD WORM checkpoint schema and timestamp validation
-        run: cargo test --locked ledger::tests::etd_worm_checkpoint_rejects_malformed_or_future_payloads -- --exact --test-threads=1
-      - name: Validate EtD panel S3 WORM anchor script syntax and required controls
-        run: |
-          bash -n scripts/mizan-etd-panel-worm-anchor.sh
-          python3 - <<'PY'
-          from pathlib import Path
-          script = Path("scripts/mizan-etd-panel-worm-anchor.sh").read_text()
-          policy_validator_path = Path("scripts/mizan_etd_worm_policy.py")
-          assert policy_validator_path.is_file(), "resource-scoped WORM policy validator is missing"
-          policy_validator = policy_validator_path.read_text()
-          required = [
-              "get-object-lock-configuration", "get-bucket-versioning",
-              "get-bucket-policy", "ObjectLockMode",
-              "ObjectLockRetainUntilDate",
-              "clinical-etd-approval-checkpoint-prefix-verify",
-              "chain changed during checkpoint signing", "xxd",
-              "mizan_etd_worm_policy.py"
-          ]
-          missing = [item for item in required if item not in script]
-          assert not missing, f"EtD WORM publisher is missing controls: {missing}"
-          for control in ("Principal", "Resource", "fnmatch", "aws:SecureTransport", "s3:DeleteObjectVersion"):
-              assert control in policy_validator, f"resource-scoped WORM policy validator is missing {control}"
-          print("EtD WORM publisher and resource-scoped bucket policy validator contract validated")
+          print("GRADE outcome profile validated; supplied certainty provenance and evidence-quality limitations remain explicit")
           PY
       - name: Test integrated clinical research workspace, meta-analysis, registry intake, and translational gates
         run: cargo test --locked clinical_research_workspace::tests -- --test-threads=1
@@ -563,7 +533,7 @@ jobs:
 
       - name: Reconcile PRISMA flow with per-record screening decisions
         run: cargo test --locked systematic_review_reconciliation::tests -- --test-threads=1
-      - name: Validate dual-reviewer clinical study data extraction and source provenance
+      - name: Validate multi-source clinical study data extraction and source provenance
         run: cargo test --locked clinical_data_extraction::tests -- --test-threads=1
       - name: Verify deterministic reproducibility manifest input and stage digests
         shell: bash
@@ -643,8 +613,17 @@ jobs:
           starter=json.loads(pathlib.Path(".mizan/pdcd-disease-starter.json").read_text())
           dossier=starter["dossier"]
           assert starter["status"] == "RESEARCH_STARTER_CREATED_NO_EVIDENCE"
-          assert starter["human_review_required"] is True
-          assert dossier["human_review_status"] == "PENDING_HUMAN_REVIEW"
+          assert "human_review_required" not in starter
+          assert "human_disposition_status" not in starter
+          assert "human_review_status" not in starter
+          assert "high_consequence_action_authorization_required" not in starter
+          assert "exploration_authorization_required" not in starter
+          assert "human_review_status" not in dossier
+          assert "human_disposition_status" not in dossier
+          assert "high_consequence_action_authorization_required" not in dossier
+          assert "exploration_authorization_required" not in dossier
+          assert dossier["execution_boundary"] == "RESEARCH_ONLY_NO_AUTONOMOUS_WET_LAB_ANIMAL_OR_PATIENT_ACTION"
+          assert starter["execution_boundary"] == dossier["execution_boundary"]
           assert dossier["analysis"]["overall_status"] == "HYPOTHESES_RECORDED_NO_EVIDENCE"
           assert len(dossier["analysis"]["methodology_trace"]) == 4
           assert dossier["evidence"] == [] and dossier["drug_development"] is None
@@ -654,7 +633,7 @@ jobs:
           assert any(item["dossier_id"]==dossier["dossier_id"] for item in history["dossiers"])
           verify=json.loads(pathlib.Path(".mizan/research-chain-verify.json").read_text())
           assert verify["status"] == "RESEARCH_DOSSIER_CHAIN_VALID"
-          print("registry-to-source-linked research dossier, four methodologies, human-pending state, and append-only ledger verification passed")
+          print("registry-linked research dossier, four methodologies, no approval gate, and append-only ledger verification passed")
           PY
       - name: Reproduce published EGFR mutant assay triage and persist lead dossier
         shell: bash
@@ -671,9 +650,21 @@ jobs:
           triage = run["triage_report"]
           dossier = run["dossier"]
           assert run["status"] == "DRUG_DISCOVERY_ASSAY_TRIAGE_RECORDED"
-          assert run["human_review_required"] is True
+          assert "human_review_required" not in run
+          assert "human_disposition" not in run
+          assert "human_review_status" not in run
+          assert "human_disposition_status" not in run
+          assert "high_consequence_action_authorization_required" not in run
+          assert "exploration_authorization_required" not in run
+          assert run["execution_boundary"] == "RESEARCH_ONLY_NO_AUTONOMOUS_WET_LAB_ANIMAL_OR_PATIENT_ACTION"
+          assert run["physical_intervention_executed_by_mizan"] is False
           assert run["clinical_recommendation_generated"] is False
-          assert run["treatment_or_experiment_execution_authorized"] is False
+          assert "treatment_or_experiment_execution_authorized" not in run
+          assert "exploration_authorization_required" not in dossier
+          assert "high_consequence_action_authorization_required" not in dossier
+          assert dossier["execution_boundary"] == run["execution_boundary"]
+          assert triage["source_transcription_status"] == "NOT_INDEPENDENTLY_VERIFIED_BY_MIZAN"
+          assert "independent_transcription_review" not in triage
           assert triage["report_status"] == "ASSAY_BASED_CANDIDATE_TRIAGE_REPRODUCED"
           assert triage["candidate_count"] == 18
           assert triage["summary"]["top_synthesized_analogue"] == "6a"
@@ -689,7 +680,7 @@ jobs:
           assert six_a["selectivity_index"]["statistical_confidence_bound"] == "NOT_ESTABLISHED"
           assert six_a["selectivity_index"]["value"] > 217.0
           assert six_a["synthesized_analog_rank"] == 1
-          assert dossier["human_review_status"] == "PENDING_HUMAN_REVIEW"
+          assert "human_review_status" not in dossier
           assert dossier["drug_development"]["development_stage"] == "IN_VITRO"
           assert dossier["drug_development"]["human_use_status"] == "NOT_FOR_HUMAN_USE"
           assert len(dossier["analysis"]["methodology_trace"]) == 4
@@ -698,28 +689,8 @@ jobs:
           assert any(item["dossier_id"] == dossier["dossier_id"] for item in history["dossiers"])
           verify = json.loads((root / "research-verify-after-drug-triage.json").read_text())
           assert verify["status"] == "RESEARCH_DOSSIER_CHAIN_VALID"
-          print("published EGFR assay table reproduced; 6a ranked as top synthesized analogue; osimertinib remains more potent; source bounds preserved; human-pending dossier appended and ledger verified")
+          print("published EGFR assay table reproduced; 6a ranked as top synthesized analogue; osimertinib remains more potent; source bounds preserved; approval-free dossier appended and ledger verified")
           PY
-      - name: Validate external S3 Object Lock WORM anchor client
-        shell: bash
-        run: |
-          bash -n scripts/mizan-worm-s3-anchor.sh
-          set +e
-          env -u MIZAN_WORM_BUCKET -u MIZAN_WORM_PUBLIC_KEY bash scripts/mizan-worm-s3-anchor.sh verify
-          status=$?
-          set -e
-          test "$status" -eq 2
-
-      - name: Validate dedicated S3 WORM bucket provisioner
-        shell: bash
-        run: |
-          bash -n scripts/mizan-create-s3-worm-bucket.sh
-          set +e
-          env -u MIZAN_WORM_BUCKET -u AWS_REGION -u MIZAN_WORM_RETENTION_DAYS bash scripts/mizan-create-s3-worm-bucket.sh
-          status=$?
-          set -e
-          test "$status" -eq 2
-
       - name: Validate main-only GitHub ruleset installer
         shell: bash
         run: |
@@ -744,7 +715,10 @@ jobs:
           data=json.loads(manifest.read_text(encoding="utf-8"))
           chunks=[json.loads(line) for line in (manifest.parent/"chunks.jsonl").read_text(encoding="utf-8").splitlines()]
           assert data["page_count"]==2 and data["chunk_count"]==2
-          assert all(c["eligible_as_formal_proof"] is False and c["human_review_status"]=="PENDING_SCHOLAR_COLLATION" for c in chunks)
+          assert data["text_verification_status"] == "TRANSCRIPTION_UNVERIFIED"
+          assert "human_review_status" not in data
+          assert all(c["eligible_as_formal_proof"] is False and c["text_verification_status"] in ("IMAGE_ONLY_NOT_TRANSCRIBED", "OCR_UNVERIFIED", "TRANSCRIPTION_UNVERIFIED") for c in chunks)
+          assert all("human_review_status" not in c for c in chunks)
           assert all(c["methodology_module"]=="TARTEEB" for c in chunks)
           assert {c["page_or_folio"] for c in chunks}=={"1r","1v"}
           assert any("x² + 2x = 3" in c["chunk_text"] for c in chunks)
@@ -760,8 +734,12 @@ jobs:
           data=json.loads(manifest.read_text(encoding="utf-8"))
           chunk=json.loads((manifest.parent/"chunks.jsonl").read_text(encoding="utf-8").splitlines()[0])
           assert data["evidence_type"]=="OCR_UNVERIFIED"
+          assert data["text_verification_status"]=="OCR_UNVERIFIED"
+          assert "human_review_status" not in data
           assert data["methodology_module"]=="ISTIDLAL"
           assert chunk["methodology_module"]=="ISTIDLAL"
+          assert chunk["text_verification_status"]=="OCR_UNVERIFIED"
+          assert "human_review_status" not in chunk
           assert chunk["eligible_as_formal_proof"] is False
           assert data["source_origin_verified"] is False
           PY
@@ -808,6 +786,8 @@ jobs:
           assert meta["source_repository_commit"]=="535647c14eac6791a1bb0fc743e9db3eb06a417d"
           assert meta["source_content_path"]=="algebra/pages"
           assert meta["page_count"]>0 and meta["chunk_count"]>0
+          assert meta["text_verification_status"]=="TRANSCRIPTION_UNVERIFIED"
+          assert "human_review_status" not in meta
           assert meta["omitted_page_count"]>0
           assert stats["knowledge_sources"]==3 and stats["knowledge_chunks"]==meta["chunk_count"] + 4
           assert search["count"]>0
@@ -825,12 +805,6 @@ jobs:
           cargo run --locked -- causal-review tests/fixtures/causal-structure-contract.json > .mizan/causal-review.json
           python3 - <<'PY'
           import json, pathlib
-          report=json.loads(pathlib.Path(".mizan/clinical-source-verification.json").read_text())
-          pathlib.Path(".mizan/clinical-source-reports.json").write_text(json.dumps([report],separators=(",",":")))
-          PY
-          cargo run --locked -- clinical-source-attestation-challenge .mizan/clinical-source-reports.json ci-source-reviewer > .mizan/source-attestation-challenge.json
-          python3 - <<'PY'
-          import json, pathlib
           root=pathlib.Path(".mizan")
           report=json.loads((root/"research-methodology.json").read_text())
           causal=json.loads((root/"causal-review.json").read_text())
@@ -838,22 +812,11 @@ jobs:
           assert report["istidlal"]["hypothesis_count"] == 2
           assert report["tahaqqiq"]["status"] == "PREDECLARED_NUMERIC_TESTS_EVALUATED"
           assert report["umran"]["status"] == "CONTEXT_RECORDED_CAUSAL_REVIEW_UNKNOWN"
-          assert report["human_disposition"] == "PENDING"
           assert causal["status"] == "STRUCTURE_VALIDATED_CAUSAL_EFFECT_NOT_ESTABLISHED"
-          assert causal["graph"]["acyclic"] is True and causal["human_review"] == "PENDING"
-          challenge=json.loads((root/"source-attestation-challenge.json").read_text())
-          assert challenge["signing_algorithm"] == "ED25519"
-          assert len(challenge["signing_payload_hex"]) > 100
-          assert challenge["private_key_custody"] == "EXTERNAL_TO_MIZAN_PROCESS_AND_REPOSITORY"
-          print("four-stage methodology, causal review, and external source-signing challenge passed")
+          assert causal["graph"]["acyclic"] is True
+          assert "human_review" not in causal
+          print("TARTEEB, ISTIDLAL, TAHAQQIQ, UMRAN, and causal structure checks passed without an approval workflow")
           PY
-          if MIZAN_TRUSTED_PUBLIC_KEY_PEM= cargo run --locked -- clinical-source-attestation-verify tests/fixtures/clinical-source-attestation-untrusted.json > .mizan/source-attestation-untrusted.json 2> .mizan/source-attestation-untrusted.err; then
-            echo "source attestation unexpectedly passed without a production trust anchor" >&2
-            exit 1
-          fi
-          cat .mizan/source-attestation-untrusted.err
-          grep -q "human authorization is disabled" .mizan/source-attestation-untrusted.err
-          echo "production source attestation fails closed without configured public trust anchor"
 
       - name: Exercise general research dossier end to end
         shell: bash
@@ -861,182 +824,27 @@ jobs:
           cargo run --locked -- research-create tests/fixtures/general-research-dossier.json > .mizan/research-dossier-created.json
           cargo run --locked -- research-list 10 > .mizan/research-dossier-history.json
           cargo run --locked -- research-verify > .mizan/research-dossier-chain.json
-          DOSSIER_ID=$(python3 -c 'import json; print(json.load(open(".mizan/research-dossier-created.json"))["dossier"]["dossier_id"])')
-          cargo run --locked -- research-decision-payload "$DOSSIER_ID" accept "CI negative test for owner authorization gate" > .mizan/research-review-challenge.json
-          TIMESTAMP=$(python3 -c 'import json; print(json.load(open(".mizan/research-review-challenge.json"))["created_at_unix_ms"])')
-          if cargo run --locked -- research-accept "$DOSSIER_ID" "$TIMESTAMP" 00 "CI negative test for owner authorization gate"; then
-            echo "unsigned/invalid human decision unexpectedly succeeded" >&2
-            exit 1
-          fi
-          cargo run --locked -- research-review-list 10 > .mizan/research-review-history.json
-          cargo run --locked -- research-review-verify > .mizan/research-review-chain.json
           python3 - <<'PY'
           import json, pathlib
           root = pathlib.Path(".mizan")
           created = json.loads((root / "research-dossier-created.json").read_text(encoding="utf-8"))
           history = json.loads((root / "research-dossier-history.json").read_text(encoding="utf-8"))
           chain = json.loads((root / "research-dossier-chain.json").read_text(encoding="utf-8"))
-          challenge = json.loads((root / "research-review-challenge.json").read_text(encoding="utf-8"))
-          review_history = json.loads((root / "research-review-history.json").read_text(encoding="utf-8"))
-          review_chain = json.loads((root / "research-review-chain.json").read_text(encoding="utf-8"))
           dossier = created["dossier"]
-          assert dossier["schema_version"] == 1
-          assert dossier["human_review_status"] == "PENDING_HUMAN_REVIEW"
+          assert dossier["schema_version"] == 2
+          assert "human_review_status" not in dossier
+          assert "human_disposition_status" not in dossier
+          assert "human_review_required" not in created
+          assert dossier["execution_boundary"] == "RESEARCH_ONLY_NO_AUTONOMOUS_WET_LAB_ANIMAL_OR_PATIENT_ACTION"
           assert [step["module_id"] for step in dossier["analysis"]["methodology_trace"]] == ["TARTEEB", "ISTIDLAL", "TAHAQQIQ", "UMRAN"]
           assert dossier["analysis"]["methodology_trace"][2]["status"] == "FALSIFICATION_ATTEMPT_RECORDED"
-          assert dossier["analysis"]["methodology_trace"][3]["status"] == "CONTEXT_AND_CAUSAL_MODEL_RECORDED_REQUIRES_REVIEW"
+          assert dossier["analysis"]["methodology_trace"][3]["status"] == "CONTEXT_AND_CAUSAL_MODEL_RECORDED"
           assert len(created["record_sha256"]) == 64
-          assert created["integrity_domain"] == "APPEND_ONLY_SHA256_CHAIN_NOT_OWNER_SIGNED"
+          assert created["integrity_domain"] == "APPEND_ONLY_SHA256_CHAIN_SHA256_ONLY"
+          assert chain["integrity_domain"] == created["integrity_domain"]
           assert history["count"] >= 1 and any(item["dossier_id"] == dossier["dossier_id"] for item in history["dossiers"])
           assert chain["status"] == "RESEARCH_DOSSIER_CHAIN_VALID" and chain["verified_records"] == history["count"]
-          assert challenge["payload_hex"] and json.loads(challenge["payload"])["dossier_record_sha256"] == created["record_sha256"]
-          assert review_history["count"] == 0
-          assert review_chain["status"] == "RESEARCH_HUMAN_REVIEW_CHAIN_VALID" and review_chain["verified_decisions"] == 0
-          assert review_chain["signature_policy"] == "NO_DECISIONS_YET_TRUST_ANCHOR_NOT_CONFIGURED"
-          print("GDR persistence, signed-review challenge binding, fail-closed unsigned rejection, and review-chain readback passed")
-          PY
-
-      - name: Exercise signed Human Review on source-backed research dossiers with ephemeral TEST-ONLY trust anchor
-        shell: bash
-        run: |
-          set -euo pipefail
-          test_key_dir="$(mktemp -d "${RUNNER_TEMP}/mizan-test-authority.XXXXXX")"
-          chmod 700 "$test_key_dir"
-          trap 'rm -rf "$test_key_dir"' EXIT
-          openssl genpkey -algorithm ED25519 -out "$test_key_dir/private.pem"
-          chmod 600 "$test_key_dir/private.pem"
-          openssl pkey -in "$test_key_dir/private.pem" -pubout -out "$test_key_dir/public.pem"
-          export MIZAN_TEST_TRUSTED_PUBLIC_KEY_PEM="$(cat "$test_key_dir/public.pem")"
-          printf '%s\n' "$MIZAN_TEST_TRUSTED_PUBLIC_KEY_PEM" > .mizan-test-anchor-public.pem
-
-          mkdir -p .mizan
-          if cargo check --locked --release --features test-trust-anchor > .mizan/test-anchor-release-guard.log 2>&1; then
-            echo "TEST-ONLY trust-anchor feature unexpectedly compiled in release mode" >&2
-            exit 1
-          fi
-          grep -q "test-trust-anchor is forbidden in optimized/release builds" .mizan/test-anchor-release-guard.log
-          cargo build --locked --features test-trust-anchor
-          BIN="target/debug/mizan-engine"
-          "$BIN" research-create examples/research/tobacco-smoking-lung-cancer-causality.json > .mizan/research-real-causality-created.json
-          "$BIN" research-create examples/research/smoking-attributable-fraction-generalization.json > .mizan/research-real-generalization-created.json
-          "$BIN" research-create examples/research/paclitaxel-plant-derived-anticancer.json > .mizan/research-real-paclitaxel-created.json
-          "$BIN" research-create examples/research/quran-honey-and-hadith-black-seed.json > .mizan/research-real-honey-black-seed-created.json
-          "$BIN" research-create examples/research/ibn-zuhr-or9128-manuscript-witness.json > .mizan/research-real-ibn-zuhr-created.json
-          "$BIN" research-list 100 > .mizan/research-real-dossier-history.json
-          "$BIN" research-verify > .mizan/research-real-dossier-chain.json
-
-          CAUSAL_ID="$(python3 -c 'import json; print(json.load(open(".mizan/research-real-causality-created.json"))["dossier"]["dossier_id"])')"
-          GENERALIZATION_ID="$(python3 -c 'import json; print(json.load(open(".mizan/research-real-generalization-created.json"))["dossier"]["dossier_id"])')"
-          ACCEPT_RATIONALE="Accept this source-backed evidence synthesis for ledger use within its stated population and causal scope; it is not an individual risk prediction."
-          REJECT_RATIONALE="Reject the unqualified universal-fraction claim: the cited evidence is heterogeneous and does not establish a transferable global constant."
-
-          "$BIN" research-decision-payload "$CAUSAL_ID" accept "$ACCEPT_RATIONALE" > .mizan/research-real-accept-challenge.json
-          ACCEPT_TIMESTAMP="$(python3 -c 'import json; print(json.load(open(".mizan/research-real-accept-challenge.json"))["created_at_unix_ms"])')"
-          python3 -c 'import json,sys; open(sys.argv[2],"wb").write(bytes.fromhex(json.load(open(sys.argv[1]))["payload_hex"]))' .mizan/research-real-accept-challenge.json "$test_key_dir/accept.payload"
-          openssl pkeyutl -sign -inkey "$test_key_dir/private.pem" -rawin -in "$test_key_dir/accept.payload" -out "$test_key_dir/accept.sig"
-          ACCEPT_SIGNATURE="$(python3 -c 'import pathlib,sys; print(pathlib.Path(sys.argv[1]).read_bytes().hex())' "$test_key_dir/accept.sig")"
-
-          if "$BIN" research-accept "$CAUSAL_ID" "$ACCEPT_TIMESTAMP" 00 "$ACCEPT_RATIONALE"; then
-            echo "invalid signature unexpectedly accepted" >&2
-            exit 1
-          fi
-          if "$BIN" research-accept "$GENERALIZATION_ID" "$ACCEPT_TIMESTAMP" "$ACCEPT_SIGNATURE" "$ACCEPT_RATIONALE"; then
-            echo "signature replay across dossier identities unexpectedly accepted" >&2
-            exit 1
-          fi
-          "$BIN" research-accept "$CAUSAL_ID" "$ACCEPT_TIMESTAMP" "$ACCEPT_SIGNATURE" "$ACCEPT_RATIONALE" > .mizan/research-real-accept-result.json
-
-          "$BIN" research-decision-payload "$GENERALIZATION_ID" reject "$REJECT_RATIONALE" > .mizan/research-real-reject-challenge.json
-          REJECT_TIMESTAMP="$(python3 -c 'import json; print(json.load(open(".mizan/research-real-reject-challenge.json"))["created_at_unix_ms"])')"
-          python3 -c 'import json,sys; open(sys.argv[2],"wb").write(bytes.fromhex(json.load(open(sys.argv[1]))["payload_hex"]))' .mizan/research-real-reject-challenge.json "$test_key_dir/reject.payload"
-          openssl pkeyutl -sign -inkey "$test_key_dir/private.pem" -rawin -in "$test_key_dir/reject.payload" -out "$test_key_dir/reject.sig"
-          REJECT_SIGNATURE="$(python3 -c 'import pathlib,sys; print(pathlib.Path(sys.argv[1]).read_bytes().hex())' "$test_key_dir/reject.sig")"
-          "$BIN" research-reject "$GENERALIZATION_ID" "$REJECT_TIMESTAMP" "$REJECT_SIGNATURE" "$REJECT_RATIONALE" > .mizan/research-real-reject-result.json
-
-          "$BIN" research-review-list 10 > .mizan/research-real-review-history.json
-          "$BIN" research-review-verify > .mizan/research-real-review-chain.json
-          python3 - <<'PY'
-          import json, pathlib
-          root = pathlib.Path(".mizan")
-          causal = json.loads((root / "research-real-causality-created.json").read_text())
-          generalization = json.loads((root / "research-real-generalization-created.json").read_text())
-          paclitaxel = json.loads((root / "research-real-paclitaxel-created.json").read_text())
-          honey_black_seed = json.loads((root / "research-real-honey-black-seed-created.json").read_text())
-          ibn_zuhr = json.loads((root / "research-real-ibn-zuhr-created.json").read_text())
-          dossiers = json.loads((root / "research-real-dossier-chain.json").read_text())
-          dossier_history = json.loads((root / "research-real-dossier-history.json").read_text())
-          pdcd_starter = json.loads((root / "pdcd-disease-starter.json").read_text())
-          general_starter = json.loads((root / "research-dossier-created.json").read_text())
-          history = json.loads((root / "research-real-review-history.json").read_text())
-          reviews = json.loads((root / "research-real-review-chain.json").read_text())
-          accepted = json.loads((root / "research-real-accept-result.json").read_text())["decision"]
-          rejected = json.loads((root / "research-real-reject-result.json").read_text())["decision"]
-          assert causal["dossier"]["sources"][0]["url"].startswith("https://www.cancer.gov/")
-          assert generalization["dossier"]["sources"][1]["url"].startswith("https://www.iarc.who.int/")
-          assert causal["dossier"]["human_review_status"] == "PENDING_HUMAN_REVIEW"
-          assert generalization["dossier"]["human_review_status"] == "PENDING_HUMAN_REVIEW"
-          plant = paclitaxel["dossier"]
-          assert plant["human_review_status"] == "PENDING_HUMAN_REVIEW"
-          assert {"oncology", "natural_products", "pharmacology"}.issubset(set(plant["domain"]))
-          assert plant["sources"][0]["url"] == "https://www.cancer.gov/research/progress/discovery/taxol"
-          assert plant["sources"][1]["url"] == "https://www.accessdata.fda.gov/drugsatfda_docs/label/2023/216338s001lbl.pdf"
-          assert {item["hypothesis_id"]: item["disposition"] for item in plant["analysis"]["hypothesis_assessments"]}["h-crude-extract-equivalence"] == "INCONCLUSIVE_EVIDENCE_ONLY"
-          assert {item["hypothesis_id"]: item["disposition"] for item in plant["analysis"]["hypothesis_assessments"]}["h-raw-bark-sustainable-supply"] == "REFUTING_EVIDENCE_RECORDED_REQUIRES_HUMAN_REVIEW"
-          assert [step["module_id"] for step in plant["analysis"]["methodology_trace"]] == ["TARTEEB", "ISTIDLAL", "TAHAQQIQ", "UMRAN"]
-          formulation = plant["drug_development"]
-          assert formulation["candidate_id"] == "paclitaxel-albumin-bound-reference"
-          assert formulation["development_stage"] == "REGULATORY_APPROVED"
-          assert formulation["human_use_status"] == "REGULATORY_LABEL_REFERENCE_ONLY"
-          components = {item["component_name"]: item for item in formulation["formulation"]["components"]}
-          assert components["Paclitaxel USP"]["amount_value"] == "100"
-          assert components["Paclitaxel USP"]["amount_unit"] == "mg per single-dose vial"
-          assert components["Human albumin (with sodium caprylate and sodium acetyltryptophanate)"]["amount_value"] == "900"
-          assert components["0.9% Sodium Chloride Injection USP"]["amount_value"] == "20"
-          assert formulation["dose_evidence"] == [], "reference formulation fixture must not invent a patient dosing regimen"
-          assert formulation["formulation"]["quality_attributes"][0]["specification"].startswith("5 mg/mL")
-          traditional = honey_black_seed["dossier"]
-          assert traditional["human_review_status"] == "PENDING_HUMAN_REVIEW"
-          assert [source["source_class"] for source in traditional["sources"]] == ["QURAN", "HADITH", "META_ANALYSIS", "META_ANALYSIS", "SYSTEMATIC_REVIEW"]
-          assert traditional["sources"][0]["epistemic_status"] == "REVELATION_QURAN_TEXT_NOT_BIOMEDICAL_TRIAL"
-          assert traditional["sources"][1]["epistemic_status"] == "PROPHETIC_HADITH_TEXT_NOT_QURAN_AND_NOT_BIOMEDICAL_TRIAL"
-          assert traditional["sources"][2]["url"] == "https://pmc.ncbi.nlm.nih.gov/articles/PMC11314015/"
-          assert traditional["sources"][3]["url"] == "https://pubmed.ncbi.nlm.nih.gov/37859312/"
-          assert {item["hypothesis_id"]: item["disposition"] for item in traditional["analysis"]["hypothesis_assessments"]}["h-honey-chronic-wound-outcomes"] == "MIXED_SUPPORTING_AND_REFUTING_EVIDENCE_REQUIRES_HUMAN_REVIEW"
-          assert {item["hypothesis_id"]: item["disposition"] for item in traditional["analysis"]["hypothesis_assessments"]}["h-nigella-high-certainty-generalized-efficacy"] == "REFUTING_EVIDENCE_RECORDED_REQUIRES_HUMAN_REVIEW"
-          assert [step["module_id"] for step in traditional["analysis"]["methodology_trace"]] == ["TARTEEB", "ISTIDLAL", "TAHAQQIQ", "UMRAN"]
-          historical = ibn_zuhr["dossier"]
-          assert historical["human_review_status"] == "PENDING_HUMAN_REVIEW"
-          witness = next(source for source in historical["sources"] if source["source_class"] == "CLASSICAL_MEDICAL_TEXT")
-          assert witness["witness_id"] == "British Library Oriental Manuscripts, Or 9128"
-          assert witness["page_or_folio"] == "87v"
-          assert witness["text_verification_status"] == "IMAGE_ONLY_NOT_TRANSCRIBED"
-          assert witness["url"] == "https://www.qdl.qa/en/archive/81055/vdc_100069862750.0x0000c0"
-          assert witness["iiif_manifest_url"] == "https://www.qdl.qa/en/iiif/81055/vdc_100048155982.0x000001/manifest"
-          catalogue_evidence = next(item for item in historical["evidence"] if item["evidence_id"] == "e-or9128-catalogue-identity")
-          assert catalogue_evidence["source_id"] == "qdl-ibn-zuhr-or9128-catalogue"
-          expected_dossier_ids = {
-              pdcd_starter["dossier"]["dossier_id"],
-              general_starter["dossier"]["dossier_id"],
-              causal["dossier"]["dossier_id"],
-              generalization["dossier"]["dossier_id"],
-              plant["dossier_id"],
-              traditional["dossier_id"],
-              historical["dossier_id"],
-          }
-          recorded_dossier_ids = {item["dossier_id"] for item in dossier_history["dossiers"]}
-          assert dossier_history["count"] == len(dossier_history["dossiers"]), "dossier history response is incomplete"
-          assert expected_dossier_ids.issubset(recorded_dossier_ids), "one or more E2E dossiers are missing from the append-only ledger"
-          assert dossiers["status"] == "RESEARCH_DOSSIER_CHAIN_VALID"
-          assert dossiers["verified_records"] == dossier_history["count"], "verified dossier count differs from complete ledger history"
-          assert accepted["decision"] == "ACCEPTED" and accepted["actor"] == "test-authority-ci-only"
-          assert rejected["decision"] == "REJECTED" and rejected["actor"] == "test-authority-ci-only"
-          assert history["count"] == 2
-          assert {item["decision"] for item in history["decisions"]} == {"ACCEPTED", "REJECTED"}
-          assert all(item["actor"] == "test-authority-ci-only" for item in history["decisions"])
-          assert reviews["status"] == "RESEARCH_HUMAN_REVIEW_CHAIN_VALID"
-          assert reviews["verified_decisions"] == 2
-          assert reviews["signature_policy"] == "TEST_ONLY_EPHEMERAL_ED25519_TRUST_ANCHOR"
-          print("Source-backed dossier ACCEPT/REJECT, invalid-signature rejection, cross-dossier replay rejection, and two-record Ed25519 review-chain verification passed (TEST-ONLY; not a real human owner decision).")
+          print("Research dossier creation, four-method analysis, append-only persistence, and integrity verification passed without human review or signing")
           PY
 
       - name: Build optimized Rust release binary
@@ -1044,26 +852,6 @@ jobs:
 
       - name: Run optimized Rust release tests
         run: cargo test --release --locked -- --test-threads=1
-
-      - name: Confirm optimized production binary ignores TEST-ONLY trust-anchor override
-        shell: bash
-        run: |
-          if MIZAN_TEST_TRUSTED_PUBLIC_KEY_PEM="$(cat .mizan-test-anchor-public.pem)" target/release/mizan-engine research-review-verify > .mizan/production-trust-anchor-guard.json 2> .mizan/production-trust-anchor-guard.err; then
-            echo "optimized production binary unexpectedly accepted TEST-ONLY trust-anchor override" >&2
-            exit 1
-          fi
-          grep -q "human review identity or decision invalid" .mizan/production-trust-anchor-guard.err
-          if target/release/mizan-engine clinical-etd-validate tests/fixtures/clinical-etd-synthetic-decision.json tests/fixtures/clinical-etd-synthetic-workspace.json .mizan/clinical-source-verification.json --allow-synthetic-fixtures > .mizan/etd-synthetic-release-guard.json 2> .mizan/etd-synthetic-release-guard.err; then
-            echo "optimized production binary unexpectedly accepted the EtD synthetic-fixture bypass" >&2
-            exit 1
-          fi
-          grep -q -- "--allow-synthetic-fixtures is disabled in optimized release builds" .mizan/etd-synthetic-release-guard.err
-          if target/release/mizan-engine clinical-etd-approve /nonexistent/decision.json /nonexistent/workspace.json /nonexistent/reports.json /nonexistent/credential-envelope.json /nonexistent/signatures.json --allow-synthetic-fixtures > .mizan/etd-panel-synthetic-release-guard.json 2> .mizan/etd-panel-synthetic-release-guard.err; then
-            echo "optimized production binary unexpectedly accepted synthetic signed EtD approval" >&2
-            exit 1
-          fi
-          grep -q -- "--allow-synthetic-fixtures is disabled in optimized release builds" .mizan/etd-panel-synthetic-release-guard.err
-          echo "optimized production binary ignored TEST-ONLY trust-anchor and all EtD synthetic-source/approval overrides"
 
       - name: Verify MIZAN-owned .olean tamper recovery
         shell: bash
@@ -1104,7 +892,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p .mizan
-          cargo run --locked -- discover-prove-sequence 2,6,18,54,162 > .mizan/geometric-sequence.json
+          cargo run --locked -- research-sequence 2,6,18,54,162 .mizan/geometric-sequence.json > .mizan/geometric-sequence-report.txt
           cargo run --locked -- proofs 100 > .mizan/geometric-proof-history.json
           python3 - <<'PY'
           import json, pathlib
@@ -1130,8 +918,8 @@ jobs:
       - name: Verify recurrence discovery, Lean proofs, and SQLite persistence end to end
         shell: bash
         run: |
-          cargo run --locked -- discover-prove-sequence 1,2,0,4,-4,12,-20,44,-84 > .mizan/recurrence-order-two.json
-          cargo run --locked -- discover-prove-sequence 0,0,1,1,2,4,7,13 > .mizan/recurrence-order-three.json
+          cargo run --locked -- research-sequence 1,2,0,4,-4,12,-20,44,-84 .mizan/recurrence-order-two.json > .mizan/recurrence-order-two-report.txt
+          cargo run --locked -- research-sequence 0,0,1,1,2,4,7,13 .mizan/recurrence-order-three.json > .mizan/recurrence-order-three-report.txt
           cargo run --locked -- proofs 100 > .mizan/recurrence-proof-history.json
           python3 - <<'PY'
           import json, pathlib
@@ -1177,7 +965,7 @@ jobs:
       - name: Generate and validate canonical ledger checkpoint payload
         run: |
           cargo run --locked -- checkpoint-payload > .mizan/ci-checkpoint.json
-          python3 -c 'import json,pathlib; p=pathlib.Path(".mizan/ci-checkpoint.json").read_bytes(); d=json.loads(p); assert json.dumps(d,separators=(",",":")).encode()==p; assert d["domain"]=="MIZAN-LEDGER-CHECKPOINT-v3" and d["schema_version"]==3; assert d["schema_objects"] > 0; assert d["database_sha256"] and len(d["database_sha256"])==64; print("canonical ledger checkpoint payload validated")'
+          python3 -c 'import json,pathlib; p=pathlib.Path(".mizan/ci-checkpoint.json").read_bytes(); d=json.loads(p); assert json.dumps(d,separators=(",",":")).encode()==p; assert d["domain"]=="MIZAN-LEDGER-CHECKPOINT-v4" and d["schema_version"]==4; assert d["schema_objects"] > 0; assert d["database_sha256"] and len(d["database_sha256"])==64; print("canonical ledger checkpoint payload validated")'
           cargo run --locked -- checkpoint-prefix-verify .mizan/ci-checkpoint.json
 
       - name: Snapshot persistent MIZAN ledger for artifact
@@ -1323,18 +1111,29 @@ jobs:
           assert report["structures"]["HER2_COUNTERSCREEN"]["pdb"] == "3PP0"
           assert report["admet"]["status"] == "DESCRIPTOR_HEURISTICS_ONLY_FULL_ADMET_UNKNOWN"
           assert report["experimental_validation"]["wet_lab_execution_by_mizan"] is False
-          assert report["governance"]["human_review_status"] == "PENDING_HUMAN_REVIEW"
+          assert report["governance"]["execution_boundary"] == "RESEARCH_ONLY_NO_AUTONOMOUS_WET_LAB_ANIMAL_OR_PATIENT_ACTION"
+          assert report["governance"]["physical_intervention_executed_by_mizan"] is False
+          assert "exploration_authorization_required" not in report["governance"]
+          assert "high_consequence_action_authorization_required" not in report["governance"]
           assert integrated["status"] == "COMPUTATIONAL_DISCOVERY_DOSSIER_RECORDED"
-          assert integrated["human_review_status"] == "PENDING_HUMAN_REVIEW"
-          assert integrated["human_use_status"] == "NOT_FOR_HUMAN_USE"
-          assert integrated["experiment_or_treatment_authorized"] is False
+          assert "human_review_status" not in integrated
+          assert "human_disposition_status" not in integrated
+          assert "exploration_authorization_required" not in integrated
+          assert "high_consequence_action_authorization_required" not in integrated
+          assert "experiment_or_treatment_authorized" not in integrated
+          assert integrated["execution_boundary"] == "RESEARCH_ONLY_NO_AUTONOMOUS_WET_LAB_ANIMAL_OR_PATIENT_ACTION"
+          assert integrated["physical_intervention_executed_by_mizan"] is False
+          assert integrated["dossier"]["execution_boundary"] == integrated["execution_boundary"]
+          assert "high_consequence_action_authorization_required" not in integrated["dossier"]
+          assert "exploration_authorization_required" not in integrated["dossier"]
+          assert integrated["dossier"]["drug_development"]["human_use_status"] == "NOT_FOR_HUMAN_USE"
           assert len(integrated["dossier_record_sha256"]) == 64
-          assert integrated["dossier"]["human_review_status"] == "PENDING_HUMAN_REVIEW"
+          assert "human_review_status" not in integrated["dossier"]
           assert integrated["dossier"]["drug_development"]["development_stage"] == "TARGET_CONCEPT"
           assert ledger_verification["status"] == "RESEARCH_DOSSIER_CHAIN_VALID"
           assert ledger_verification["verified_records"] == ledger_history["count"]
           assert any(item["dossier_id"] == integrated["dossier"]["dossier_id"] for item in ledger_history["dossiers"])
-          print("392 structures, explicit four-model EGFR altloc docking, dual-receptor Vina screen, ADMET unknowns, adversarial evidence, Human Authority gate, and dossier ledger persistence verified")
+          print("Existing molecular discovery: 392 structures, explicit four-model EGFR altloc docking, dual-receptor Vina screen, ADMET unknowns, adversarial evidence, approval-free research dossier, and ledger persistence verified")
           PY
 
       - name: Verify integrated mathematics and GBM research campaign

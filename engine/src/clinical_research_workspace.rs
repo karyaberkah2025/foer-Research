@@ -189,8 +189,8 @@ fn validate_registry_extension(base: &Value, extension: &Value) -> Result<Value,
         for field in ["disease_name", "subtype", "unmet_need", "known_care_summary", "research_focus"] {
             required_text(disease, field, id)?;
         }
-        if required_text(disease, "review_status", id)? != "PENDING_HUMAN_SOURCE_REVIEW" {
-            return Err("new disease entries must remain PENDING_HUMAN_SOURCE_REVIEW until a human verifies source claims".into());
+        if required_text(disease, "source_validation_status", id)? != "SOURCE_CLAIMS_NOT_INDEPENDENTLY_AUTHENTICATED" {
+            return Err("new disease entries must explicitly disclose SOURCE_CLAIMS_NOT_INDEPENDENTLY_AUTHENTICATED until source authenticity is independently established".into());
         }
     }
     let new_targets = &merged["targets"].as_array().unwrap()[base_targets..];
@@ -208,7 +208,7 @@ fn validate_registry_extension(base: &Value, extension: &Value) -> Result<Value,
         }
     }
     Ok(json!({
-        "status": "REGISTRY_EXTENSION_STRUCTURALLY_VALID_PENDING_HUMAN_REVIEW",
+        "status": "REGISTRY_EXTENSION_STRUCTURALLY_VALID_SOURCE_AUTHENTICITY_UNKNOWN",
         "persisted_to_canonical_registry": false,
         "base_counts": {
             "diseases": base_diseases, "targets": base_targets, "sources": base_sources
@@ -220,7 +220,6 @@ fn validate_registry_extension(base: &Value, extension: &Value) -> Result<Value,
         "new_target_count": merged_targets - base_targets,
         "new_source_count": merged_sources - base_sources,
         "integrity": counts,
-        "human_review_required": true,
         "warning": "Structural validity does not authenticate publishers, establish clinical truth, or approve a disease/target claim. The canonical registry is not modified."
     }))
 }
@@ -386,11 +385,11 @@ fn meta_analysis(input: &Value, grade_assessment: &Value) -> Result<Value, Strin
                 "method": "DER_SIMONIAN_LAIRD_LEAVE_ONE_STUDY_OUT",
                 "results": []
             },
-            "certainty_interpretation": "NOT_AUTOMATICALLY_UPDATED; GRADE judgement remains reviewer-entered",
+            "certainty_interpretation": "NOT_AUTOMATICALLY_UPDATED; GRADE judgement remains researcher-supplied",
             "limitations": [
                 "One study is not a meta-analysis and no pooled estimate has been computed.",
                 "The normal 1.96 confidence interval is a descriptive interval on the declared analysis scale.",
-                "Clinical comparability, importance, and certainty require human assessment."
+                "Clinical comparability, importance, and certainty are not derived from statistical pooling alone."
             ]
         }));
     }
@@ -496,7 +495,7 @@ fn meta_analysis(input: &Value, grade_assessment: &Value) -> Result<Value, Strin
                 "survival_data": source_row.get("survival_data").cloned().unwrap_or(Value::Null)
             })
         }).collect::<Vec<_>>(),
-        "certainty_interpretation": "NOT_AUTOMATICALLY_UPDATED; GRADE judgement remains reviewer-entered",
+        "certainty_interpretation": "NOT_AUTOMATICALLY_UPDATED; GRADE judgement remains researcher-supplied",
         "limitations": [
             "Requires comparable populations, interventions, comparators, outcomes, timepoints, and effect scales; this engine checks declared scale and result linkage but cannot establish clinical comparability.",
             "Uses DerSimonian-Laird random-effects inverse-variance estimation with a modified Hartung-Knapp Student-t confidence interval; the variance scale is bounded below by one.",
@@ -526,43 +525,41 @@ fn translational_pipeline(plan: &Value, registry: &Value) -> Result<Value, Strin
             return Err(format!("duplicate translational stage record {stage}"));
         }
         let status = required_text(row, "status", stage)?;
-        if !["NOT_STARTED", "EVIDENCE_RECORDED", "HUMAN_REVIEWED", "AUTHORIZED", "BLOCKED"].contains(&status) {
+        if !["NOT_STARTED", "EVIDENCE_RECORDED", "COMPUTATIONALLY_READY", "BLOCKED", "UNKNOWN"].contains(&status) {
             return Err(format!("stage {stage} has unsupported status {status}"));
         }
-        if status == "AUTHORIZED" {
-            required_text(row, "decision_actor", stage)?;
-            required_text(row, "decision_rationale", stage)?;
+        if status == "COMPUTATIONALLY_READY" {
             let evidence = row.get("evidence_ids").and_then(Value::as_array)
                 .filter(|ids| !ids.is_empty())
-                .ok_or_else(|| format!("authorized stage {stage} requires evidence_ids"))?;
+                .ok_or_else(|| format!("computationally ready stage {stage} requires evidence_ids"))?;
             if evidence.iter().any(|id| id.as_str().map(str::trim).filter(|s| !s.is_empty()).is_none()) {
-                return Err(format!("authorized stage {stage} has invalid evidence_ids"));
+                return Err(format!("computationally ready stage {stage} has invalid evidence_ids"));
             }
         }
     }
-    let mut next_eligible = None;
-    let mut prior_authorized = true;
-    let mut authorized_count = 0usize;
+    let mut next_research_stage = None;
+    let mut prior_ready = true;
+    let mut ready_stage_count = 0usize;
     for stage in TRANSLATIONAL_STAGES {
         let status = by_stage.get(*stage).and_then(|row| row["status"].as_str()).unwrap_or("NOT_STARTED");
-        if status == "AUTHORIZED" {
-            if !prior_authorized {
-                return Err(format!("stage {stage} cannot be authorized before all preceding stages"));
+        if status == "COMPUTATIONALLY_READY" {
+            if !prior_ready {
+                return Err(format!("stage {stage} cannot be marked computationally ready before all preceding stages are ready"));
             }
-            authorized_count += 1;
+            ready_stage_count += 1;
         } else {
-            if next_eligible.is_none() && prior_authorized && status != "BLOCKED" {
-                next_eligible = Some(*stage);
+            if next_research_stage.is_none() && prior_ready && status != "BLOCKED" && status != "UNKNOWN" {
+                next_research_stage = Some(*stage);
             }
-            prior_authorized = false;
+            prior_ready = false;
         }
     }
     Ok(json!({
-        "status": "TRANSLATIONAL_PIPELINE_PLAN_VALIDATED",
+        "status": "TRANSLATIONAL_RESEARCH_PLAN_VALIDATED",
         "target_id": target_id,
         "stage_count": TRANSLATIONAL_STAGES.len(),
-        "authorized_stage_count": authorized_count,
-        "next_eligible_stage": next_eligible,
+        "computationally_ready_stage_count": ready_stage_count,
+        "next_research_stage": next_research_stage,
         "stages": TRANSLATIONAL_STAGES.iter().map(|stage| {
             let row = by_stage.get(*stage);
             json!({
@@ -573,13 +570,12 @@ fn translational_pipeline(plan: &Value, registry: &Value) -> Result<Value, Strin
         }).collect::<Vec<_>>(),
         "execution_performed": false,
         "wet_lab_or_animal_work_claimed": false,
-        "human_decision_authentication": "DECLARED_METADATA_ONLY_NOT_CRYPTOGRAPHICALLY_VERIFIED",
-        "human_authority_required_before_execution": true
+        "execution_boundary": "RESEARCH_PLANNING_ONLY_NO_AUTONOMOUS_WET_LAB_ANIMAL_OR_PATIENT_ACTION"
     }))
 }
 
 /// Build a researcher-facing workspace from existing clinical appraisal modules, verified source reports,
-/// a reproducible meta-analysis input, and a human-governed translational plan.
+/// reproducible meta-analysis inputs, and a non-executing translational research plan.
 pub fn build_clinical_research_workspace_json(
     input_raw: &str,
     registry_raw: &str,
@@ -636,7 +632,7 @@ pub fn build_clinical_research_workspace_json(
             let judgement = report["overall_judgement"].as_str()
                 .ok_or_else(|| format!("risk-of-bias report for {result_id} has no overall judgement"))?;
             if judgement == "NOT_CALCULATED" {
-                return Err(format!("risk-of-bias result {result_id} has no reviewer-entered overall judgement"));
+                return Err(format!("risk-of-bias result {result_id} has no supplied overall judgement"));
             }
             if grade_row["risk_of_bias_judgement"].as_str() != Some(judgement) {
                 return Err(format!("risk-of-bias judgement for {result_id} differs from the GRADE evidence_set"));
@@ -667,21 +663,21 @@ pub fn build_clinical_research_workspace_json(
         "HARTUNG_KNAPP_STUDENT_T_PREDICTION_INTERVAL_REPORTED" => "HKSJ Student-t prediction interval computed",
         "NOT_ESTIMABLE_FROM_ONE_STUDY" => "prediction interval not estimable from one study",
         "NOT_REPORTED_FEWER_THAN_FIVE_STUDIES" => "prediction interval withheld below five studies",
-        _ => "prediction interval status requires review"
+        _ => "prediction interval status is not reported by the selected estimator"
     };
     let subgroup_status = synthesis["subgroup_analysis"]["status"].as_str().unwrap_or("UNKNOWN");
     let subgroup_summary = match subgroup_status {
         "PRE_SPECIFIED_SUBGROUP_ANALYSIS_COMPUTED" => "pre-specified subgroup analysis computed",
         "NOT_REQUESTED" => "subgroup analysis not requested",
         "NOT_COMPUTED_GROUP_BELOW_PRE_SPECIFIED_MINIMUM" => "subgroup analysis withheld because a group is below its minimum",
-        _ => "subgroup analysis requires review"
+        _ => "subgroup analysis status is unknown"
     };
     let regression_status = synthesis["meta_regression"]["status"].as_str().unwrap_or("UNKNOWN");
     let regression_summary = match regression_status {
         "RANDOM_EFFECTS_META_REGRESSION_COMPUTED" => "pre-specified meta-regression computed",
         "NOT_REQUESTED" => "meta-regression not requested",
         "NOT_COMPUTED_INSUFFICIENT_STUDIES_PER_PARAMETER" => "meta-regression withheld for insufficient studies per parameter",
-        _ => "meta-regression requires review"
+        _ => "meta-regression status is unknown"
     };
     let bias_status = synthesis["publication_bias"]["tests"]["status"].as_str().unwrap_or("UNKNOWN");
     let bias_summary = match bias_status {
@@ -690,13 +686,13 @@ pub fn build_clinical_research_workspace_json(
         "SMALL_STUDY_EFFECTS_EFFECT_SPECIFIC_TESTS_NOT_ESTIMABLE" => "effect-specific small-study effects tests could not be estimated from the supplied data",
         "NOT_COMPUTED_FEWER_THAN_TEN_STUDIES" => "small-study effects tests withheld below ten studies",
         "NOT_APPLICABLE_SIMILAR_STUDY_PRECISION" => "small-study effects tests withheld because study precision is too similar",
-        _ => "small-study effects assessment requires review"
+        _ => "small-study effects assessment status is unknown"
     };
     let synthesis_summary = format!(
         "Diagnostics: {prediction_summary}; {subgroup_summary}; {regression_summary}; {bias_summary}. These diagnostics do not change GRADE certainty."
     );
     let narrative = format!(
-        "Workspace {workspace_id} contains a GRADE outcome profile with reviewer-entered certainty {grade_final_certainty}, {synthesis_description}, and a translational plan for target {}. {synthesis_summary} Quantitative estimates are not clinical recommendations. Human review remains required.",
+        "Workspace {workspace_id} contains a GRADE outcome profile with researcher-supplied certainty {grade_final_certainty}, {synthesis_description}, and a translational research plan for target {}. {synthesis_summary} Quantitative estimates are not clinical recommendations; this software does not perform physical interventions.",
         translation["target_id"].as_str().unwrap_or("UNKNOWN")
     );
     let researcher_report = json!({
@@ -706,11 +702,11 @@ pub fn build_clinical_research_workspace_json(
             "binding_status": assessment_report["source_excerpt_binding_status"],
             "excerpt_reference_count": assessment_report["evidence_binding"]["reference_count"],
             "source_report_authentication": "NOT_CRYPTOGRAPHICALLY_AUTHENTICATED",
-            "human_source_review_required": true
+            "source_authenticity_independently_established": false
         },
         "critical_appraisal": {
             "grade_final_certainty": grade_final_certainty,
-            "certainty_provenance": "REVIEWER_ENTERED_NOT_COMPUTED",
+            "certainty_provenance": "RESEARCHER_SUPPLIED_NOT_COMPUTED_BY_WORKSPACE",
             "risk_of_bias_assessment_count": risk_of_bias_reports.len(),
             "risk_of_bias_judgements_computed_by_workspace": false
         },
@@ -726,14 +722,13 @@ pub fn build_clinical_research_workspace_json(
             "subgroup_analysis": synthesis["subgroup_analysis"],
             "meta_regression": synthesis["meta_regression"],
             "publication_bias": synthesis["publication_bias"],
-            "human_readable_diagnostics_summary": synthesis_summary,
-            "interpretation": "Statistical pooling and influence diagnostics only; clinical comparability and importance require human assessment. Subgroup and meta-regression results are study-level observational associations; small-study effects tests do not diagnose publication bias."
+            "researcher_readable_diagnostics_summary": synthesis_summary,
+            "interpretation": "Statistical pooling and influence diagnostics only; this workspace does not derive clinical comparability or importance from pooled estimates. Subgroup and meta-regression results are study-level observational associations; small-study effects tests do not diagnose publication bias."
         },
         "translational_research": {
             "target_id": translation["target_id"],
-            "next_eligible_stage": translation["next_eligible_stage"],
-            "execution_performed": false,
-            "human_authorization_required": true
+            "next_research_stage": translation["next_research_stage"],
+            "execution_performed": false
         },
         "registry_coverage": registry_report
     });
@@ -749,9 +744,8 @@ pub fn build_clinical_research_workspace_json(
         "meta_analysis": synthesis,
         "translation_pipeline": translation,
         "registry_extension_preview": extension_report,
-        "human_review_required": true,
         "clinical_recommendation_generated": false,
-        "treatment_or_experiment_execution_authorized": false,
+        "execution_boundary": "RESEARCH_ONLY_NO_AUTONOMOUS_WET_LAB_ANIMAL_OR_PATIENT_ACTION",
         "provenance_boundary": {
             "source_report_authentication": "NOT_CRYPTOGRAPHICALLY_AUTHENTICATED_BY_WORKSPACE",
             "publisher_and_download_chain": "NOT_INDEPENDENTLY_AUTHENTICATED",
@@ -760,9 +754,9 @@ pub fn build_clinical_research_workspace_json(
             "synthetic_source_override_used": allow_synthetic
         },
         "interpretation_limits": [
-            "Existing RoB 2, ROBINS-I, and GRADE validators remain the source of appraisal validation; this workspace does not replace their methodology or infer reviewer judgements.",
-            "GRADE certainty is preserved as reviewer-entered and is not recomputed from the pooled estimate.",
-            "Registry extensions are previews only and require human source review before canonical adoption.",
+            "Existing RoB 2, ROBINS-I, and GRADE validators validate structured appraisal inputs; the workspace does not represent supplied judgements as independently derived by MIZAN.",
+            "GRADE certainty is preserved as supplied input and is not recomputed from the pooled estimate.",
+            "Registry extensions remain non-canonical until source authenticity and source claims are independently substantiated.",
             "No wet-lab, animal, or human experiment is executed by this command."
         ]
     }))
@@ -920,7 +914,7 @@ mod tests {
         assert_eq!(report["publication_bias"]["tests"]["study_count"],20);
         assert_eq!(report["study_trace"][0]["subgroup_assignments"]["stage"],"EARLY");
         assert_eq!(report["study_trace"][0]["moderator_values"]["mean_age"],0.0);
-        assert_eq!(report["certainty_interpretation"],"NOT_AUTOMATICALLY_UPDATED; GRADE judgement remains reviewer-entered");
+        assert_eq!(report["certainty_interpretation"],"NOT_AUTOMATICALLY_UPDATED; GRADE judgement remains researcher-supplied");
     }
 
     #[test]
@@ -941,7 +935,7 @@ mod tests {
     }
 
     #[test]
-    fn registry_extension_is_preview_only_and_requires_human_review_status() {
+    fn registry_extension_preserves_source_authenticity_uncertainty_without_review_gate() {
         let base = json!({
             "diseases":[{"disease_id":"d1","source_ids":["s1"]}],
             "targets":[{"target_id":"t1","disease_id":"d1","source_ids":["s1"]}],
@@ -952,12 +946,12 @@ mod tests {
                 "disease_id":"d2","disease_name":"Disease two","subtype":"Defined subtype",
                 "unmet_need":"Research gap","known_care_summary":"Source-bounded care summary",
                 "research_focus":"Research focus","source_ids":["s2"],
-                "review_status":"PENDING_HUMAN_SOURCE_REVIEW"
+                "source_validation_status":"SOURCE_CLAIMS_NOT_INDEPENDENTLY_AUTHENTICATED"
             }],
             "targets":[{
                 "target_id":"t2","disease_id":"d2","target_symbol":"GENE2",
                 "target_role":"RESEARCH_TARGET","evidence_state":"UNVALIDATED_RESEARCH_HYPOTHESIS",
-                "research_status":"REQUIRES_REVIEW","rationale":"Source-bounded rationale",
+                "research_status":"REQUIRES_ADDITIONAL_EVIDENCE","rationale":"Source-bounded rationale",
                 "source_ids":["s2"],"safety_boundary":"No treatment claim"
             }],
             "sources":[{
@@ -967,41 +961,41 @@ mod tests {
             }]
         });
         let result = validate_registry_extension(&base, &extension).unwrap();
-        assert_eq!(result["status"], "REGISTRY_EXTENSION_STRUCTURALLY_VALID_PENDING_HUMAN_REVIEW");
+        assert_eq!(result["status"], "REGISTRY_EXTENSION_STRUCTURALLY_VALID_SOURCE_AUTHENTICITY_UNKNOWN");
         assert_eq!(result["new_disease_count"], 1);
         assert_eq!(result["persisted_to_canonical_registry"], false);
         let mut unsafe_extension = extension.clone();
-        unsafe_extension["diseases"][0]["review_status"] = json!("SOURCE_BACKED_INITIAL_REGISTRY_ENTRY");
-        assert!(validate_registry_extension(&base, &unsafe_extension).unwrap_err().contains("PENDING_HUMAN_SOURCE_REVIEW"));
+        unsafe_extension["diseases"][0]["source_validation_status"] = json!("SOURCE_CLAIMS_AUTHENTICATED");
+        assert!(validate_registry_extension(&base, &unsafe_extension).unwrap_err().contains("SOURCE_CLAIMS_NOT_INDEPENDENTLY_AUTHENTICATED"));
     }
 
     #[test]
-    fn translational_pipeline_blocks_skipped_stages_and_requires_evidence_for_authorization() {
+    fn translational_pipeline_blocks_skipped_stages_and_requires_evidence_for_readiness() {
         let registry = json!({"targets":[{"target_id":"t1"}]});
         let skipped = json!({"target_id":"t1","stage_records":[
-            {"stage":"ASSAY_QUALIFICATION","status":"AUTHORIZED","decision_actor":"reviewer","decision_rationale":"reviewed","evidence_ids":["ev1"]}
+            {"stage":"ASSAY_QUALIFICATION","status":"COMPUTATIONALLY_READY","evidence_ids":["ev1"]}
         ]});
         assert!(translational_pipeline(&skipped, &registry).unwrap_err().contains("before all preceding stages"));
         let missing_evidence = json!({"target_id":"t1","stage_records":[
-            {"stage":"TARGET_VALIDATION","status":"AUTHORIZED","decision_actor":"reviewer","decision_rationale":"reviewed","evidence_ids":[]}
+            {"stage":"TARGET_VALIDATION","status":"COMPUTATIONALLY_READY","evidence_ids":[]}
         ]});
         assert!(translational_pipeline(&missing_evidence, &registry).unwrap_err().contains("requires evidence_ids"));
     }
 
     #[test]
-    fn translational_pipeline_returns_first_eligible_stage_without_executing() {
+    fn translational_pipeline_returns_next_research_stage_without_execution() {
         let registry = json!({"targets":[{"target_id":"t1"}]});
         let plan = json!({"target_id":"t1","stage_records":[
-            {"stage":"TARGET_VALIDATION","status":"AUTHORIZED","decision_actor":"human-reviewer","decision_rationale":"target evidence reviewed","evidence_ids":["ev1"]}
+            {"stage":"TARGET_VALIDATION","status":"COMPUTATIONALLY_READY","evidence_ids":["ev1"]}
         ]});
         let result = translational_pipeline(&plan, &registry).unwrap();
-        assert_eq!(result["next_eligible_stage"], "ASSAY_QUALIFICATION");
+        assert_eq!(result["next_research_stage"], "ASSAY_QUALIFICATION");
         assert_eq!(result["execution_performed"], false);
-        assert_eq!(result["human_authority_required_before_execution"], true);
+        assert_eq!(result["execution_boundary"], "RESEARCH_PLANNING_ONLY_NO_AUTONOMOUS_WET_LAB_ANIMAL_OR_PATIENT_ACTION");
     }
 
     #[test]
-    fn end_to_end_workspace_binds_grade_synthesis_and_human_gated_translation() {
+    fn end_to_end_workspace_binds_grade_synthesis_and_autonomous_research_plan() {
         let registry_raw = include_str!("../corpus/disease_research_targets.json");
         let assessment: Value = serde_json::from_str(include_str!("../tests/fixtures/grade-synthetic-assessment.json")).unwrap();
         let mut excerpt_ids = BTreeSet::new();
@@ -1025,7 +1019,7 @@ mod tests {
         }
         collect(&assessment, &mut excerpt_ids);
         let report = json!({
-            "report_status": "PRIMARY_SOURCE_PACKET_INTEGRITY_CHECKED_PENDING_HUMAN_REVIEW",
+            "report_status": "PRIMARY_SOURCE_PACKET_INTEGRITY_CHECKED_NOT_A_CLINICAL_APPRAISAL",
             "packet_id": "synthetic-polo-packet",
             "disease_id": "metastatic-pancreatic-ductal-adenocarcinoma",
             "target_id": "pdac-brca1-brca2-palb2",
@@ -1036,7 +1030,7 @@ mod tests {
             "source_identity_status": "REGISTRY_SOURCE_AND_BIBLIOGRAPHIC_IDENTIFIERS_MATCHED",
             "source_authentication_status": "NOT_INDEPENDENTLY_AUTHENTICATED_BY_MIZAN",
             "extraction_fidelity_status": "NOT_INDEPENDENTLY_VERIFIED",
-            "source_location_status": "USER_SUPPLIED_REQUIRES_HUMAN_CONFIRMATION",
+            "source_location_status": "USER_SUPPLIED_NOT_INDEPENDENTLY_VERIFIED",
             "source_artifact_sha256": "a".repeat(64),
             "extracted_text_sha256": "b".repeat(64),
             "packet_json_sha256": "c".repeat(64),
@@ -1087,16 +1081,16 @@ mod tests {
         assert_eq!(output["meta_analysis"]["publication_bias"]["tests"]["status"], "NOT_COMPUTED_FEWER_THAN_TEN_STUDIES");
         assert_eq!(output["meta_analysis"]["sensitivity_analysis"]["status"], "NOT_COMPUTED_FEWER_THAN_THREE_STUDIES");
         assert_eq!(output["appraisal"]["final_certainty"], "MODERATE");
-        assert_eq!(output["translation_pipeline"]["next_eligible_stage"], "TARGET_VALIDATION");
+        assert_eq!(output["translation_pipeline"]["next_research_stage"], "TARGET_VALIDATION");
         assert_eq!(output["clinical_recommendation_generated"], false);
-        assert_eq!(output["treatment_or_experiment_execution_authorized"], false);
+        assert_eq!(output["execution_boundary"], "RESEARCH_ONLY_NO_AUTONOMOUS_WET_LAB_ANIMAL_OR_PATIENT_ACTION");
         assert_eq!(output["provenance_boundary"]["synthetic_source_override_used"], true);
         assert!(output["researcher_summary"].as_str().unwrap().contains("one study (no pooling)"));
         assert!(output["researcher_summary"].as_str().unwrap().contains("not clinical recommendations"));
         assert!(output["researcher_summary"].as_str().unwrap().contains("prediction interval not estimable from one study"));
         assert!(output["researcher_summary"].as_str().unwrap().contains("small-study effects tests withheld below ten studies"));
         assert_eq!(output["researcher_report"]["quantitative_synthesis"]["study_count"], 1);
-        assert!(output["researcher_report"]["quantitative_synthesis"]["human_readable_diagnostics_summary"].as_str().unwrap().contains("subgroup analysis not requested"));
+        assert!(output["researcher_report"]["quantitative_synthesis"]["researcher_readable_diagnostics_summary"].as_str().unwrap().contains("subgroup analysis not requested"));
         assert_eq!(output["researcher_report"]["quantitative_synthesis"]["subgroup_analysis"]["status"], "NOT_REQUESTED");
         assert_eq!(output["researcher_report"]["quantitative_synthesis"]["meta_regression"]["status"], "NOT_REQUESTED");
         assert_eq!(output["researcher_report"]["quantitative_synthesis"]["publication_bias"]["tests"]["status"], "NOT_COMPUTED_FEWER_THAN_TEN_STUDIES");

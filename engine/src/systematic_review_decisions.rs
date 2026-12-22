@@ -206,8 +206,6 @@ pub fn validate_systematic_review_decisions_json(raw: &str) -> Result<Value,Stri
             "pre_screening_automation_ineligible":pre_screening_removals.values().filter(|r|r["removal_type"]=="AUTOMATION_INELIGIBLE").count(),
             "pre_screening_other_removals":pre_screening_removals.values().filter(|r|r["removal_type"]=="OTHER").count()},
         "records":output,"pre_screening_removals":pre_screening_removals.values().cloned().collect::<Vec<_>>(),"conflict_resolution_count":used.len(),
-        "human_authority":{"reviewer_identity_authenticated":false,"eligibility_decision_inferred_by_mizan":false,
-            "final_selection_authorized_by_mizan":false,"human_review_required":true},
         "limitations":[
             "Validates researcher-entered decisions, adjudications, explicit automation exclusions, and retrieval outcomes; it does not screen records or determine eligibility.",
             "Other-methods records use the same recorded reviewer-decision stages in this ledger; PRISMA reconciliation must map them to the separate other-methods pathway.",

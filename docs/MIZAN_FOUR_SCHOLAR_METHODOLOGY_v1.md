@@ -34,9 +34,9 @@ Source registration, transcription ingestion, scholarly collation and executable
 
 The current sequence algorithms are engineering implementations in the MIZAN codebase. They are not automatically derived from, or authenticated by, the registered historical corpus.
 
-## Human authority and claim discipline
+## Autonomous research and claim discipline
 
-MIZAN may derive candidates, run bounded tests, produce proof artifacts and present research records. A surviving holdout is empirical support within a finite test, not proof of a universal law. Formal status is reserved for statements checked by the configured Lean kernel under the project's trust policy. Human approval remains a separate, explicit decision; software output does not itself constitute owner acceptance.
+MIZAN may derive candidates, run bounded tests, produce proof artifacts and present research records. A surviving holdout is empirical support within a finite test, not proof of a universal law. Formal status is reserved for statements checked by the configured Lean kernel under the project's trust policy. No human approval state is part of the computational research path. Software output remains bounded by its actual evidence and verification status.
 
 ## Completion criteria for broader four-method research support
 
@@ -47,4 +47,4 @@ A future domain-general implementation is not complete until each stage consumes
 - TAHAQQIQ: preregistered falsification conditions, counterexample searches, reproducible experiments or simulations, and clear distinction between failed tests and inconclusive tests.
 - UMRAN: domain/population/time/place boundaries, source criticism, mechanism, alternative causes, confounders and limits on generalization.
 
-All stage outputs must be persisted in the append-only research ledger, retain links to their evidence, and remain subject to human review. These are development acceptance criteria, not claims of completed capability.
+All stage outputs must be persisted in the append-only research ledger, retain links to their evidence, and remain subject to technical verification and transparent source/evidence provenance. These are development acceptance criteria, not claims of completed capability.
