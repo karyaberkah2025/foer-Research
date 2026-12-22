@@ -97,6 +97,39 @@ def discovery_payload():
     }
 
 
+
+def crossref_payload():
+    return {
+        "message": {
+            "total-results": 57,
+            "items": [{
+                "DOI": DOI,
+                "title": ["A reproducible cross-disciplinary research result"],
+                "author": [{"given": "Ada", "family": "Researcher"}],
+                "container-title": ["Journal of Reproducible Science"],
+                "publisher": "Example Scholarly Publisher",
+                "type": "journal-article",
+                "published": {"date-parts": [[2026, 2, 3]]},
+                "is-referenced-by-count": 17,
+                "abstract": "<jats:p>Provider-deposited abstract text.</jats:p>",
+                "license": [{
+                    "URL": "https://creativecommons.org/licenses/by/4.0/",
+                    "start": {"date-parts": [[2026, 2, 3]]},
+                    "delay-in-days": 0,
+                    "content-version": "vor",
+                }],
+                "link": [{
+                    "URL": "https://publisher.example/fulltext.xml",
+                    "content-type": "application/xml",
+                    "content-version": "vor",
+                    "intended-application": "text-mining",
+                }],
+                "relation": {},
+            }],
+        }
+    }
+
+
 class SourceAcquisitionTests(unittest.TestCase):
     def mocked_http(self, open_access="Y", article=None, meta=None):
         responses = [
@@ -169,6 +202,71 @@ class SourceAcquisitionTests(unittest.TestCase):
         claimed = report.pop("report_sha256")
         canonical = json.dumps(report, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
         self.assertEqual(claimed, hashlib.sha256(canonical).hexdigest())
+
+    def test_crossref_discovery_preserves_auditable_metadata_without_claiming_licence_or_eligibility(self):
+        payload = json.dumps(crossref_payload()).encode("utf-8")
+        with patch.object(acquire, "http_get", return_value=payload) as network:
+            report = acquire.discover_crossref_sources("  quantum   gravity  ", page=2, page_size=10)
+        self.assertEqual(report["schema_id"], "MIZAN-SCHOLARLY-SOURCE-DISCOVERY-v1")
+        self.assertEqual(report["provider"], "CROSSREF")
+        self.assertEqual(report["query"], "quantum gravity")
+        self.assertEqual(report["offset"], 10)
+        self.assertEqual(report["returned_count"], 1)
+        self.assertTrue(report["next_page_available"])
+        self.assertEqual(report["records"][0]["doi"], DOI)
+        self.assertEqual(report["records"][0]["authors"], ["Ada Researcher"])
+        self.assertEqual(report["records"][0]["citation_count_reported_by_provider"], 17)
+        self.assertEqual(report["records"][0]["licence_verification"], "PROVIDER_METADATA_ONLY_NOT_INDEPENDENTLY_VERIFIED")
+        self.assertEqual(report["records"][0]["full_text_access"], "NOT_ESTABLISHED_BY_CROSSREF_METADATA")
+        self.assertEqual(report["records"][0]["eligibility_assessment"], "NOT_ASSESSED")
+        self.assertEqual(report["records"][0]["licence_metadata"][0]["url"], "https://creativecommons.org/licenses/by/4.0/")
+        self.assertEqual(report["records"][0]["full_text_links"][0]["intended_application"], "text-mining")
+        self.assertEqual(report["provider_response"], crossref_payload())
+        self.assertEqual(report["provider_response_sha256"], hashlib.sha256(payload).hexdigest())
+        self.assertEqual(network.call_count, 1)
+        self.assertIn("api.crossref.org/works?", network.call_args.args[0])
+        self.assertIn("offset=10", network.call_args.args[0])
+
+    def test_crossref_rejects_invalid_doi_and_duplicate_doi_identity(self):
+        invalid = crossref_payload()
+        invalid["message"]["items"][0]["DOI"] = "not-a-doi"
+        with patch.object(acquire, "http_get", return_value=json.dumps(invalid).encode()):
+            with self.assertRaisesRegex(acquire.AcquisitionError, "invalid DOI identity"):
+                acquire.discover_crossref_sources("quantum gravity")
+        duplicate = crossref_payload()
+        duplicate["message"]["items"].append(dict(duplicate["message"]["items"][0], DOI=DOI.upper()))
+        with patch.object(acquire, "http_get", return_value=json.dumps(duplicate).encode()):
+            with self.assertRaisesRegex(acquire.AcquisitionError, "duplicate DOI identity"):
+                acquire.discover_crossref_sources("quantum gravity")
+
+    def test_crossref_rejects_malformed_response_and_out_of_window_pagination(self):
+        malformed = {"message": {"total-results": "many", "items": []}}
+        with patch.object(acquire, "http_get", return_value=json.dumps(malformed).encode()):
+            with self.assertRaisesRegex(acquire.AcquisitionError, "total-results must be a non-negative integer"):
+                acquire.discover_crossref_sources("quantum gravity")
+        with patch.object(acquire, "http_get") as network:
+            with self.assertRaisesRegex(acquire.AcquisitionError, "10000-record window"):
+                acquire.discover_crossref_sources("quantum gravity", page=102, page_size=100)
+            network.assert_not_called()
+
+    def test_crossref_cli_persists_a_non_overwriting_machine_readable_report(self):
+        import contextlib
+        import io
+        with tempfile.TemporaryDirectory() as temp:
+            output = Path(temp) / "crossref-discovery.json"
+            stdout = io.StringIO()
+            payload = json.dumps(crossref_payload()).encode("utf-8")
+            with patch.object(acquire, "http_get", return_value=payload):
+                with contextlib.redirect_stdout(stdout):
+                    status = acquire.main(["--discover-query", "quantum gravity", "--provider", "crossref", "--output", str(output)])
+            self.assertEqual(status, 0)
+            report = json.loads(output.read_text(encoding="utf-8"))
+            self.assertEqual(report["provider"], "CROSSREF")
+            with patch.object(acquire, "http_get", return_value=payload):
+                with contextlib.redirect_stdout(io.StringIO()):
+                    rejected = acquire.main(["--discover-query", "quantum gravity", "--provider", "crossref", "--output", str(output)])
+            self.assertEqual(rejected, 1)
+            self.assertEqual(json.loads(output.read_text(encoding="utf-8"))["provider"], "CROSSREF")
 
     def test_acquires_jats_and_writes_verifiable_local_artifacts(self):
         with tempfile.TemporaryDirectory() as temp:
