@@ -15,6 +15,12 @@ assert SPEC and SPEC.loader
 bridge = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(bridge)
 
+HUNTINGTON_SCRIPT = Path(__file__).with_name("mizan-huntington-oral-candidate.py")
+HUNTINGTON_SPEC = importlib.util.spec_from_file_location("mizan_huntington_oral_candidate", HUNTINGTON_SCRIPT)
+assert HUNTINGTON_SPEC and HUNTINGTON_SPEC.loader
+huntington = importlib.util.module_from_spec(HUNTINGTON_SPEC)
+HUNTINGTON_SPEC.loader.exec_module(huntington)
+
 
 class MedicalDossierBridgeTests(unittest.TestCase):
     def sample(self):
@@ -86,6 +92,16 @@ class MedicalDossierBridgeTests(unittest.TestCase):
         self.assertEqual(result["candidate_count"], 1)
         self.assertEqual(result["accuracy_profile"]["biological_activity"], "NOT_CLAIMED")
         self.assertEqual(result["accuracy_profile"]["human_dose"], "HEURISTIC_NOT_CLINICAL_DOSE")
+
+    def test_huntington_generator_has_no_human_review_gate_and_preserves_research_boundaries(self):
+        self.assertTrue(huntington.RDKIT_OK, "pinned CI environment must provide RDKit")
+        report = huntington.build_report(max_candidates=2)
+        self.assertNotIn("human_authority", report["epistemic_status"])
+        self.assertNotIn("PENDING_HUMAN_REVIEW", json.dumps(report))
+        self.assertEqual(report["epistemic_status"]["use_boundary"], "NOT_FOR_HUMAN_USE")
+        self.assertEqual(report["epistemic_status"]["dose_label"], "HEURISTIC_NOT_CLINICAL_DOSE")
+        self.assertIn("next_research_steps", report["accuracy_and_limitations"])
+        self.assertNotIn("human review", report["accuracy_and_limitations"]["next_research_steps"].lower())
 
     def test_invalid_source_digest_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "64-character SHA-256"):
