@@ -40,6 +40,130 @@ def sha256(raw: bytes) -> str:
     return hashlib.sha256(raw).hexdigest()
 
 
+
+def discover_sources(query: str, *, page: int = 1, page_size: int = 25) -> dict[str, Any]:
+    """Search Europe PMC and return provenance-bound metadata candidates.
+
+    This is discovery only: an Open Access flag is not a verified licence,
+    metadata is not eligibility, and no clinical appraisal is inferred.
+    """
+    normalized_query = " ".join(str(query).split())
+    if len(normalized_query) < 3 or len(normalized_query) > 512:
+        raise AcquisitionError("discovery query must contain 3..=512 non-whitespace characters")
+    if any(ord(char) < 32 for char in normalized_query):
+        raise AcquisitionError("discovery query contains unsupported control characters")
+    if not isinstance(page, int) or isinstance(page, bool) or not 1 <= page <= 1000:
+        raise AcquisitionError("discovery page must be an integer from 1 to 1000")
+    if not isinstance(page_size, int) or isinstance(page_size, bool) or not 1 <= page_size <= 100:
+        raise AcquisitionError("discovery page_size must be an integer from 1 to 100")
+
+    params = urllib.parse.urlencode({
+        "query": normalized_query,
+        "format": "json",
+        "resultType": "core",
+        "pageSize": str(page_size),
+        "page": str(page),
+    })
+    endpoint = f"{API_ROOT}/search?{params}"
+    raw = http_get(endpoint, accept="application/json", max_bytes=MAX_METADATA_BYTES)
+    try:
+        payload = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise AcquisitionError(f"Europe PMC discovery response is not valid UTF-8 JSON: {error}") from error
+    if not isinstance(payload, dict):
+        raise AcquisitionError("Europe PMC discovery response must be a JSON object")
+    results = payload.get("resultList", {}).get("result", [])
+    if not isinstance(results, list):
+        raise AcquisitionError("Europe PMC discovery resultList.result must be an array")
+    if len(results) > page_size:
+        raise AcquisitionError("Europe PMC returned more records than the requested page size")
+    try:
+        total_results = int(payload.get("hitCount", 0))
+    except (TypeError, ValueError) as error:
+        raise AcquisitionError("Europe PMC hitCount must be a non-negative integer") from error
+    if total_results < 0:
+        raise AcquisitionError("Europe PMC hitCount must be non-negative")
+
+    records = []
+    identities = set()
+    for index, row in enumerate(results, 1):
+        if not isinstance(row, dict):
+            raise AcquisitionError(f"Europe PMC discovery result #{index} must be an object")
+        provider = str(row.get("source") or "").strip().upper()
+        provider_id = str(row.get("id") or "").strip()
+        if not provider or not provider_id:
+            raise AcquisitionError(f"Europe PMC discovery result #{index} lacks provider identity")
+        identity = (provider, provider_id)
+        if identity in identities:
+            raise AcquisitionError(f"Europe PMC discovery returned duplicate record identity {provider}:{provider_id}")
+        identities.add(identity)
+
+        pmcid_value = str(row.get("pmcid") or "").strip().upper()
+        pmcid = pmcid_value if PMCID_RE.fullmatch(pmcid_value) else None
+        doi_value = str(row.get("doi") or "").strip()
+        doi = doi_value if re.fullmatch(r"10\\.\\d{4,9}/\\S+", doi_value, re.IGNORECASE) else None
+        pmid_value = str(row.get("pmid") or "").strip()
+        pmid = pmid_value if re.fullmatch(r"\\d{1,12}", pmid_value) else None
+        open_access = str(row.get("isOpenAccess") or "").strip().upper() in {"Y", "TRUE"}
+        has_open_access_full_text_candidate = bool(pmcid and open_access)
+        records.append({
+            "source_id": f"EUROPEPMC:{provider}:{provider_id}",
+            "provider": "EUROPE_PMC",
+            "provider_record_id": provider_id,
+            "provider_source": provider,
+            "title": " ".join(str(row.get("title") or "").split()),
+            "authors": " ".join(str(row.get("authorString") or "").split()),
+            "journal": " ".join(str(row.get("journalTitle") or "").split()),
+            "publication_date": str(row.get("firstPublicationDate") or "").strip() or None,
+            "publication_year": str(row.get("pubYear") or "").strip() or None,
+            "doi": doi,
+            "pmid": pmid,
+            "pmcid": pmcid,
+            "abstract": " ".join(str(row.get("abstractText") or "").split()),
+            "canonical_url": f"https://europepmc.org/article/MED/{pmid}" if pmid else (
+                f"https://europepmc.org/articles/{pmcid}" if pmcid else None
+            ),
+            "open_access_flag": "REPORTED_OPEN_ACCESS" if open_access else "NOT_REPORTED_OPEN_ACCESS",
+            "full_text_availability": (
+                "OPEN_ACCESS_FULL_TEXT_CANDIDATE" if has_open_access_full_text_candidate
+                else "METADATA_ONLY_OR_FULL_TEXT_ACCESS_NOT_CONFIRMED"
+            ),
+            "licence_verification": "NOT_VERIFIED_JATS_LICENCE_CHECK_REQUIRED",
+            "eligibility_assessment": "NOT_ASSESSED",
+            "risk_of_bias_assessment": "NOT_ASSESSED",
+            "clinical_interpretation": "NOT_PERFORMED",
+        })
+
+    retrieved_at = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+    report = {
+        "schema_id": "MIZAN-CLINICAL-SOURCE-DISCOVERY-v1",
+        "schema_version": 1,
+        "status": "SOURCES_DISCOVERED_METADATA_ONLY" if records else "NO_RESULTS",
+        "provider": "EUROPE_PMC",
+        "query": normalized_query,
+        "page": page,
+        "page_size": page_size,
+        "total_results_reported_by_provider": total_results,
+        "returned_count": len(records),
+        "next_page_available": page * page_size < total_results,
+        "retrieved_at_utc": retrieved_at,
+        "search_endpoint": endpoint,
+        "provider_response_bytes": len(raw),
+        "provider_response_sha256": sha256(raw),
+        "records": records,
+        "epistemic_limits": [
+            "Search coverage is limited to Europe PMC and does not establish that all relevant studies were found.",
+            "Provider metadata and Open Access flags are discovery signals, not independent source authentication or a verified reuse licence.",
+            "A source must pass the existing DOI/PMID/PMCID identity and JATS licence checks before its full text is acquired.",
+            "Eligibility, study design suitability, risk of bias, effect estimates, and clinical meaning are NOT_ASSESSED by discovery.",
+            "An empty result is not proof that no relevant research exists.",
+        ],
+    }
+    canonical = json.dumps(report, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    report["report_sha256"] = sha256(canonical)
+    return report
+
+
 def _local_name(tag: str) -> str:
     return tag.rsplit("}", 1)[-1]
 
@@ -363,14 +487,39 @@ def acquire_source(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Acquire licensed PMC JATS full text and extract a traceable local source packet")
-    parser.add_argument("--registry", type=Path, required=True, help="local MIZAN disease/target/source registry JSON")
-    parser.add_argument("--source-id", required=True)
-    parser.add_argument("--disease-id", required=True)
-    parser.add_argument("--target-id", required=True)
-    parser.add_argument("--output-dir", type=Path, required=True)
+    parser.add_argument("--discover-query", help="search Europe PMC by a research question; emits metadata-only candidates")
+    parser.add_argument("--page", type=int, default=1, help="Europe PMC discovery page (1..1000)")
+    parser.add_argument("--page-size", type=int, default=25, help="Europe PMC discovery page size (1..100)")
+    parser.add_argument("--output", type=Path, help="write a discovery report without overwriting an existing file")
+    parser.add_argument("--registry", type=Path, help="local MIZAN disease/target/source registry JSON")
+    parser.add_argument("--source-id")
+    parser.add_argument("--disease-id")
+    parser.add_argument("--target-id")
+    parser.add_argument("--output-dir", type=Path)
     parser.add_argument("--excerpts-json", type=Path, help="human-prepared excerpt/claim links JSON; never auto-generated")
     parser.add_argument("--overwrite", action="store_true")
     args = parser.parse_args(argv)
+    if args.discover_query is not None:
+        try:
+            report = discover_sources(args.discover_query, page=args.page, page_size=args.page_size)
+            encoded = (json.dumps(report, indent=2, ensure_ascii=False) + "\\n").encode("utf-8")
+            if args.output is not None:
+                args.output.parent.mkdir(parents=True, exist_ok=True)
+                with args.output.open("xb") as handle:
+                    handle.write(encoded)
+            print(json.dumps({"status": report["status"], "returned_count": report["returned_count"],
+                              "report_sha256": report["report_sha256"],
+                              "output": str(args.output) if args.output else None}, indent=2))
+            return 0 if report["returned_count"] else 1
+        except (OSError, AcquisitionError) as error:
+            print(f"source discovery failed: {error}", file=sys.stderr)
+            return 1
+    missing = [name for name, value in (("--registry", args.registry), ("--source-id", args.source_id),
+                ("--disease-id", args.disease_id), ("--target-id", args.target_id),
+                ("--output-dir", args.output_dir)) if value is None]
+    if missing:
+        parser.error("source acquisition requires " + ", ".join(missing) +
+                     "; use --discover-query for question-driven source discovery")
     try:
         registry = json.loads(args.registry.read_text(encoding="utf-8"))
         manifest = acquire_source(
