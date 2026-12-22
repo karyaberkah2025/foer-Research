@@ -88,7 +88,6 @@ def discover_sources(query: str, *, page: int = 1, page_size: int = 25) -> dict[
         raise AcquisitionError("Europe PMC hitCount must be non-negative")
 
     records = []
-    records = []
     identities = set()
     for index, row in enumerate(results, 1):
         if not isinstance(row, dict):
@@ -154,6 +153,7 @@ def discover_sources(query: str, *, page: int = 1, page_size: int = 25) -> dict[
         "search_endpoint": endpoint,
         "provider_response_bytes": len(raw),
         "provider_response_sha256": sha256(raw),
+        "provider_response": payload,
         "records": records,
         "epistemic_limits": [
             "Search coverage is limited to Europe PMC and does not establish that all relevant studies were found.",
@@ -206,7 +206,7 @@ def discover_crossref_sources(query: str, *, page: int = 1, page_size: int = 25)
         if not isinstance(row, dict):
             raise AcquisitionError(f"Crossref result #{index} must be an object")
         doi = str(row.get("DOI") or "").strip()
-        if not re.fullmatch(r"10\\.\\d{4,9}/\\S+", doi, re.IGNORECASE):
+        if not re.fullmatch(r"10\.\d{4,9}/\S+", doi, re.IGNORECASE):
             raise AcquisitionError(f"Crossref result #{index} has an invalid DOI identity")
         if doi.casefold() in seen:
             raise AcquisitionError(f"Crossref returned duplicate DOI identity: {doi}")
