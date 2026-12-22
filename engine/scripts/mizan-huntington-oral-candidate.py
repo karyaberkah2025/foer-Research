@@ -147,7 +147,6 @@ def build_report(max_candidates: int = 12) -> dict:
         "epistemic_status": {
             "status": "CONJECTURE",
             "stage": "TARGET_CONCEPT",
-            "human_authority": "PENDING_HUMAN_REVIEW",
             "use_boundary": "NOT_FOR_HUMAN_USE",
             "dose_label": "HEURISTIC_NOT_CLINICAL_DOSE",
             "experimental_status": "NO_WET_LAB_OR_ANIMAL_EXPERIMENTS_RECORDED",
@@ -171,7 +170,7 @@ def build_report(max_candidates: int = 12) -> dict:
                 "Not a human or animal dose",
                 "Not a clinical recommendation",
             ],
-            "researcher_action": "Use only as starting composition hypotheses. Any further conclusion requires synthesis, assay, PK, and human review.",
+            "next_research_steps": "Use only as starting composition hypotheses. Further conclusions require source-backed synthesis, assay results, and PK/ADMET evidence. This output does not infer biological activity, efficacy, safety, or a human dose.",
         },
         "package_reference": "docs/HUNTINGTON_HTT_LOWERING_RESEARCH_PACKAGE_v1.md",
     }
@@ -197,6 +196,7 @@ def main() -> None:
         assert report["schema_id"] == SCHEMA
         assert report["epistemic_status"]["dose_label"] == "HEURISTIC_NOT_CLINICAL_DOSE"
         assert report["epistemic_status"]["use_boundary"] == "NOT_FOR_HUMAN_USE"
+        assert "human_authority" not in report["epistemic_status"]
         assert len(report["candidates"]) > 0
         for c in report["candidates"]:
             assert "HEURISTIC_NOT_CLINICAL_DOSE" in c["heuristic_research_parameters"]["label"]
