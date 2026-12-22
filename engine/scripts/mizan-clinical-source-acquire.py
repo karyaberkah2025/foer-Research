@@ -72,18 +72,22 @@ def discover_sources(query: str, *, page: int = 1, page_size: int = 25) -> dict[
         raise AcquisitionError(f"Europe PMC discovery response is not valid UTF-8 JSON: {error}") from error
     if not isinstance(payload, dict):
         raise AcquisitionError("Europe PMC discovery response must be a JSON object")
-    results = payload.get("resultList", {}).get("result", [])
+    result_list = payload.get("resultList")
+    if not isinstance(result_list, dict):
+        raise AcquisitionError("Europe PMC discovery response requires a resultList object")
+    results = result_list.get("result", [])
     if not isinstance(results, list):
         raise AcquisitionError("Europe PMC discovery resultList.result must be an array")
     if len(results) > page_size:
         raise AcquisitionError("Europe PMC returned more records than the requested page size")
-    try:
-        total_results = int(payload.get("hitCount", 0))
-    except (TypeError, ValueError) as error:
-        raise AcquisitionError("Europe PMC hitCount must be a non-negative integer") from error
+    hit_count = payload.get("hitCount", 0)
+    if isinstance(hit_count, bool) or not re.fullmatch(r"\d+", str(hit_count)):
+        raise AcquisitionError("Europe PMC hitCount must be a non-negative integer")
+    total_results = int(hit_count)
     if total_results < 0:
         raise AcquisitionError("Europe PMC hitCount must be non-negative")
 
+    records = []
     records = []
     identities = set()
     for index, row in enumerate(results, 1):
@@ -101,9 +105,9 @@ def discover_sources(query: str, *, page: int = 1, page_size: int = 25) -> dict[
         pmcid_value = str(row.get("pmcid") or "").strip().upper()
         pmcid = pmcid_value if PMCID_RE.fullmatch(pmcid_value) else None
         doi_value = str(row.get("doi") or "").strip()
-        doi = doi_value if re.fullmatch(r"10\\.\\d{4,9}/\\S+", doi_value, re.IGNORECASE) else None
+        doi = doi_value if re.fullmatch(r"10\.\d{4,9}/\S+", doi_value, re.IGNORECASE) else None
         pmid_value = str(row.get("pmid") or "").strip()
-        pmid = pmid_value if re.fullmatch(r"\\d{1,12}", pmid_value) else None
+        pmid = pmid_value if re.fullmatch(r"\d{1,12}", pmid_value) else None
         open_access = str(row.get("isOpenAccess") or "").strip().upper() in {"Y", "TRUE"}
         has_open_access_full_text_candidate = bool(pmcid and open_access)
         records.append({
@@ -502,7 +506,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.discover_query is not None:
         try:
             report = discover_sources(args.discover_query, page=args.page, page_size=args.page_size)
-            encoded = (json.dumps(report, indent=2, ensure_ascii=False) + "\\n").encode("utf-8")
+            encoded = (json.dumps(report, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
             if args.output is not None:
                 args.output.parent.mkdir(parents=True, exist_ok=True)
                 with args.output.open("xb") as handle:
