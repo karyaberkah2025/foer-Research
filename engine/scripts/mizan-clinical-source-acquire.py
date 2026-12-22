@@ -38,7 +38,6 @@ REUSE_LICENSES = {
     "https://creativecommons.org/licenses/by-sa/4.0/": ("CC-BY-SA-4.0", "ATTRIBUTION_AND_SHARE_ALIKE", ("creative commons", "attribution-sharealike 4.0")),
     "https://creativecommons.org/licenses/by-sa/3.0/": ("CC-BY-SA-3.0", "ATTRIBUTION_AND_SHARE_ALIKE", ("creative commons", "attribution-sharealike 3.0")),
     "https://creativecommons.org/publicdomain/zero/1.0/": ("CC0-1.0", "NO_ATTRIBUTION_REQUIRED_BY_LICENSE", ("cc0", "1.0")),
-    "https://creativecommons.org/publicdomain/mark/1.0/": ("PDM-1.0", "PUBLIC_DOMAIN_MARK", ("public domain", "mark 1.0")),
 }
 
 
@@ -46,6 +45,38 @@ REUSE_LICENSES = {
 
 class AcquisitionError(ValueError):
     """Source acquisition failed a provenance or integrity requirement."""
+
+
+class _SameHostHTTPSRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Reject unsafe redirects before urllib can issue the redirected request."""
+
+    def __init__(self, original_host: str, *, max_redirects: int = 3) -> None:
+        super().__init__()
+        self.original_host = original_host.lower()
+        self.max_redirects = max_redirects
+        self.redirect_count = 0
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        target = urllib.parse.urlparse(newurl)
+        try:
+            target_port = target.port
+        except ValueError as error:
+            raise AcquisitionError("scholarly provider redirect has an invalid port") from error
+        if (
+            target.scheme != "https"
+            or target.hostname is None
+            or target.hostname.lower() != self.original_host
+            or target.username is not None
+            or target.password is not None
+            or target_port not in (None, 443)
+        ):
+            raise AcquisitionError(
+                "refusing scholarly provider redirect outside the original HTTPS host"
+            )
+        self.redirect_count += 1
+        if self.redirect_count > self.max_redirects:
+            raise AcquisitionError("scholarly provider exceeded the redirect limit")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
 def sha256(raw: bytes) -> str:
@@ -310,7 +341,17 @@ def _text(node: ET.Element | None) -> str:
 def http_get(url: str, *, accept: str, max_bytes: int) -> bytes:
     parsed = urllib.parse.urlparse(url)
     allowed_hosts = {"www.ebi.ac.uk", "api.crossref.org"}
-    if parsed.scheme != "https" or parsed.hostname not in allowed_hosts or parsed.username or parsed.password:
+    try:
+        parsed_port = parsed.port
+    except ValueError as error:
+        raise AcquisitionError("refusing scholarly provider URL with an invalid port") from error
+    if (
+        parsed.scheme != "https"
+        or parsed.hostname not in allowed_hosts
+        or parsed.username
+        or parsed.password
+        or parsed_port not in (None, 443)
+    ):
         raise AcquisitionError("refusing network request outside the explicit HTTPS scholarly-provider allowlist")
     request = urllib.request.Request(
         url,
@@ -318,10 +359,13 @@ def http_get(url: str, *, accept: str, max_bytes: int) -> bytes:
         method="GET",
     )
     try:
-        with urllib.request.urlopen(request, timeout=25) as response:
+        opener = urllib.request.build_opener(
+            _SameHostHTTPSRedirectHandler(parsed.hostname, max_redirects=3)
+        )
+        with opener.open(request, timeout=25) as response:
             final = urllib.parse.urlparse(response.geturl())
-            if final.scheme != "https" or final.hostname != parsed.hostname:
-                raise AcquisitionError("scholarly provider response redirected outside its original HTTPS host")
+            if final.scheme != "https" or final.hostname != parsed.hostname or final.port not in (None, 443):
+                raise AcquisitionError("scholarly provider response escaped its original HTTPS origin")
             data = response.read(max_bytes + 1)
     except (urllib.error.URLError, TimeoutError, OSError) as error:
         raise AcquisitionError(f"scholarly provider request failed: {error}") from error
