@@ -319,7 +319,7 @@ def acquire_source(
     manifest = {
         "schema_id": SCHEMA_ID,
         "schema_version": 1,
-        "status": "SOURCE_ACQUIRED_OPEN_ACCESS_LICENSE_LOCATED_TEXT_EXTRACTED_PENDING_HUMAN_REVIEW",
+        "status": "SOURCE_ACQUIRED_OPEN_ACCESS_LICENSE_LOCATED_TEXT_EXTRACTED_READY_FOR_AUTOMATED_ANALYSIS",
         "acquired_at_utc": acquired_at,
         "retrieved_on": retrieved_on,
         "provider": "EUROPE_PMC",
@@ -345,7 +345,6 @@ def acquire_source(
         "source_authentication_status": "NOT_INDEPENDENTLY_AUTHENTICATED_BY_MIZAN",
         "extraction_fidelity_status": "NOT_INDEPENDENTLY_VERIFIED",
         "clinical_interpretation_status": "NOT_PERFORMED",
-        "human_review_status": "PENDING_HUMAN_SOURCE_REVIEW",
         "notice": (
             "Europe PMC metadata and JATS identities were cross-checked against the local registry. "
             "The publisher/download chain and extraction fidelity were not independently authenticated. "
@@ -389,7 +388,6 @@ def main(argv: list[str] | None = None) -> int:
         "extracted_text_sha256": manifest["extracted_text"]["sha256"],
         "output_dir": str(args.output_dir),
         "source_authentication_status": manifest["source_authentication_status"],
-        "human_review_status": manifest["human_review_status"],
     }, indent=2))
     return 0
 
