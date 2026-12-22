@@ -33,10 +33,14 @@ def metadata(open_access="Y", doi=DOI, pmid=PMID, pmcid=PMCID):
     }
 
 
-def article_xml(*, doi=DOI, pmcid=PMCID, include_license=True):
+def article_xml(
+    *, doi=DOI, pmcid=PMCID, include_license=True,
+    license_url="https://creativecommons.org/licenses/by/4.0/",
+    license_text="Creative Commons Attribution 4.0 International",
+):
     license_xml = (
-        '<permissions><license xlink:href="https://creativecommons.org/licenses/by/4.0/">'
-        '<license-p>Creative Commons Attribution 4.0 International</license-p>'
+        f'<permissions><license xlink:href="{license_url}">'
+        f'<license-p>{license_text}</license-p>'
         '</license></permissions>'
         if include_license else ""
     )
@@ -282,7 +286,11 @@ class SourceAcquisitionTests(unittest.TestCase):
             self.assertNotIn("human_review_status", manifest)
             self.assertEqual(manifest["artifact"]["sha256"], hashlib.sha256(raw).hexdigest())
             self.assertEqual(manifest["extracted_text"]["sha256"], hashlib.sha256(text).hexdigest())
-            self.assertEqual(packet["rights_basis"], "OPEN_ACCESS_LICENSE")
+            self.assertEqual(packet["rights_basis"], "VERIFIED_OPEN_REUSE_LICENSE")
+            self.assertEqual(packet["license_id"], "CC-BY-4.0")
+            self.assertEqual(packet["reuse_obligations"], "ATTRIBUTION")
+            self.assertTrue(packet["commercial_reuse_allowed"])
+            self.assertEqual(manifest["reuse_rights"]["verification_status"], "LICENSE_URL_AND_JATS_TEXT_MATCHED_ALLOWLIST")
             self.assertEqual(packet["excerpts"], [])
             self.assertEqual(packet["artifact_format"], "PMC_JATS_XML")
             self.assertEqual(manifest["source_authentication_status"], "NOT_INDEPENDENTLY_AUTHENTICATED_BY_MIZAN")
@@ -318,6 +326,26 @@ class SourceAcquisitionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             with patch.object(acquire, "http_get", side_effect=self.mocked_http(article=article_xml(doi="10.9999/wrong"))):
                 with self.assertRaisesRegex(acquire.AcquisitionError, "JATS article doi identity mismatch"):
+                    acquire.acquire_source(registry(), "study-primary-1", "disease-1", "target-1", Path(temp) / "out")
+
+    def test_noncommercial_no_derivatives_and_unknown_licences_are_rejected(self):
+        unsupported = [
+            ("https://creativecommons.org/licenses/by-nc/4.0/", "Creative Commons Attribution-NonCommercial 4.0 International"),
+            ("https://creativecommons.org/licenses/by-nd/4.0/", "Creative Commons Attribution-NoDerivatives 4.0 International"),
+            ("https://publisher.example/all-rights-reserved/", "All rights reserved"),
+        ]
+        for license_url, license_text in unsupported:
+            with self.subTest(license_url=license_url), tempfile.TemporaryDirectory() as temp:
+                article = article_xml(license_url=license_url, license_text=license_text)
+                with patch.object(acquire, "http_get", side_effect=self.mocked_http(article=article)):
+                    with self.assertRaisesRegex(acquire.AcquisitionError, "not on the commercial reuse allowlist"):
+                        acquire.acquire_source(registry(), "study-primary-1", "disease-1", "target-1", Path(temp) / "out")
+
+    def test_jats_licence_url_and_text_must_agree(self):
+        article = article_xml(license_text="Creative Commons Attribution 3.0 Unported")
+        with tempfile.TemporaryDirectory() as temp:
+            with patch.object(acquire, "http_get", side_effect=self.mocked_http(article=article)):
+                with self.assertRaisesRegex(acquire.AcquisitionError, "URL/text mismatch"):
                     acquire.acquire_source(registry(), "study-primary-1", "disease-1", "target-1", Path(temp) / "out")
 
     def test_jats_without_explicit_license_is_rejected(self):

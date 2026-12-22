@@ -31,6 +31,18 @@ SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 SCHEMA_ID = "MIZAN-CLINICAL-SOURCE-ACQUISITION-v1"
 PACKET_REGISTRY_ID = "MIZAN-CLINICAL-SOURCE-PACKET-v1"
 
+REUSE_LICENSES = {
+    "https://creativecommons.org/licenses/by/4.0/": ("CC-BY-4.0", "ATTRIBUTION", ("creative commons", "attribution 4.0")),
+    "https://creativecommons.org/licenses/by/3.0/": ("CC-BY-3.0", "ATTRIBUTION", ("creative commons", "attribution 3.0")),
+    "https://creativecommons.org/licenses/by/2.0/": ("CC-BY-2.0", "ATTRIBUTION", ("creative commons", "attribution 2.0")),
+    "https://creativecommons.org/licenses/by-sa/4.0/": ("CC-BY-SA-4.0", "ATTRIBUTION_AND_SHARE_ALIKE", ("creative commons", "attribution-sharealike 4.0")),
+    "https://creativecommons.org/licenses/by-sa/3.0/": ("CC-BY-SA-3.0", "ATTRIBUTION_AND_SHARE_ALIKE", ("creative commons", "attribution-sharealike 3.0")),
+    "https://creativecommons.org/publicdomain/zero/1.0/": ("CC0-1.0", "NO_ATTRIBUTION_REQUIRED_BY_LICENSE", ("cc0", "1.0")),
+    "https://creativecommons.org/publicdomain/mark/1.0/": ("PDM-1.0", "PUBLIC_DOMAIN_MARK", ("public domain", "mark 1.0")),
+}
+
+
+
 
 class AcquisitionError(ValueError):
     """Source acquisition failed a provenance or integrity requirement."""
@@ -363,19 +375,45 @@ def _find_article_identity(root: ET.Element) -> dict[str, str]:
     return identity
 
 
-def _license_metadata(root: ET.Element) -> dict[str, str]:
-    for node in root.iter():
-        if _local_name(node.tag) != "license":
-            continue
+def _license_metadata(root: ET.Element) -> dict[str, Any]:
+    license_nodes = [node for node in root.iter() if _local_name(node.tag) == "license"]
+    if not license_nodes:
+        raise AcquisitionError("JATS article has no explicit licence element; rights basis cannot be established")
+
+    verified = []
+    for node in license_nodes:
         href = ""
         for key, value in node.attrib.items():
             if key.rsplit("}", 1)[-1].lower() == "href":
                 href = value.strip()
                 break
-        text = _text(node)
-        if href.startswith("https://") or text:
-            return {"license_url": href, "license_text": text}
-    raise AcquisitionError("JATS article has no explicit licence element; rights basis cannot be established")
+        canonical_url = href.rstrip("/") + "/" if href else ""
+        license_text = _text(node)
+        license_record = REUSE_LICENSES.get(canonical_url)
+        if license_record is None:
+            raise AcquisitionError(
+                f"JATS licence is not on the commercial reuse allowlist (non-commercial, no-derivatives, and unknown licences are refused): {href or 'missing HTTPS licence URL'}"
+            )
+        license_id, obligations, required_phrases = license_record
+        normalized_text = " ".join(license_text.casefold().split())
+        if not all(phrase in normalized_text for phrase in required_phrases):
+            raise AcquisitionError(
+                f"JATS licence URL/text mismatch for {license_id}; the licence identity cannot be verified from both fields"
+            )
+        verified.append((license_id, obligations, canonical_url, license_text))
+
+    identities = {(item[0], item[1], item[2]) for item in verified}
+    if len(identities) != 1:
+        raise AcquisitionError("JATS article contains conflicting reuse licences; rights scope is ambiguous")
+    license_id, obligations, canonical_url, license_text = verified[0]
+    return {
+        "license_url": canonical_url,
+        "license_text": license_text,
+        "license_id": license_id,
+        "reuse_obligations": obligations,
+        "commercial_reuse_allowed": True,
+        "verification_status": "LICENSE_URL_AND_JATS_TEXT_MATCHED_ALLOWLIST",
+    }
 
 
 def _paragraphs_with_locations(body: ET.Element) -> list[tuple[str, str]]:
@@ -551,7 +589,10 @@ def acquire_source(
         "extraction_method": "PMC_JATS_XML_EXTRACTION",
         "extractor": "MIZAN_EUROPE_PMC_JATS_EXTRACTOR",
         "extractor_version": "1.0.0",
-        "rights_basis": "OPEN_ACCESS_LICENSE",
+        "rights_basis": "VERIFIED_OPEN_REUSE_LICENSE",
+        "license_id": license_info["license_id"],
+        "reuse_obligations": license_info["reuse_obligations"],
+        "commercial_reuse_allowed": license_info["commercial_reuse_allowed"],
         "license_url": license_info["license_url"],
         "license_text": license_info["license_text"],
         "excerpts": excerpts,
@@ -591,6 +632,13 @@ def acquire_source(
         "source_authentication_status": "NOT_INDEPENDENTLY_AUTHENTICATED_BY_MIZAN",
         "extraction_fidelity_status": "NOT_INDEPENDENTLY_VERIFIED",
         "clinical_interpretation_status": "NOT_PERFORMED",
+        "reuse_rights": {
+            "license_id": license_info["license_id"],
+            "license_url": license_info["license_url"],
+            "reuse_obligations": license_info["reuse_obligations"],
+            "commercial_reuse_allowed": license_info["commercial_reuse_allowed"],
+            "verification_status": license_info["verification_status"],
+        },
         "notice": (
             "Europe PMC metadata and JATS identities were cross-checked against the local registry. "
             "The publisher/download chain and extraction fidelity were not independently authenticated. "
