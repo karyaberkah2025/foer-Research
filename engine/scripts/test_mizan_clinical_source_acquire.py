@@ -75,6 +75,28 @@ def registry():
     }
 
 
+
+def discovery_payload():
+    return {
+        "hitCount": 2,
+        "resultList": {"result": [
+            {
+                "source": "MED", "id": "9001", "pmcid": "PMC7654321",
+                "doi": DOI, "pmid": PMID, "isOpenAccess": "Y",
+                "title": "Open access study", "authorString": "A. Researcher",
+                "journalTitle": "Journal of Test Studies", "pubYear": "2026",
+                "firstPublicationDate": "2026-01-02",
+                "abstractText": "A traceable abstract for automated downstream analysis.",
+            },
+            {
+                "source": "MED", "id": "9002", "pmcid": "", "doi": "",
+                "pmid": "87654321", "isOpenAccess": "N",
+                "title": "Metadata only study", "abstractText": "No full text access is confirmed.",
+            },
+        ]},
+    }
+
+
 class SourceAcquisitionTests(unittest.TestCase):
     def mocked_http(self, open_access="Y", article=None, meta=None):
         responses = [
@@ -87,6 +109,66 @@ class SourceAcquisitionTests(unittest.TestCase):
                 raise AssertionError("test fixture unexpectedly exceeds response limit")
             return value
         return fake_get
+
+    def test_query_discovery_returns_traceable_metadata_without_claiming_eligibility_or_licence(self):
+        payload = json.dumps(discovery_payload()).encode("utf-8")
+        with patch.object(acquire, "http_get", return_value=payload) as network:
+            report = acquire.discover_sources("  breast cancer   immunotherapy  ", page=2, page_size=7)
+        self.assertEqual(report["schema_id"], "MIZAN-CLINICAL-SOURCE-DISCOVERY-v1")
+        self.assertEqual(report["status"], "SOURCES_DISCOVERED_METADATA_ONLY")
+        self.assertEqual(report["query"], "breast cancer immunotherapy")
+        self.assertEqual(report["returned_count"], 2)
+        self.assertTrue(report["next_page_available"])
+        self.assertEqual(len(report["provider_response_sha256"]), 64)
+        self.assertEqual(report["records"][0]["full_text_availability"], "OPEN_ACCESS_FULL_TEXT_CANDIDATE")
+        self.assertEqual(report["records"][0]["licence_verification"], "NOT_VERIFIED_JATS_LICENCE_CHECK_REQUIRED")
+        self.assertEqual(report["records"][0]["eligibility_assessment"], "NOT_ASSESSED")
+        self.assertEqual(report["records"][1]["full_text_availability"], "METADATA_ONLY_OR_FULL_TEXT_ACCESS_NOT_CONFIRMED")
+        self.assertEqual(report["records"][1]["licence_verification"], "NOT_VERIFIED_JATS_LICENCE_CHECK_REQUIRED")
+        self.assertEqual(report["records"][0]["doi"], DOI)
+        self.assertEqual(report["records"][0]["pmid"], PMID)
+        self.assertEqual(network.call_count, 1)
+        self.assertIn("page=2", network.call_args.args[0])
+        self.assertIn("pageSize=7", network.call_args.args[0])
+
+    def test_discovery_rejects_short_query_and_invalid_pagination_before_network_access(self):
+        with patch.object(acquire, "http_get") as network:
+            with self.assertRaisesRegex(acquire.AcquisitionError, "3..=512"):
+                acquire.discover_sources("  ")
+            with self.assertRaisesRegex(acquire.AcquisitionError, "page_size"):
+                acquire.discover_sources("cancer research", page_size=101)
+            with self.assertRaisesRegex(acquire.AcquisitionError, "page must"):
+                acquire.discover_sources("cancer research", page=0)
+            network.assert_not_called()
+
+    def test_discovery_rejects_malformed_result_identity_and_duplicate_records(self):
+        malformed = {"hitCount": 1, "resultList": {"result": [{"source": "MED", "id": ""}]}}
+        with patch.object(acquire, "http_get", return_value=json.dumps(malformed).encode()):
+            with self.assertRaisesRegex(acquire.AcquisitionError, "lacks provider identity"):
+                acquire.discover_sources("cancer research")
+        duplicate = {"hitCount": 2, "resultList": {"result": [
+            {"source": "MED", "id": "1"}, {"source": "MED", "id": "1"}]}}
+        with patch.object(acquire, "http_get", return_value=json.dumps(duplicate).encode()):
+            with self.assertRaisesRegex(acquire.AcquisitionError, "duplicate record identity"):
+                acquire.discover_sources("cancer research")
+
+    def test_discovery_rejects_invalid_provider_count_and_result_list(self):
+        malformed = {"hitCount": -1, "resultList": {"result": []}}
+        with patch.object(acquire, "http_get", return_value=json.dumps(malformed).encode()):
+            with self.assertRaisesRegex(acquire.AcquisitionError, "hitCount must be non-negative"):
+                acquire.discover_sources("cancer research")
+        malformed = {"hitCount": 0, "resultList": "invalid"}
+        with patch.object(acquire, "http_get", return_value=json.dumps(malformed).encode()):
+            with self.assertRaisesRegex(acquire.AcquisitionError, "requires a resultList object"):
+                acquire.discover_sources("cancer research")
+
+    def test_discovery_report_digest_covers_normalized_search_results(self):
+        payload = json.dumps(discovery_payload()).encode("utf-8")
+        with patch.object(acquire, "http_get", return_value=payload):
+            report = acquire.discover_sources("cancer research")
+        claimed = report.pop("report_sha256")
+        canonical = json.dumps(report, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+        self.assertEqual(claimed, hashlib.sha256(canonical).hexdigest())
 
     def test_acquires_jats_and_writes_verifiable_local_artifacts(self):
         with tempfile.TemporaryDirectory() as temp:
