@@ -156,7 +156,7 @@ def check_source(registry: dict[str, Any], source_id: str) -> dict[str, Any]:
     if errors:
         status = "PUBLICATION_STATUS_UNVERIFIED"
     elif findings:
-        status = "CORRECTION_OR_RETRACTION_RELATION_REQUIRES_HUMAN_REVIEW"
+        status = "CORRECTION_OR_RETRACTION_RELATION_FOUND"
     else:
         status = "NO_RELATION_FOUND_IN_CHECKED_REGISTRIES_NOT_PROOF_OF_NO_RETRACTION"
     return {
@@ -169,10 +169,9 @@ def check_source(registry: dict[str, Any], source_id: str) -> dict[str, Any]:
         "status": status,
         "services": services,
         "findings": findings,
-        "human_review_required": True,
         "epistemic_limits": [
             "Registry metadata is not publisher authentication or a complete guarantee that no correction/retraction exists.",
-            "A metadata relation requires human interpretation; it is not automatically a reason to discard a study.",
+            "A metadata relation is exposed as source evidence; it is not automatically a reason to discard a study.",
             "Service failure or identity mismatch is UNVERIFIED, never a clean publication-status result.",
             "This check does not assess study methods, risk of bias, results, or clinical efficacy/safety.",
         ],
