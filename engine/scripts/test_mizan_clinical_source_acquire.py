@@ -78,7 +78,7 @@ def registry():
 
 def discovery_payload():
     return {
-        "hitCount": 2,
+        "hitCount": 23,
         "resultList": {"result": [
             {
                 "source": "MED", "id": "9001", "pmcid": "PMC7654321",
@@ -155,7 +155,7 @@ class SourceAcquisitionTests(unittest.TestCase):
     def test_discovery_rejects_invalid_provider_count_and_result_list(self):
         malformed = {"hitCount": -1, "resultList": {"result": []}}
         with patch.object(acquire, "http_get", return_value=json.dumps(malformed).encode()):
-            with self.assertRaisesRegex(acquire.AcquisitionError, "hitCount must be non-negative"):
+            with self.assertRaisesRegex(acquire.AcquisitionError, "hitCount must be a non-negative integer"):
                 acquire.discover_sources("cancer research")
         malformed = {"hitCount": 0, "resultList": "invalid"}
         with patch.object(acquire, "http_get", return_value=json.dumps(malformed).encode()):
