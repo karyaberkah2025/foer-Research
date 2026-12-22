@@ -500,7 +500,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--disease-id")
     parser.add_argument("--target-id")
     parser.add_argument("--output-dir", type=Path)
-    parser.add_argument("--excerpts-json", type=Path, help="human-prepared excerpt/claim links JSON; never auto-generated")
+    parser.add_argument("--excerpts-json", type=Path, help="optional exact excerpt-to-claim links; every excerpt is checked against acquired text")
     parser.add_argument("--overwrite", action="store_true")
     args = parser.parse_args(argv)
     if args.discover_query is not None:
