@@ -272,6 +272,42 @@ class SourceAcquisitionTests(unittest.TestCase):
             self.assertEqual(rejected, 1)
             self.assertEqual(json.loads(output.read_text(encoding="utf-8"))["provider"], "CROSSREF")
 
+    def test_redirect_handler_rejects_external_host_before_following(self):
+        handler = acquire._SameHostHTTPSRedirectHandler("www.ebi.ac.uk")
+        request = acquire.urllib.request.Request("https://www.ebi.ac.uk/original")
+        with self.assertRaisesRegex(acquire.AcquisitionError, "outside the original HTTPS host"):
+            handler.redirect_request(
+                request, None, 302, "Found", {},
+                "https://attacker.example/collect",
+            )
+        self.assertEqual(handler.redirect_count, 0)
+
+    def test_redirect_handler_rejects_https_downgrade_and_nonstandard_port(self):
+        handler = acquire._SameHostHTTPSRedirectHandler("www.ebi.ac.uk")
+        request = acquire.urllib.request.Request("https://www.ebi.ac.uk/original")
+        for target in (
+            "http://www.ebi.ac.uk/downgrade",
+            "https://www.ebi.ac.uk:8443/untrusted-port",
+        ):
+            with self.subTest(target=target), self.assertRaises(acquire.AcquisitionError):
+                handler.redirect_request(request, None, 302, "Found", {}, target)
+        self.assertEqual(handler.redirect_count, 0)
+
+    def test_redirect_handler_bounds_same_host_redirect_chain(self):
+        handler = acquire._SameHostHTTPSRedirectHandler("www.ebi.ac.uk", max_redirects=2)
+        request = acquire.urllib.request.Request("https://www.ebi.ac.uk/original")
+        for index in range(2):
+            redirected = handler.redirect_request(
+                request, None, 302, "Found", {},
+                f"https://www.ebi.ac.uk/redirect-{index}",
+            )
+            self.assertEqual(redirected.full_url, f"https://www.ebi.ac.uk/redirect-{index}")
+        with self.assertRaisesRegex(acquire.AcquisitionError, "redirect limit"):
+            handler.redirect_request(
+                request, None, 302, "Found", {},
+                "https://www.ebi.ac.uk/redirect-overflow",
+            )
+
     def test_acquires_jats_and_writes_verifiable_local_artifacts(self):
         with tempfile.TemporaryDirectory() as temp:
             output = Path(temp) / "source-packet"
@@ -333,6 +369,7 @@ class SourceAcquisitionTests(unittest.TestCase):
             ("https://creativecommons.org/licenses/by-nc/4.0/", "Creative Commons Attribution-NonCommercial 4.0 International"),
             ("https://creativecommons.org/licenses/by-nd/4.0/", "Creative Commons Attribution-NoDerivatives 4.0 International"),
             ("https://publisher.example/all-rights-reserved/", "All rights reserved"),
+            ("https://creativecommons.org/publicdomain/mark/1.0/", "Public Domain Mark 1.0"),
         ]
         for license_url, license_text in unsupported:
             with self.subTest(license_url=license_url), tempfile.TemporaryDirectory() as temp:
