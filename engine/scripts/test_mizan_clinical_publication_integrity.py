@@ -57,18 +57,18 @@ class PublicationIntegrityTests(unittest.TestCase):
         self.assertEqual(report["status"], "NO_RELATION_FOUND_IN_CHECKED_REGISTRIES_NOT_PROOF_OF_NO_RETRACTION")
         self.assertEqual(report["services"]["crossref"]["status"], "IDENTITY_MATCHED")
         self.assertEqual(report["services"]["pubmed"]["status"], "IDENTITY_MATCHED")
-        self.assertTrue(report["human_review_required"])
+        self.assertNotIn("human_review_required", report)
 
-    def test_crossref_retraction_relation_requires_human_review(self):
+    def test_crossref_retraction_relation_is_exposed_without_gate(self):
         report = self.run_check(crossref_bytes=crossref({
             "is-retracted-by": [{"id-type": "doi", "id": "10.5555/retraction.1"}]
         }))
-        self.assertEqual(report["status"], "CORRECTION_OR_RETRACTION_RELATION_REQUIRES_HUMAN_REVIEW")
+        self.assertEqual(report["status"], "CORRECTION_OR_RETRACTION_RELATION_FOUND")
         self.assertEqual(report["findings"][0]["relation_type"], "is-retracted-by")
 
-    def test_pubmed_erratum_relation_is_preserved(self):
+    def test_pubmed_erratum_relation_is_exposed_without_gate(self):
         report = self.run_check(pubmed_bytes=pubmed("ErratumFor"))
-        self.assertEqual(report["status"], "CORRECTION_OR_RETRACTION_RELATION_REQUIRES_HUMAN_REVIEW")
+        self.assertEqual(report["status"], "CORRECTION_OR_RETRACTION_RELATION_FOUND")
         self.assertEqual(report["findings"][0]["relation_type"], "ErratumFor")
 
     def test_crossref_doi_identity_mismatch_is_unverified(self):
