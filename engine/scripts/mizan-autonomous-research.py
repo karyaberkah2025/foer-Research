@@ -610,6 +610,13 @@ def acquire_europe_pmc_full_text(record: dict[str, Any], adapter: Any, engine_di
     xml_url = f"{adapter.API_ROOT}/{pmcid}/fullTextXML"
     raw_xml = adapter.http_get(xml_url, accept="application/xml, text/xml", max_bytes=adapter.MAX_ARTIFACT_BYTES)
     extracted, identity, rights = adapter.extract_jats_text(raw_xml)
+    normalized_identity = {key: value.strip() for key, value in identity.items()}
+    if normalized_identity.get("pmc", "").upper() != pmcid:
+        raise ResearchRunError("Europe PMC JATS PMCID does not match the discovered record")
+    if normalized_identity.get("doi", "").casefold() != doi.casefold():
+        raise ResearchRunError("Europe PMC JATS DOI does not match the discovered record")
+    if normalized_identity.get("pmid") and normalized_identity["pmid"] != pmid:
+        raise ResearchRunError("Europe PMC JATS PMID does not match the discovered record")
     raw_xml_digest = sha256_bytes(raw_xml)
     raw_xml_path = Path(".mizan") / "research-source-cache" / f"{raw_xml_digest}.jats.xml"
     raw_xml_destination = engine_dir / raw_xml_path
@@ -624,13 +631,6 @@ def acquire_europe_pmc_full_text(record: dict[str, Any], adapter: Any, engine_di
             raise ResearchRunError("existing JATS artifact cache entry failed its content hash")
     except OSError as error:
         raise ResearchRunError(f"cannot retain original JATS source bytes: {error}") from error
-    normalized_identity = {key: value.strip() for key, value in identity.items()}
-    if normalized_identity.get("pmc", "").upper() != pmcid:
-        raise ResearchRunError("Europe PMC JATS PMCID does not match the discovered record")
-    if normalized_identity.get("doi", "").casefold() != doi.casefold():
-        raise ResearchRunError("Europe PMC JATS DOI does not match the discovered record")
-    if normalized_identity.get("pmid") and normalized_identity["pmid"] != pmid:
-        raise ResearchRunError("Europe PMC JATS PMID does not match the discovered record")
     return extracted, {
         "status": "FULL_TEXT_ACQUIRED_REUSE_LICENSE_VERIFIED",
         "artifact_sha256": raw_xml_digest,
@@ -654,6 +654,13 @@ def persist_rights_cleared_text(engine_dir: Path, source_id: str, text: str,
     if license_id not in {"CC-BY-2.0", "CC-BY-3.0", "CC-BY-4.0",
                           "CC-BY-SA-3.0", "CC-BY-SA-4.0", "CC0-1.0"}:
         raise ResearchRunError("full text cannot be retained without an explicit allowlisted reuse licence")
+    source_xml_relative = acquisition.get("source_xml_artifact_path")
+    source_xml_digest = acquisition.get("artifact_sha256")
+    if not isinstance(source_xml_relative, str) or not isinstance(source_xml_digest, str):
+        raise ResearchRunError("rights-cleared full text has no retained original JATS artifact binding")
+    source_xml = engine_dir / source_xml_relative
+    if not source_xml.is_file() or sha256_bytes(source_xml.read_bytes()) != source_xml_digest:
+        raise ResearchRunError("retained original JATS artifact is missing or failed its source hash")
     raw = text.encode("utf-8")
     digest = sha256_bytes(raw)
     relative = Path(".mizan") / "research-source-cache" / f"{digest}.txt"
@@ -692,7 +699,7 @@ def source_text_for_analysis(record: dict[str, Any], adapter: Any | None, engine
         try:
             text, acquisition = acquire_europe_pmc_full_text(record, adapter, engine_dir)
             if text:
-                return text[:MAX_SOURCE_TEXT_CHARS], acquisition
+                return text, acquisition
             return str(record.get("abstract") or "")[:MAX_SOURCE_TEXT_CHARS], acquisition
         except Exception as error:
             return str(record.get("abstract") or "")[:MAX_SOURCE_TEXT_CHARS], {
@@ -1295,6 +1302,7 @@ def run_research(question: str, engine_dir: Path, domain: str = "auto",
         acquisition = persist_rights_cleared_text(engine_dir, source_id, source_text, acquisition)
         if acquisition.get("status") == "FULL_TEXT_ACQUIRED_REUSE_LICENSE_VERIFIED":
             full_text_count += 1
+        source_text = source_text[:MAX_SOURCE_TEXT_CHARS]
         if not source_id or not title or len(source_text.strip()) < 20:
             decision = {
                 "decision": "UNCLEAR",
