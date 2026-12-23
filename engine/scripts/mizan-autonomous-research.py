@@ -663,6 +663,8 @@ def persist_rights_cleared_text(engine_dir: Path, source_id: str, text: str,
         raise ResearchRunError("retained original JATS artifact is missing or failed its source hash")
     raw = text.encode("utf-8")
     digest = sha256_bytes(raw)
+    if acquisition.get("extracted_text_sha256") != digest:
+        raise ResearchRunError("derived full-text bytes do not match the hash calculated from the original JATS extraction")
     relative = Path(".mizan") / "research-source-cache" / f"{digest}.txt"
     destination = engine_dir / relative
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -698,9 +700,13 @@ def source_text_for_analysis(record: dict[str, Any], adapter: Any | None, engine
     if adapter is not None and record.get("provider") == "EUROPE_PMC":
         try:
             text, acquisition = acquire_europe_pmc_full_text(record, adapter, engine_dir)
-            if text:
+            if text.strip():
                 return text, acquisition
-            return str(record.get("abstract") or "")[:MAX_SOURCE_TEXT_CHARS], acquisition
+            empty_text_acquisition = dict(acquisition)
+            if empty_text_acquisition.get("status") == "FULL_TEXT_ACQUIRED_REUSE_LICENSE_VERIFIED":
+                empty_text_acquisition["status"] = "FULL_TEXT_LICENSE_VERIFIED_BUT_NO_ANALYZABLE_TEXT"
+                empty_text_acquisition["extraction_limitation"] = "JATS identity and reuse rights passed, but the extractor produced no non-empty analysis text."
+            return str(record.get("abstract") or "")[:MAX_SOURCE_TEXT_CHARS], empty_text_acquisition
         except Exception as error:
             return str(record.get("abstract") or "")[:MAX_SOURCE_TEXT_CHARS], {
                 "status": "FULL_TEXT_NOT_ACQUIRED",
