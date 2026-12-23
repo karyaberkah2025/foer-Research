@@ -864,11 +864,13 @@ def _build_dossier_input(question: str, domain: str, brief: dict[str, Any],
         "context": context,
         "drug_development": None,
         "accuracy_profile": None,
-        "source_package": "MIZAN_AUTONOMOUS_RESEARCH_RUN_v1",
-        "source_report_sha256": sha256_bytes(canonical_json_bytes(provider_summaries)),
+        # These fields are reserved for signed/hashed domain-package bridges.
+        # A general autonomous research run is not a medical package bridge.
+        "source_package": None,
+        "source_report_sha256": None,
         "bridge_sha256": None,
         "bridge_generated_at_utc": None,
-        "candidate_count": len(sources)
+        "candidate_count": None
     }
 
 
