@@ -1346,6 +1346,9 @@ def run_research(question: str, engine_dir: Path, domain: str = "auto",
             "analysis_text_basis": "LICENSE_VERIFIED_FULL_TEXT" if acquisition.get("status") == "FULL_TEXT_ACQUIRED_REUSE_LICENSE_VERIFIED" else (
                 "HASH_MATCHED_LOCAL_CHUNK_TEXT_UNVERIFIED" if acquisition.get("status") == "LOCAL_CHUNK_SHA256_MATCH_TEXT_UNVERIFIED" else "ABSTRACT_OR_METADATA_ONLY"
             ),
+            "analysis_text_sha256": sha256_bytes(source_text.encode("utf-8")),
+            "analysis_text_chars": len(source_text),
+            "analysis_text_hash_scope": "EXACT_TRUNCATED_TEXT_SENT_TO_LOCAL_MODEL",
             "screening": {k: decision[k] for k in ("decision", "relevance_reason", "study_design", "population_or_system", "methods_summary", "limitations", "uncertainties", "rejected_model_findings")},
             "finding_ids": [row["finding_id"] for row in decision["findings"]]
         })
