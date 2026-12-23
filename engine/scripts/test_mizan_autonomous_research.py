@@ -346,6 +346,9 @@ class AutonomousResearchTests(unittest.TestCase):
         self.assertEqual(report["synthesis"]["falsification_tests"][0]["execution_status"], "PROPOSED_NOT_EXECUTED")
         self.assertFalse(report["model_runtime"]["cloud_fallback_used"])
         self.assertEqual(report["dossier_input"]["evidence"][0]["source_id"], source_id)
+        self.assertIsNone(report["dossier_input"]["evidence"][0]["source_chunk_id"])
+        self.assertIsNone(report["dossier_input"]["evidence"][0]["source_chunk_sha256"])
+        self.assertEqual(report["dossier_input"]["evidence"][0]["outcome"], "Supports")
         self.assertIsNone(report["dossier_input"]["source_package"])
         self.assertIsNone(report["dossier_input"]["source_report_sha256"])
         self.assertIsNone(report["dossier_input"]["bridge_sha256"])
@@ -355,6 +358,64 @@ class AutonomousResearchTests(unittest.TestCase):
         self.assertEqual(report["epistemic_boundaries"][0].startswith("Search results reflect"), True)
         report_digest = report.pop("report_sha256")
         self.assertEqual(report_digest, hashlib.sha256(research.canonical_json_bytes(report)).hexdigest())
+
+    def test_local_corpus_dossier_link_uses_actual_ledger_chunk_and_keeps_unverified_claim_inconclusive(self):
+        chunk_id = "ledger-chunk-1"
+        chunk_sha = "d" * 64
+        quote_sha = "e" * 64
+        source = {
+            "source_id": "ledger-source-1",
+            "provider": "MIZAN_LOCAL_CORPUS",
+            "title": "Classical physics text",
+            "authors": ["Author"],
+            "canonical_url": "https://example.org/source",
+            "licence_verification": "CC0-1.0",
+            "local_chunk_id": chunk_id,
+            "local_chunk_sha256": chunk_sha,
+            "page_or_folio": "folio 4",
+            "text_verification_status": "TRANSCRIPTION_UNVERIFIED",
+            "rights_verification": {
+                "status": "LOCAL_CHUNK_SHA256_MATCH_TEXT_UNVERIFIED",
+                "license": "CC0-1.0",
+                "text_verification_status": "TRANSCRIPTION_UNVERIFIED"
+            }
+        }
+        finding = {
+            "finding_id": "finding-1",
+            "source_id": "ledger-source-1",
+            "claim": "The source text states proposition P.",
+            "quote": "The source text states proposition P.",
+            "quote_sha256": quote_sha,
+            "location": "folio 4",
+            "relation_to_question": "SUPPORTS"
+        }
+        synthesis = {
+            "hypotheses": [{
+                "hypothesis_id": "h1",
+                "statement": "Proposition P holds.",
+                "premises": [],
+                "mechanism": "NOT_ESTABLISHED",
+                "supporting_finding_ids": ["finding-1"],
+                "refuting_finding_ids": []
+            }],
+            "evidence_gaps": []
+        }
+        dossier = research._build_dossier_input(
+            "Question about P", "mathematics",
+            {
+                "normalized_question": "Question about P",
+                "population_or_system": "NOT_REPORTED",
+                "time_horizon": "NOT_REPORTED",
+                "generalization_boundary": "NOT_ESTABLISHED"
+            },
+            [source], [finding], synthesis, []
+        )
+        evidence = dossier["evidence"][0]
+        self.assertEqual(evidence["source_id"], "ledger-source-1")
+        self.assertEqual(evidence["source_chunk_id"], chunk_id)
+        self.assertEqual(evidence["source_chunk_sha256"], chunk_sha)
+        self.assertEqual(evidence["source_page_or_folio"], "folio 4")
+        self.assertEqual(evidence["outcome"], "Inconclusive")
 
     def test_no_sources_is_unknown_exploration_not_claimed_as_science_disproved(self):
         def fake_call(model, system_prompt, user_payload, schema, timeout_seconds=180):
