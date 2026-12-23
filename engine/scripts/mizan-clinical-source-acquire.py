@@ -196,6 +196,7 @@ def discover_sources(query: str, *, page: int = 1, page_size: int = 25) -> dict[
         "search_endpoint": endpoint,
         "provider_response_bytes": len(raw),
         "provider_response_sha256": sha256(raw),
+        "provider_response_raw_hex": raw.hex(),
         "provider_response": payload,
         "records": records,
         "epistemic_limits": [
@@ -314,7 +315,8 @@ def discover_crossref_sources(query: str, *, page: int = 1, page_size: int = 25)
         "next_page_available": offset + len(records) < total,
         "retrieved_at_utc": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
         "search_endpoint": endpoint, "provider_response_bytes": len(raw),
-        "provider_response_sha256": sha256(raw), "provider_response": payload, "records": records,
+        "provider_response_sha256": sha256(raw), "provider_response_raw_hex": raw.hex(),
+        "provider_response": payload, "records": records,
         "epistemic_limits": [
             "Crossref coverage depends on member-deposited metadata and is not a complete inventory of research.",
             "Bibliographic metadata, citation counts, licence deposits, and full-text links are provider-reported, not independent authentication.",

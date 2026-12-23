@@ -40,6 +40,7 @@ use crate::{
     verifier::{artifact_digest, verify},
 };
 use serde::Serialize;
+use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{env, path::PathBuf, process};
 
@@ -49,6 +50,209 @@ struct HistoryOutput { count: usize, runs: Vec<model::VerificationReport> }
 struct CandidateOutput { count: usize, candidates: Vec<discovery::SequenceConjecture> }
 #[derive(Serialize)]
 struct SequenceProofOutput { count: usize, proofs: Vec<SequenceProofReport> }
+
+
+fn is_lower_hex_sha256(value: &str) -> bool {
+    value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
+}
+
+fn decode_hex_bytes(value: &str) -> Result<Vec<u8>, String> {
+    if value.len() % 2 != 0 {
+        return Err("provider_response_raw_hex must contain an even number of hexadecimal characters".into());
+    }
+    if value.len() > 4 * 1024 * 1024 {
+        return Err("provider response exceeds the 2 MiB retained-byte limit".into());
+    }
+    fn nibble(byte: u8) -> Option<u8> {
+        match byte {
+            b'0'..=b'9' => Some(byte - b'0'),
+            b'a'..=b'f' => Some(byte - b'a' + 10),
+            b'A'..=b'F' => Some(byte - b'A' + 10),
+            _ => None,
+        }
+    }
+    let mut output = Vec::with_capacity(value.len() / 2);
+    for pair in value.as_bytes().chunks_exact(2) {
+        let high = nibble(pair[0]).ok_or("provider_response_raw_hex contains a non-hexadecimal character")?;
+        let low = nibble(pair[1]).ok_or("provider_response_raw_hex contains a non-hexadecimal character")?;
+        output.push((high << 4) | low);
+    }
+    Ok(output)
+}
+
+/// Validate the exact provider response bytes before treating discovery metadata as retained evidence.
+/// The producer's report digest is format-checked; the provider-response digest is independently recomputed here.
+fn validate_source_discovery_report(
+    raw: &str,
+    expected_provider: &str,
+    expected_query: &str,
+    expected_page: u32,
+    expected_page_size: u32,
+) -> Result<Value, String> {
+    let report: Value = serde_json::from_str(raw)
+        .map_err(|error| format!("source discovery report is not valid JSON: {error}"))?;
+    let (expected_schema, expected_provider_name) = match expected_provider {
+        "europe-pmc" => ("MIZAN-CLINICAL-SOURCE-DISCOVERY-v1", "EUROPE_PMC"),
+        "crossref" => ("MIZAN-SCHOLARLY-SOURCE-DISCOVERY-v1", "CROSSREF"),
+        _ => return Err("provider must be europe-pmc or crossref".into()),
+    };
+    if report.get("schema_id").and_then(Value::as_str) != Some(expected_schema)
+        || report.get("schema_version").and_then(Value::as_u64) != Some(1)
+    {
+        return Err("source discovery report schema identity or version mismatch".into());
+    }
+    if report.get("provider").and_then(Value::as_str) != Some(expected_provider_name) {
+        return Err("source discovery provider identity mismatch".into());
+    }
+    let normalized_query = expected_query.split_whitespace().collect::<Vec<_>>().join(" ");
+    if report.get("query").and_then(Value::as_str) != Some(normalized_query.as_str()) {
+        return Err("source discovery query does not match the requested query".into());
+    }
+    if report.get("page").and_then(Value::as_u64) != Some(expected_page as u64)
+        || report.get("page_size").and_then(Value::as_u64) != Some(expected_page_size as u64)
+    {
+        return Err("source discovery page or page_size does not match the request".into());
+    }
+    let records = report.get("records").and_then(Value::as_array)
+        .ok_or("source discovery report requires a records array")?;
+    let returned_count = report.get("returned_count").and_then(Value::as_u64)
+        .ok_or("source discovery report requires a non-negative returned_count")?;
+    if returned_count != records.len() as u64 || records.len() > expected_page_size as usize {
+        return Err("source discovery returned_count does not match bounded records array".into());
+    }
+    let expected_status = if records.is_empty() { "NO_RESULTS" } else { "SOURCES_DISCOVERED_METADATA_ONLY" };
+    if report.get("status").and_then(Value::as_str) != Some(expected_status) {
+        return Err("source discovery status does not match returned record count".into());
+    }
+    let report_digest = report.get("report_sha256").and_then(Value::as_str)
+        .ok_or("source discovery report requires report_sha256")?;
+    if !is_lower_hex_sha256(report_digest) {
+        return Err("source discovery report_sha256 must be a lowercase SHA-256 digest".into());
+    }
+
+    let response_hex = report.get("provider_response_raw_hex").and_then(Value::as_str)
+        .ok_or("source discovery report does not retain provider_response_raw_hex")?;
+    let response_bytes = decode_hex_bytes(response_hex)?;
+    if response_bytes.is_empty() {
+        return Err("retained provider response must not be empty".into());
+    }
+    let declared_bytes = report.get("provider_response_bytes").and_then(Value::as_u64)
+        .ok_or("source discovery report requires provider_response_bytes")?;
+    if declared_bytes != response_bytes.len() as u64 {
+        return Err("provider response byte count does not match retained raw bytes".into());
+    }
+    let declared_digest = report.get("provider_response_sha256").and_then(Value::as_str)
+        .ok_or("source discovery report requires provider_response_sha256")?;
+    let calculated_digest = format!("{:x}", Sha256::digest(&response_bytes));
+    if declared_digest != calculated_digest {
+        return Err("provider response SHA-256 does not match retained raw bytes".into());
+    }
+    let parsed_response: Value = serde_json::from_slice(&response_bytes)
+        .map_err(|error| format!("retained provider response is not valid JSON: {error}"))?;
+    if report.get("provider_response") != Some(&parsed_response) {
+        return Err("parsed provider_response does not match retained raw response bytes".into());
+    }
+    Ok(report)
+}
+
+fn run_clinical_source_discovery(
+    engine_dir: &std::path::Path,
+    provider: &str,
+    query: &str,
+    page: u32,
+    page_size: u32,
+) -> Result<Value, String> {
+    if !["europe-pmc", "crossref"].contains(&provider) {
+        return Err("provider must be europe-pmc or crossref".into());
+    }
+    let normalized_query = query.split_whitespace().collect::<Vec<_>>().join(" ");
+    if normalized_query.chars().count() < 3 || normalized_query.chars().count() > 512 {
+        return Err("query must contain 3..=512 non-whitespace characters".into());
+    }
+    if !(1..=100).contains(&page_size) {
+        return Err("page_size must be from 1 to 100".into());
+    }
+    if provider == "europe-pmc" && !(1..=1000).contains(&page) {
+        return Err("Europe PMC page must be from 1 to 1000".into());
+    }
+    if provider == "crossref" && (page == 0 || (page - 1).saturating_mul(page_size) > 10_000) {
+        return Err("Crossref page exceeds its supported 10000-record offset window".into());
+    }
+
+    let script = engine_dir.join("scripts/mizan-clinical-source-acquire.py");
+    if !script.is_file() {
+        return Err(format!("source discovery script is missing: {}", script.display()));
+    }
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|error| format!("system clock is before UNIX epoch: {error}"))?
+        .as_nanos();
+    let staging_dir = env::temp_dir().join(format!("mizan-source-discovery-{}-{nonce}", process::id()));
+    std::fs::create_dir(&staging_dir)
+        .map_err(|error| format!("cannot create source discovery staging directory: {error}"))?;
+    let staged_report = staging_dir.join("discovery-report.json");
+
+    let result = (|| {
+        let mut interpreters = Vec::<std::ffi::OsString>::new();
+        if let Some(configured) = env::var_os("MIZAN_PYTHON") {
+            if configured.is_empty() {
+                return Err("MIZAN_PYTHON is set but empty".into());
+            }
+            interpreters.push(configured);
+        } else {
+            interpreters.push("python3".into());
+            interpreters.push("python".into());
+        }
+
+        let mut not_found = Vec::new();
+        for interpreter in interpreters {
+            let output = match process::Command::new(&interpreter)
+                .arg(&script)
+                .arg("--discover-query")
+                .arg(&normalized_query)
+                .arg("--provider")
+                .arg(provider)
+                .arg("--page")
+                .arg(page.to_string())
+                .arg("--page-size")
+                .arg(page_size.to_string())
+                .arg("--output")
+                .arg(&staged_report)
+                .output()
+            {
+                Ok(output) => output,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound && env::var_os("MIZAN_PYTHON").is_none() => {
+                    not_found.push(interpreter.to_string_lossy().to_string());
+                    continue;
+                }
+                Err(error) => return Err(format!("cannot execute configured Python interpreter {}: {error}", interpreter.to_string_lossy())),
+            };
+            if !output.status.success() && output.status.code() != Some(1) {
+                return Err(format!(
+                    "source discovery process failed ({}): {}",
+                    output.status,
+                    String::from_utf8_lossy(&output.stderr).trim()
+                ));
+            }
+            let metadata = std::fs::metadata(&staged_report)
+                .map_err(|error| format!("source discovery did not produce its report: {error}"))?;
+            if metadata.len() > 8 * 1024 * 1024 {
+                return Err("source discovery report exceeds the 8 MiB intake limit".into());
+            }
+            let raw_report = std::fs::read_to_string(&staged_report)
+                .map_err(|error| format!("cannot read staged source discovery report: {error}"))?;
+            let report = validate_source_discovery_report(&raw_report, provider, &normalized_query, page, page_size)?;
+            let no_results = report.get("status").and_then(Value::as_str) == Some("NO_RESULTS");
+            if (output.status.code() == Some(1)) != no_results {
+                return Err("source discovery process exit status does not match its report status".into());
+            }
+            return Ok(report);
+        }
+        Err(format!("Python interpreter not found; attempted {}", not_found.join(", ")))
+    })();
+    let _ = std::fs::remove_dir_all(&staging_dir);
+    result
+}
 
 fn main() { process::exit(run_cli()); }
 
@@ -510,6 +714,109 @@ fn run_cli() -> i32 {
                 Ok(report) => { println!("{}", serde_json::to_string_pretty(&report).unwrap()); 0 }
                 Err(error) => { eprintln!("causal structure review rejected: {error}"); 1 }
             }
+        }
+        "clinical-source-discover" => {
+            if !(args.len() == 4 || args.len() == 5 || args.len() == 6) {
+                eprintln!("clinical-source-discover syntax: clinical-source-discover <europe-pmc|crossref> <query> <output.json> [page] [page-size]");
+                return 2;
+            }
+            let page = match args.get(4).map(|value| value.parse::<u32>()) {
+                None => 1,
+                Some(Ok(value)) => value,
+                Some(Err(error)) => { eprintln!("invalid discovery page: {error}"); return 2; }
+            };
+            let page_size = match args.get(5).map(|value| value.parse::<u32>()) {
+                None => 25,
+                Some(Ok(value)) => value,
+                Some(Err(error)) => { eprintln!("invalid discovery page-size: {error}"); return 2; }
+            };
+            let report = match run_clinical_source_discovery(&engine_dir, &args[1], &args[2], page, page_size) {
+                Ok(value) => value,
+                Err(error) => { eprintln!("clinical source discovery rejected: {error}"); return 1; }
+            };
+            let response_digest = report["provider_response_sha256"].as_str().unwrap_or("UNAVAILABLE");
+            let response_bytes = report["provider_response_bytes"].as_u64().unwrap_or(0);
+            let status = report["status"].as_str().unwrap_or("UNKNOWN");
+            let artifact = serde_json::json!({
+                "schema_id":"MIZAN-CLINICAL-SOURCE-DISCOVERY-ARTIFACT-v1",
+                "schema_version":1,
+                "status":status,
+                "provider":report["provider"],
+                "query":report["query"],
+                "provider_report":report,
+                "verification":{
+                    "provider_response_integrity":"RAW_BYTES_SHA256_RECOMPUTED_AND_PARSED",
+                    "provider_response_sha256":response_digest,
+                    "provider_response_bytes":response_bytes,
+                    "producer_report_digest":"FORMAT_CHECKED_ONLY_NOT_INDEPENDENTLY_RECOMPUTED_BY_RUST"
+                },
+                "epistemic_limits":[
+                    "Discovery metadata is not source authentication, full-text acquisition, reuse-rights approval, or study eligibility.",
+                    "The provider response digest proves retained-byte identity, not provider completeness or scientific truth.",
+                    "Risk of bias, data extraction, effect estimation, GRADE certainty, and clinical interpretation are NOT_PERFORMED.",
+                    "A zero-result response is not proof that no relevant research exists."
+                ]
+            });
+            let output_bytes = match serde_json::to_vec_pretty(&artifact) {
+                Ok(value) => value,
+                Err(error) => { eprintln!("cannot serialize source discovery artifact: {error}"); return 2; }
+            };
+            let artifact_digest = format!("{:x}", Sha256::digest(&output_bytes));
+            let claim = capability_assurance::CapabilityClaim {
+                schema_version: capability_assurance::ASSURANCE_SCHEMA_VERSION,
+                capability_id:"clinical-source-discovery-v1".into(),
+                domain:"scholarly_source_discovery".into(),
+                declared_scope:"Query-driven Europe PMC or Crossref metadata discovery with retained provider response bytes and verified response digest; no full-text or clinical appraisal claim.".into(),
+                supported:true,
+                formalization_status:capability_assurance::FormalizationStatus::Unknown,
+                required_obligations:capability_assurance::Obligation::ALL.to_vec(),
+                evidence:vec![
+                    capability_assurance::EvidenceRecord {
+                        evidence_id:"source-discovery-report-contract".into(),
+                        obligation:capability_assurance::Obligation::ScopeBoundary,
+                        status:capability_assurance::EvidenceStatus::Incomplete,
+                        test_id:Some("mizan-source-discovery-report-validation-v1".into()),
+                        artifact_sha256:Some(artifact_digest.clone()),
+                        environment_id:None,
+                        reproduced:false,
+                        notes:"Provider response bytes and digest are checked at runtime; provider authentication and cross-run replay are not established.".into()
+                    },
+                    capability_assurance::EvidenceRecord {
+                        evidence_id:"source-discovery-provider-operation".into(),
+                        obligation:capability_assurance::Obligation::OperationalAcceptance,
+                        status:capability_assurance::EvidenceStatus::Incomplete,
+                        test_id:Some("mizan-source-discovery-live-provider-request-v1".into()),
+                        artifact_sha256:Some(artifact_digest.clone()),
+                        environment_id:None,
+                        reproduced:false,
+                        notes:"A provider request completed and its retained response was validated; full-text intake, screening, and appraisal are outside this capability.".into()
+                    },
+                    capability_assurance::EvidenceRecord {
+                        evidence_id:"source-discovery-formalization".into(),
+                        obligation:capability_assurance::Obligation::FormalizationBoundary,
+                        status:capability_assurance::EvidenceStatus::Unknown,
+                        test_id:None, artifact_sha256:None, environment_id:None, reproduced:false,
+                        notes:"Bibliographic discovery has no formal scientific-truth proof obligation in this implementation.".into()
+                    },
+                    capability_assurance::EvidenceRecord {
+                        evidence_id:"source-discovery-runtime".into(),
+                        obligation:capability_assurance::Obligation::RuntimeEnforcement,
+                        status:capability_assurance::EvidenceStatus::Unknown,
+                        test_id:None, artifact_sha256:None, environment_id:None, reproduced:false,
+                        notes:"Runtime hardening beyond the bounded provider/redirect/request contract is not established by this artifact.".into()
+                    }
+                ]
+            };
+            let (record_sha256, assurance) = match artifact_persistence::persist_pipeline_output(
+                &mut ledger, &PathBuf::from(&args[3]), &output_bytes, &claim
+            ) {
+                Ok(value) => value,
+                Err(error) => { eprintln!("source discovery artifact/ledger publication failed: {error}"); return 2; }
+            };
+            println!("{}", String::from_utf8_lossy(&output_bytes));
+            println!("ASSURANCE LEDGER RECORD SHA-256: {record_sha256}");
+            println!("ASSURANCE STATUS: {:?}", assurance.status);
+            0
         }
         "clinical-source-verify" => {
             if args.len() != 4 {
@@ -1129,6 +1436,73 @@ mod path_tests {
     }
 }
 
+
+#[cfg(test)]
+mod source_discovery_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn fixture(provider: &str, query: &str, response: &[u8]) -> String {
+        let provider_name = if provider == "crossref" { "CROSSREF" } else { "EUROPE_PMC" };
+        let schema = if provider == "crossref" {
+            "MIZAN-SCHOLARLY-SOURCE-DISCOVERY-v1"
+        } else {
+            "MIZAN-CLINICAL-SOURCE-DISCOVERY-v1"
+        };
+        let parsed: Value = serde_json::from_slice(response).unwrap();
+        json!({
+            "schema_id":schema,
+            "schema_version":1,
+            "status":"SOURCES_DISCOVERED_METADATA_ONLY",
+            "provider":provider_name,
+            "query":query,
+            "page":1,
+            "page_size":25,
+            "returned_count":1,
+            "records":[{"source_id":"TEST:1"}],
+            "report_sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            "provider_response_bytes":response.len(),
+            "provider_response_sha256":format!("{:x}",Sha256::digest(response)),
+            "provider_response_raw_hex":response.iter().map(|byte|format!("{byte:02x}")).collect::<String>(),
+            "provider_response":parsed
+        }).to_string()
+    }
+
+    #[test]
+    fn validates_source_discovery_raw_response_bytes_and_provider_contract() {
+        let response = br#"{"message":{"total-results":1}}"#;
+        let report = fixture("crossref","quantum gravity",response);
+        let validated = validate_source_discovery_report(&report,"crossref"," quantum   gravity ",1,25).unwrap();
+        assert_eq!(validated["provider"],"CROSSREF");
+        assert_eq!(validated["provider_response_sha256"],format!("{:x}",Sha256::digest(response)));
+    }
+
+    #[test]
+    fn rejects_source_discovery_response_byte_tampering() {
+        let response = br#"{"hitCount":1}"#;
+        let mut report: Value = serde_json::from_str(&fixture("europe-pmc","cancer research",response)).unwrap();
+        report["provider_response_raw_hex"] = json!("7b22686974436f756e74223a327d");
+        assert!(validate_source_discovery_report(&report.to_string(),"europe-pmc","cancer research",1,25)
+            .unwrap_err().contains("SHA-256"));
+    }
+
+    #[test]
+    fn rejects_source_discovery_parsed_payload_query_and_provider_mismatch() {
+        let response = br#"{"hitCount":1}"#;
+        let original = fixture("europe-pmc","cancer research",response);
+        let mut report: Value = serde_json::from_str(&original).unwrap();
+        report["provider_response"] = json!({"hitCount":2});
+        assert!(validate_source_discovery_report(&report.to_string(),"europe-pmc","cancer research",1,25)
+            .unwrap_err().contains("does not match retained raw"));
+        assert!(validate_source_discovery_report(&original,"europe-pmc","different query",1,25)
+            .unwrap_err().contains("query does not match"));
+        assert!(validate_source_discovery_report(&original,"europe-pmc","cancer research",2,25)
+            .unwrap_err().contains("page or page_size"));
+        assert!(validate_source_discovery_report(&original,"crossref","cancer research",1,25)
+            .unwrap_err().contains("schema identity"));
+    }
+}
+
 fn print_usage() {
     println!("MIZAN — offline-first formal reasoning engine\n\
       Commands:\n\
@@ -1161,6 +1535,7 @@ fn print_usage() {
     println!("        mizan drug-discovery-prioritize ASSAY_DATASET_JSON");
     println!("        mizan drug-discovery-integrate COMPUTATIONAL_REPORT_JSON");
     println!("        mizan clinical-evidence-assess RECORDS_JSON");
+    println!("        mizan clinical-source-discover PROVIDER QUERY OUTPUT_JSON [PAGE] [PAGE_SIZE]");
     println!("        mizan clinical-source-verify PACKET_JSON ORIGINAL_BYTES EXTRACTED_TEXT");
     println!("        mizan research-methodology RESEARCH_INPUT_JSON");
     println!("        mizan causal-review CAUSAL_MODEL_JSON");
