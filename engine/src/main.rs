@@ -330,6 +330,33 @@ fn validate_autonomous_research_report(raw: &str, expected_question: &str, expec
         != Some("RESEARCH_ONLY_NO_AUTONOMOUS_WET_LAB_ANIMAL_OR_PATIENT_ACTION") {
         return Err("autonomous research report violates the physical-intervention boundary".into());
     }
+    let methodology = report.get("methodology_trace").and_then(Value::as_array)
+        .ok_or("autonomous research report requires the four-method methodology trace")?;
+    let expected_methods = [
+        ("TARTEEB", "Al-Khwarizmi"),
+        ("ISTIDLAL", "Ibn Sina"),
+        ("TAHAQQIQ", "Ibn al-Haytham"),
+        ("UMRAN", "Ibn Khaldun"),
+    ];
+    if methodology.len() != expected_methods.len() {
+        return Err("autonomous research methodology trace must contain exactly TARTEEB, ISTIDLAL, TAHAQQIQ, and UMRAN".into());
+    }
+    for (stage, (module_id, anchor)) in methodology.iter().zip(expected_methods) {
+        if stage.get("module_id").and_then(Value::as_str) != Some(module_id)
+            || stage.get("intellectual_anchor").and_then(Value::as_str) != Some(anchor)
+            || stage.get("status").and_then(Value::as_str).filter(|value| !value.trim().is_empty()).is_none()
+            || stage.get("limitation").and_then(Value::as_str).filter(|value| !value.trim().is_empty()).is_none() {
+            return Err(format!("autonomous research methodology stage {module_id} has an invalid epistemic trace"));
+        }
+    }
+    let tahaqqiq = &methodology[2];
+    if tahaqqiq.get("executed_test_count").and_then(Value::as_u64) != Some(0) {
+        return Err("TAHAQQIQ must not claim that proposed falsification tests were executed".into());
+    }
+    let umr = &methodology[3];
+    if umr.get("generalization_boundary").and_then(Value::as_str).filter(|value| !value.trim().is_empty()).is_none() {
+        return Err("UMRAN trace must explicitly record a generalization boundary".into());
+    }
     let execution = report.get("execution").ok_or("autonomous research report requires execution counts")?;
     let read_count = |key: &str| -> Result<u64, String> {
         execution.get(key).and_then(Value::as_u64)
@@ -2133,6 +2160,12 @@ mod autonomous_research_validation_tests {
                 "falsification_tests_executed":0
             },
             "provider_provenance":[],
+            "methodology_trace":[
+                {"module_id":"TARTEEB","intellectual_anchor":"Al-Khwarizmi","status":"NORMALIZED","limitation":"Input structure only."},
+                {"module_id":"ISTIDLAL","intellectual_anchor":"Ibn Sina","status":"NO_HYPOTHESES","limitation":"No source findings."},
+                {"module_id":"TAHAQQIQ","intellectual_anchor":"Ibn al-Haytham","status":"NO_TESTS_PROPOSED","executed_test_count":0,"limitation":"No experiment executed."},
+                {"module_id":"UMRAN","intellectual_anchor":"Ibn Khaldun","status":"CONTEXT_RECORDED","generalization_boundary":"Not established.","limitation":"Context is not causal proof."}
+            ],
             "sources":[],
             "findings":[],
             "synthesis":{
