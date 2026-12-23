@@ -189,7 +189,7 @@ class AutonomousResearchTests(unittest.TestCase):
         connection.execute("INSERT INTO knowledge_chunks VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)", (
             "chunk-1", "src-1", "Author", "TAHAQQIQ", "Physics treatise", "p. 4",
             text, digest, "CC0-1.0", "https://example.org/source", "PRIMARY_TEXT",
-            "TRANSCRIPTION_UNVERIFIED", "HASH_MATCHED_BUT_TRANSCRIPTION_UNVERIFIED"
+            "INGESTED_UNVERIFIED", "TRANSCRIPTION_UNVERIFIED"
         ))
         connection.execute("INSERT INTO knowledge_chunks VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)", (
             "chunk-2", "src-2", "Author", "TAHAQQIQ", "Tampered text", "p. 5",
@@ -224,9 +224,16 @@ class AutonomousResearchTests(unittest.TestCase):
 
     def test_rights_cleared_text_cache_requires_allowlisted_license_and_preserves_bytes(self):
         source_text = "Licensed full text retained exactly as received after rights verification."
+        source_xml = self.root / ".mizan" / "research-source-cache" / "source.jats.xml"
+        source_xml.parent.mkdir(parents=True)
+        source_xml.write_bytes(b"<article/>")
+        source_xml_digest = hashlib.sha256(b"<article/>").hexdigest()
         rights = {
             "status": "FULL_TEXT_ACQUIRED_REUSE_LICENSE_VERIFIED",
-            "license_id": "CC-BY-4.0"
+            "license_id": "CC-BY-4.0",
+            "source_xml_artifact_path": source_xml.relative_to(self.root).as_posix(),
+            "artifact_sha256": source_xml_digest,
+            "extracted_text_sha256": hashlib.sha256(source_text.encode()).hexdigest()
         }
         details = research.persist_rights_cleared_text(self.root, "source-1", source_text, rights)
         target = self.root / details["retained_text_path"]
