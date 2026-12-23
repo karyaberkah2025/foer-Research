@@ -290,36 +290,185 @@ fn validate_autonomous_research_report(raw: &str, expected_question: &str, expec
     }
     let actual_domain = report.get("domain").and_then(|value| value.get("domain_id")).and_then(Value::as_str)
         .ok_or("autonomous research output omits its domain ID")?;
+    let allowed_domains = [
+        "mathematics", "medicine", "pharmacy", "biology", "chemistry", "physics",
+        "computer_science", "engineering", "earth_sciences", "social_sciences",
+        "general_science", "other",
+    ];
+    if !allowed_domains.contains(&actual_domain) {
+        return Err("autonomous research report contains an unknown domain ID".into());
+    }
     if expected_domain != "auto" && actual_domain != expected_domain {
         return Err("autonomous research output domain differs from the researcher-selected domain".into());
     }
-    if report.get("model_runtime").and_then(|value| value.get("backend")).and_then(Value::as_str) != Some("OLLAMA_LOOPBACK")
-        || report.get("model_runtime").and_then(|value| value.get("cloud_fallback_used")).and_then(Value::as_bool) != Some(false) {
-        return Err("autonomous research report does not prove loopback-only local inference without cloud fallback".into());
+
+    let runtime = report.get("model_runtime").ok_or("autonomous research report requires model_runtime")?;
+    if runtime.get("backend").and_then(Value::as_str) != Some("OLLAMA_LOOPBACK")
+        || runtime.get("cloud_fallback_used").and_then(Value::as_bool) != Some(false)
+        || runtime.get("structured_output").and_then(Value::as_bool) != Some(true)
+    {
+        return Err("autonomous research report does not prove loopback-only local inference without cloud fallback and structured output".into());
     }
+    let model_name = runtime.get("model").and_then(Value::as_str).filter(|value| !value.trim().is_empty())
+        .ok_or("autonomous research report omits its local model name")?;
+    let _ = model_name;
+    let model_digest = runtime.get("model_digest").and_then(Value::as_str)
+        .ok_or("autonomous research report omits its local model digest")?;
+    if !is_lower_hex_sha256(model_digest) {
+        return Err("autonomous research report local model digest is malformed".into());
+    }
+    if runtime.get("server_version").and_then(Value::as_str).filter(|value| !value.trim().is_empty()).is_none() {
+        return Err("autonomous research report omits its local inference server version".into());
+    }
+    let endpoint = runtime.get("endpoint").and_then(Value::as_str)
+        .ok_or("autonomous research report omits its local inference endpoint")?;
+    if !["http://127.0.0.1:11434", "http://localhost:11434", "http://[::1]:11434"].contains(&endpoint) {
+        return Err("autonomous research report inference endpoint is not loopback-only".into());
+    }
+
     if report.get("execution_boundary").and_then(Value::as_str)
         != Some("RESEARCH_ONLY_NO_AUTONOMOUS_WET_LAB_ANIMAL_OR_PATIENT_ACTION") {
         return Err("autonomous research report violates the physical-intervention boundary".into());
     }
+    let execution = report.get("execution").ok_or("autonomous research report requires execution counts")?;
+    let read_count = |key: &str| -> Result<u64, String> {
+        execution.get(key).and_then(Value::as_u64)
+            .ok_or_else(|| format!("autonomous research execution count {key} is missing or invalid"))
+    };
+
     let sources = report.get("sources").and_then(Value::as_array).ok_or("autonomous research report requires sources array")?;
-    let mut source_ids = std::collections::BTreeSet::new();
+    let discovered = read_count("source_count_discovered")?;
+    let screened = read_count("source_count_screened")?;
+    let included = read_count("source_count_included")?;
+    let excluded = read_count("source_count_excluded")?;
+    let unclear = read_count("source_count_unclear")?;
+    if discovered != sources.len() as u64 || screened != sources.len() as u64
+        || included + excluded + unclear != sources.len() as u64 {
+        return Err("autonomous research screening totals do not reconcile with retained source records".into());
+    }
+
+    let mut source_decisions = std::collections::BTreeMap::<String, String>::new();
+    let mut source_findings = std::collections::BTreeMap::<String, std::collections::BTreeSet<String>>::new();
+    let mut full_text_count = 0u64;
     for source in sources {
         let source_id = source.get("source_id").and_then(Value::as_str).filter(|value| !value.trim().is_empty())
             .ok_or("autonomous research source omits source_id")?;
-        if !source_ids.insert(source_id.to_string()) {
+        if source_decisions.contains_key(source_id) {
             return Err(format!("autonomous research report has duplicate source ID {source_id}"));
         }
         let url = source.get("url").and_then(Value::as_str).unwrap_or("");
         if !url.starts_with("https://") {
             return Err(format!("autonomous research source {source_id} has a non-HTTPS or missing URL"));
         }
+        let decision = source.get("screening").and_then(|value| value.get("decision")).and_then(Value::as_str)
+            .ok_or_else(|| format!("source {source_id} omits its screening decision"))?;
+        if !["INCLUDE", "EXCLUDE", "UNCLEAR"].contains(&decision) {
+            return Err(format!("source {source_id} has an unsupported screening decision"));
+        }
+        source_decisions.insert(source_id.to_string(), decision.to_string());
+
+        let text_digest = source.get("analysis_text_sha256").and_then(Value::as_str)
+            .ok_or_else(|| format!("source {source_id} omits exact analysis-text digest"))?;
+        if !is_lower_hex_sha256(text_digest) {
+            return Err(format!("source {source_id} has an invalid analysis-text digest"));
+        }
+        if source.get("analysis_text_hash_scope").and_then(Value::as_str)
+            != Some("EXACT_TRUNCATED_TEXT_SENT_TO_LOCAL_MODEL") {
+            return Err(format!("source {source_id} has an unknown model-text digest scope"));
+        }
+        source.get("analysis_text_chars").and_then(Value::as_u64)
+            .ok_or_else(|| format!("source {source_id} omits the analysis-text character count"))?;
+
+        let rights = source.get("rights_verification").ok_or_else(|| format!("source {source_id} omits rights verification state"))?;
+        let rights_status = rights.get("status").and_then(Value::as_str).unwrap_or("");
+        let basis = source.get("analysis_text_basis").and_then(Value::as_str).unwrap_or("");
+        if basis == "LICENSE_VERIFIED_FULL_TEXT" {
+            full_text_count += 1;
+            if rights_status != "FULL_TEXT_ACQUIRED_REUSE_LICENSE_VERIFIED"
+                || rights.get("commercial_reuse_allowed").and_then(Value::as_bool) != Some(true) {
+                return Err(format!("source {source_id} uses full text without an explicit allowlisted reuse-rights result"));
+            }
+            let license = rights.get("license_id").and_then(Value::as_str).unwrap_or("");
+            if !["CC-BY-2.0", "CC-BY-3.0", "CC-BY-4.0", "CC-BY-SA-3.0", "CC-BY-SA-4.0", "CC0-1.0"].contains(&license) {
+                return Err(format!("source {source_id} full text has a non-allowlisted reuse licence"));
+            }
+            for key in ["artifact_sha256", "extracted_text_sha256", "retained_text_sha256"] {
+                let digest = rights.get(key).and_then(Value::as_str)
+                    .ok_or_else(|| format!("source {source_id} full-text provenance omits {key}"))?;
+                if !is_lower_hex_sha256(digest) {
+                    return Err(format!("source {source_id} full-text provenance has an invalid {key}"));
+                }
+            }
+            for key in ["source_xml_artifact_path", "retained_text_path"] {
+                let path = rights.get(key).and_then(Value::as_str)
+                    .ok_or_else(|| format!("source {source_id} full-text provenance omits {key}"))?;
+                if !path.starts_with(".mizan/research-source-cache/") || path.contains("..") {
+                    return Err(format!("source {source_id} full-text path is outside the content-addressed local cache"));
+                }
+            }
+        } else if basis == "HASH_MATCHED_LOCAL_CHUNK_TEXT_UNVERIFIED" {
+            if rights_status != "LOCAL_CHUNK_SHA256_MATCH_TEXT_UNVERIFIED" {
+                return Err(format!("source {source_id} local corpus text has an inconsistent verification status"));
+            }
+            if !["CC0-1.0", "PUBLIC-DOMAIN"].contains(&rights.get("license").and_then(Value::as_str).unwrap_or("")) {
+                return Err(format!("source {source_id} local corpus text has an unapproved reuse basis"));
+            }
+            if !["TRANSCRIPTION_UNVERIFIED", "TRANSCRIPTION_NOT_VERIFIED", "OCR_UNVERIFIED"]
+                .contains(&rights.get("text_verification_status").and_then(Value::as_str).unwrap_or("")) {
+                return Err(format!("source {source_id} local corpus text was incorrectly promoted from UNVERIFIED"));
+            }
+        } else if basis != "ABSTRACT_OR_METADATA_ONLY" {
+            return Err(format!("source {source_id} uses an unknown analysis text basis"));
+        }
+        if source.get("source_authentication_status").and_then(Value::as_str)
+            != Some("NOT_INDEPENDENTLY_AUTHENTICATED_BY_MIZAN") {
+            return Err(format!("source {source_id} contains an unsupported source-authentication claim"));
+        }
+        let linked = source.get("finding_ids").and_then(Value::as_array)
+            .ok_or_else(|| format!("source {source_id} omits finding_ids"))?;
+        let linked_ids = linked.iter().filter_map(Value::as_str).map(str::to_string).collect::<std::collections::BTreeSet<_>>();
+        if linked_ids.len() != linked.len() {
+            return Err(format!("source {source_id} has duplicate finding IDs"));
+        }
+        source_findings.insert(source_id.to_string(), linked_ids);
     }
+    if read_count("full_text_count_rights_verified")? != full_text_count {
+        return Err("rights-verified full-text count does not match per-source provenance".into());
+    }
+
     let findings = report.get("findings").and_then(Value::as_array).ok_or("autonomous research report requires findings array")?;
+    let findings_count = read_count("extracted_finding_count")?;
+    if findings_count != findings.len() as u64 {
+        return Err("extracted-finding count does not match retained finding records".into());
+    }
+    if findings.is_empty() {
+        if report.get("status").and_then(Value::as_str) != Some("RESEARCH_EXPLORATION_COMPLETED_NO_VERIFIED_SOURCE_FINDINGS") {
+            return Err("research run without source-anchored findings has an inconsistent top-level status".into());
+        }
+    } else if report.get("status").and_then(Value::as_str) != Some("RESEARCH_ANALYSIS_COMPLETED_WITH_SOURCE_EVIDENCE") {
+        return Err("research run with source-anchored findings has an inconsistent top-level status".into());
+    }
+    let mut finding_ids = std::collections::BTreeMap::<String, String>::new();
     for finding in findings {
         let source_id = finding.get("source_id").and_then(Value::as_str).ok_or("finding omits source_id")?;
-        if !source_ids.contains(source_id) {
-            return Err(format!("finding references unknown source ID {source_id}"));
+        if source_decisions.get(source_id).map(String::as_str) != Some("INCLUDE") {
+            return Err(format!("finding references a source that was not screened INCLUDE: {source_id}"));
         }
+        let finding_id = finding.get("finding_id").and_then(Value::as_str).filter(|value| !value.trim().is_empty())
+            .ok_or("finding omits finding_id")?;
+        if finding_ids.insert(finding_id.to_string(), source_id.to_string()).is_some() {
+            return Err(format!("autonomous research report has duplicate finding ID {finding_id}"));
+        }
+        if !source_findings.get(source_id).is_some_and(|ids| ids.contains(finding_id)) {
+            return Err(format!("finding {finding_id} is not bound from its source record"));
+        }
+        let relation = finding.get("relation_to_question").and_then(Value::as_str).unwrap_or("");
+        if !["SUPPORTS", "REFUTES", "INCONCLUSIVE"].contains(&relation) {
+            return Err(format!("finding {finding_id} has an invalid relation to the question"));
+        }
+        let claim = finding.get("claim").and_then(Value::as_str).filter(|value| !value.trim().is_empty())
+            .ok_or_else(|| format!("finding {finding_id} has no claim text"))?;
+        let _ = claim;
         let quote = finding.get("quote").and_then(Value::as_str).unwrap_or("");
         if quote.split_whitespace().count() == 0 || quote.split_whitespace().count() > 25 {
             return Err("finding quote must contain 1..=25 words".into());
@@ -329,11 +478,128 @@ fn validate_autonomous_research_report(raw: &str, expected_question: &str, expec
             return Err("finding quote SHA-256 mismatch".into());
         }
     }
+    for (source_id, linked_ids) in &source_findings {
+        for finding_id in linked_ids {
+            if finding_ids.get(finding_id).map(String::as_str) != Some(source_id.as_str()) {
+                return Err(format!("source {source_id} claims an unknown or mismatched finding ID {finding_id}"));
+            }
+        }
+    }
+
     let synthesis = report.get("synthesis").ok_or("autonomous research report requires synthesis")?;
     let hypotheses = synthesis.get("hypotheses").and_then(Value::as_array).ok_or("synthesis requires hypotheses array")?;
+    let mut hypothesis_ids = std::collections::BTreeSet::new();
+    for hypothesis in hypotheses {
+        let hypothesis_id = hypothesis.get("hypothesis_id").and_then(Value::as_str).filter(|value| !value.trim().is_empty())
+            .ok_or("synthesis hypothesis omits hypothesis_id")?;
+        if !hypothesis_ids.insert(hypothesis_id.to_string()) {
+            return Err(format!("synthesis has duplicate hypothesis ID {hypothesis_id}"));
+        }
+        for (field, expected_relation) in [("supporting_finding_ids", "SUPPORTS"), ("refuting_finding_ids", "REFUTES")] {
+            let ids = hypothesis.get(field).and_then(Value::as_array).ok_or_else(|| format!("hypothesis {hypothesis_id} omits {field}"))?;
+            let mut seen = std::collections::BTreeSet::new();
+            for value in ids {
+                let finding_id = value.as_str().ok_or_else(|| format!("hypothesis {hypothesis_id} has a malformed finding ID"))?;
+                if !seen.insert(finding_id.to_string()) {
+                    return Err(format!("hypothesis {hypothesis_id} repeats finding ID {finding_id}"));
+                }
+                if finding_ids.get(finding_id).is_none() {
+                    return Err(format!("hypothesis {hypothesis_id} refers to unknown finding ID {finding_id}"));
+                }
+                let finding = findings.iter().find(|item| item["finding_id"].as_str() == Some(finding_id)).unwrap();
+                if finding.get("relation_to_question").and_then(Value::as_str) != Some(expected_relation) {
+                    return Err(format!("hypothesis {hypothesis_id} assigns finding {finding_id} to the wrong evidence relation"));
+                }
+            }
+        }
+    }
     let falsification = synthesis.get("falsification_tests").and_then(Value::as_array).ok_or("synthesis requires falsification_tests array")?;
-    if falsification.iter().any(|test| test.get("execution_status").and_then(Value::as_str) != Some("PROPOSED_NOT_EXECUTED")) {
-        return Err("falsification test is incorrectly represented as executed".into());
+    let mut test_ids = std::collections::BTreeSet::new();
+    for test in falsification {
+        let test_id = test.get("test_id").and_then(Value::as_str).filter(|value| !value.trim().is_empty())
+            .ok_or("falsification test omits test_id")?;
+        if !test_ids.insert(test_id.to_string()) {
+            return Err(format!("synthesis has duplicate falsification test ID {test_id}"));
+        }
+        if test.get("execution_status").and_then(Value::as_str) != Some("PROPOSED_NOT_EXECUTED") {
+            return Err("falsification test is incorrectly represented as executed".into());
+        }
+        let hypothesis_id = test.get("hypothesis_id").and_then(Value::as_str).unwrap_or("");
+        if !hypothesis_ids.contains(hypothesis_id) {
+            return Err(format!("falsification test {test_id} references an unknown hypothesis"));
+        }
+    }
+    if read_count("falsification_tests_proposed")? != falsification.len() as u64
+        || read_count("falsification_tests_executed")? != 0 {
+        return Err("falsification test execution accounting is inconsistent".into());
+    }
+
+    let provider_provenance = report.get("provider_provenance").and_then(Value::as_array)
+        .ok_or("autonomous research report requires provider_provenance array")?;
+    for provider in provider_provenance {
+        let name = provider.get("provider").and_then(Value::as_str).unwrap_or("");
+        if !["CROSSREF", "EUROPE_PMC", "ARXIV"].contains(&name) {
+            return Err("autonomous research report contains an unsupported provider identity".into());
+        }
+        let expected_digest = if name == "ARXIV" {
+            provider.get("response_sha256").and_then(Value::as_str)
+        } else {
+            provider.get("response_sha256").and_then(Value::as_str)
+        }.ok_or_else(|| format!("{name} provenance omits the provider response digest"))?;
+        if !is_lower_hex_sha256(expected_digest)
+            || provider.get("provider_response_sha256_retained").and_then(Value::as_str) != Some(expected_digest) {
+            return Err(format!("{name} provider response digest was not retained consistently"));
+        }
+        let bytes_key = if name == "ARXIV" { "response_bytes" } else { "response_bytes" };
+        let response_bytes = provider.get(bytes_key).and_then(Value::as_u64)
+            .ok_or_else(|| format!("{name} provider response byte count is missing"))?;
+        if provider.get("provider_response_bytes_retained").and_then(Value::as_u64) != Some(response_bytes) {
+            return Err(format!("{name} raw provider response byte count does not match retained bytes"));
+        }
+        let path = provider.get("provider_response_artifact_path").and_then(Value::as_str)
+            .ok_or_else(|| format!("{name} raw provider response path is missing"))?;
+        if !path.starts_with(".mizan/research-provider-responses/") || path.contains("..") {
+            return Err(format!("{name} raw provider response is outside the content-addressed cache"));
+        }
+    }
+
+    let formalization = report.get("mathematical_formalization")
+        .ok_or("autonomous research report requires mathematical_formalization state")?;
+    let formal_status = formalization.get("status").and_then(Value::as_str).unwrap_or("");
+    if ![
+        "NO_FORMALIZABLE_CANDIDATE_PROPOSED", "FORMAL_PROOF_SEARCH_COMPLETED",
+        "FORMAL_PROOF_SEARCH_EXHAUSTED", "FORMAL_PROOF_SEARCH_PARTIAL_OR_UNKNOWN", "UNKNOWN",
+    ].contains(&formal_status) {
+        return Err("mathematical formalization has an unsupported status".into());
+    }
+    let formal_results = formalization.get("results").and_then(Value::as_array)
+        .ok_or("mathematical formalization requires results array")?;
+    if formal_results.len() > 2 {
+        return Err("mathematical formalization exceeded the two-proposition run limit".into());
+    }
+    let actual_proven = formal_results.iter().filter(|row| row.get("status").and_then(Value::as_str) == Some("FORMALLY_PROVEN")).count() as u64;
+    if formalization.get("formally_proven_count").and_then(Value::as_u64).unwrap_or(0) != actual_proven {
+        return Err("formal proof count does not match exact proposition results".into());
+    }
+    for row in formal_results {
+        let status = row.get("status").and_then(Value::as_str).unwrap_or("");
+        if !["FORMALLY_PROVEN", "PROOF_SEARCH_EXHAUSTED", "UNKNOWN"].contains(&status) {
+            return Err("mathematical formalization contains an unsupported per-proposition status".into());
+        }
+        if status == "FORMALLY_PROVEN" {
+            let digest = row.get("generated_lean_sha256").and_then(Value::as_str).unwrap_or("");
+            if !is_lower_hex_sha256(digest) {
+                return Err("FORMALLY_PROVEN proposition omits its generated Lean source digest".into());
+            }
+            if row.get("novelty_status").and_then(Value::as_str)
+                != Some("NOT_ESTABLISHED_LIBRARY_OR_LITERATURE_NOVELTY_NOT_CHECKED") {
+                return Err("formal proof status is incorrectly represented as a novelty claim".into());
+            }
+        }
+    }
+
+    if report.get("human_readable_report").and_then(Value::as_str).filter(|value| !value.trim().is_empty()).is_none() {
+        return Err("autonomous research report omits its human-readable report".into());
     }
     let report_digest = report.get("report_sha256").and_then(Value::as_str).ok_or("autonomous research report requires report_sha256")?;
     if !is_lower_hex_sha256(report_digest) {
