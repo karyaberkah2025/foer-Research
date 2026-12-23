@@ -208,7 +208,7 @@ def resolve_domain(value: str, registry: dict[str, Any]) -> str:
     if query in {"", "auto", "automatic"}:
         return "auto"
     for row in registry["domains"]:
-        if query == row["domain_id"].replace("_", " ") or query == row["label"].casefold():
+        if query in {row["domain_id"].casefold(), row["domain_id"].replace("_", " ").casefold()} or query == row["label"].casefold():
             return row["domain_id"]
         if query in {alias.casefold() for alias in row.get("aliases", [])}:
             return row["domain_id"]
@@ -225,7 +225,8 @@ def _local_endpoint(base_url: str) -> str:
         raise ResearchRunError("local inference endpoint must be the Ollama server root")
     if parsed.port not in (None, 11434):
         raise ResearchRunError("only the configured loopback Ollama endpoint on port 11434 is supported")
-    return f"http://{parsed.hostname}:11434"
+    host = f"[{parsed.hostname}]" if parsed.hostname == "::1" else parsed.hostname
+    return f"http://{host}:11434"
 
 
 def _ollama_request(base_url: str, path: str, payload: dict[str, Any] | None = None,
@@ -322,6 +323,23 @@ def _load_source_adapter(engine_dir: Path):
     return module
 
 
+class _SameHostHTTPSRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def __init__(self, expected_host: str):
+        super().__init__()
+        self.expected_host = expected_host
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        target = urllib.parse.urlparse(newurl)
+        try:
+            port = target.port
+        except ValueError as error:
+            raise ResearchRunError("arXiv redirect contains an invalid port") from error
+        if (target.scheme != "https" or target.hostname != self.expected_host
+                or target.username or target.password or port not in (None, 443)):
+            raise ResearchRunError("arXiv redirect escaped the original HTTPS host")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 def _fetch_arxiv(query: str, page_size: int) -> dict[str, Any]:
     params = urllib.parse.urlencode({
         "search_query": f"all:{query}",
@@ -333,7 +351,8 @@ def _fetch_arxiv(query: str, page_size: int) -> dict[str, Any]:
     endpoint = "https://export.arxiv.org/api/query?" + params
     request = urllib.request.Request(endpoint, headers={"User-Agent": "MIZAN-Scientific-Discovery-Engine/1.0"})
     try:
-        with urllib.request.urlopen(request, timeout=25) as response:
+        opener = urllib.request.build_opener(_SameHostHTTPSRedirectHandler("export.arxiv.org"))
+        with opener.open(request, timeout=25) as response:
             raw = response.read(MAX_RESPONSE_BYTES + 1)
     except (urllib.error.URLError, TimeoutError, OSError) as error:
         raise ResearchRunError(f"arXiv discovery request failed: {error}") from error
@@ -417,6 +436,8 @@ def discover_sources(engine_dir: Path, query: str, domain: str, provider: str,
                 if name == "crossref":
                     report = adapter.discover_crossref_sources(query, page=1, page_size=page_size)
                     summaries.append(_provider_summary(report))
+                    for row in report.get("records", []):
+                        row["abstract"] = clean_markup(row.pop("abstract_raw", ""))
                     records.extend(report.get("records", []))
                 elif name == "europe-pmc":
                     report = adapter.discover_sources(query, page=1, page_size=page_size)
@@ -567,6 +588,38 @@ def acquire_europe_pmc_full_text(record: dict[str, Any], adapter: Any) -> tuple[
         "source_authentication_status": "NOT_INDEPENDENTLY_AUTHENTICATED_BY_MIZAN",
         "extraction_fidelity_status": "NOT_INDEPENDENTLY_VERIFIED"
     }
+
+
+def persist_rights_cleared_text(engine_dir: Path, source_id: str, text: str,
+                               acquisition: dict[str, Any]) -> dict[str, Any]:
+    if acquisition.get("status") != "FULL_TEXT_ACQUIRED_REUSE_LICENSE_VERIFIED":
+        return acquisition
+    license_id = acquisition.get("license_id")
+    if license_id not in {"CC-BY-2.0", "CC-BY-3.0", "CC-BY-4.0",
+                          "CC-BY-SA-3.0", "CC-BY-SA-4.0", "CC0-1.0"}:
+        raise ResearchRunError("full text cannot be retained without an explicit allowlisted reuse licence")
+    raw = text.encode("utf-8")
+    digest = sha256_bytes(raw)
+    relative = Path(".mizan") / "research-source-cache" / f"{digest}.txt"
+    destination = engine_dir / relative
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with destination.open("xb") as handle:
+            handle.write(raw)
+            handle.flush()
+            os.fsync(handle.fileno())
+    except FileExistsError:
+        if not destination.is_file() or sha256_bytes(destination.read_bytes()) != digest:
+            raise ResearchRunError("existing local research-source cache entry failed its content hash")
+    except OSError as error:
+        raise ResearchRunError(f"cannot retain rights-cleared full text locally: {error}") from error
+    result = dict(acquisition)
+    result["retained_text_path"] = relative.as_posix()
+    result["retained_text_bytes"] = len(raw)
+    result["retained_text_sha256"] = digest
+    result["rights_cleared_text_retained_locally"] = True
+    result["source_id"] = source_id
+    return result
 
 
 def source_text_for_analysis(record: dict[str, Any], adapter: Any | None) -> tuple[str, dict[str, Any]]:
@@ -902,6 +955,7 @@ def run_research(question: str, engine_dir: Path, domain: str = "auto",
         source_id = str(record.get("source_id") or "").strip()
         title = str(record.get("title") or "").strip()
         source_text, acquisition = source_text_for_analysis(record, adapter)
+        acquisition = persist_rights_cleared_text(engine_dir, source_id, source_text, acquisition)
         if acquisition.get("status") == "FULL_TEXT_ACQUIRED_REUSE_LICENSE_VERIFIED":
             full_text_count += 1
         if not source_id or not title or len(source_text.strip()) < 20:
@@ -940,7 +994,7 @@ def run_research(question: str, engine_dir: Path, domain: str = "auto",
             "publication_date": record.get("publication_date"),
             "doi": record.get("doi"),
             "url": record.get("canonical_url"),
-            "licence_verification": record.get("licence_verification", "NOT_VERIFIED"),
+            "licence_verification": acquisition.get("license_id") or record.get("licence_verification", "NOT_VERIFIED"),
             "rights_verification": acquisition,
             "source_authentication_status": acquisition.get("source_authentication_status", "NOT_INDEPENDENTLY_AUTHENTICATED_BY_MIZAN"),
             "extraction_fidelity_status": acquisition.get("extraction_fidelity_status", "NOT_INDEPENDENTLY_VERIFIED"),
