@@ -372,7 +372,10 @@ jobs:
           PY
           python3 - <<'PY'
           import runpy
-          mapping=runpy.run_path("scripts/mizan-corpus-ingest.py")["MODULE_BY_SCHOLAR"]
+          ingest=runpy.run_path("scripts/mizan-corpus-ingest.py")
+          mapping=ingest["MODULE_BY_SCHOLAR"]
+          assert ingest["ALLOWED_LICENSES"] == {"CC0-1.0", "PUBLIC-DOMAIN"}
+          assert "PUBLIC-DOMAIN-MARK-1.0" not in ingest["ALLOWED_LICENSES"]
           expected={
               "Abu Bakr Muhammad ibn Zakariya al-Razi":"TAHAQQIQ",
               "Abu al-Qasim Khalaf ibn al-Abbas al-Zahrawi":"TAHAQQIQ",
