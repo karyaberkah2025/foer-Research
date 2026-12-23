@@ -468,14 +468,20 @@ def _provider_summary(report: dict[str, Any]) -> dict[str, Any]:
 
 
 def discover_sources(engine_dir: Path, query: str, domain: str, provider: str,
-                     limit: int, offline: bool) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[str]]:
+                     limit: int, offline: bool,
+                     subqueries: list[str] | None = None) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[str]]:
     records: list[dict[str, Any]] = []
     summaries: list[dict[str, Any]] = []
     warnings: list[str] = []
     page_size = max(1, min(limit, 25))
+    search_queries = list(dict.fromkeys(
+        [" ".join(value.split()) for value in [query, *(subqueries or [])]
+         if isinstance(value, str) and len(" ".join(value.split())) >= 3]
+    ))[:3]
+    if not search_queries:
+        raise ResearchRunError("research brief contains no usable source-discovery query")
+    selected = set()
     if not offline:
-        adapter = _load_source_adapter(engine_dir)
-        selected = set()
         if provider in {"auto", "both", "crossref"}:
             selected.add("crossref")
         if provider in {"both", "europe-pmc"} or (
@@ -484,35 +490,38 @@ def discover_sources(engine_dir: Path, query: str, domain: str, provider: str,
             selected.add("europe-pmc")
         if provider == "auto" and domain in {"mathematics", "physics", "computer_science", "engineering", "general_science"}:
             selected.add("arxiv")
-        for name in sorted(selected):
-            try:
-                if name == "crossref":
-                    report = adapter.discover_crossref_sources(query, page=1, page_size=page_size)
-                    raw_response = bytes.fromhex(report.get("provider_response_raw_hex", ""))
-                    retained = persist_provider_response(engine_dir, "CROSSREF", raw_response, "application/json")
-                    summaries.append({**_provider_summary(report), **retained})
-                    for row in report.get("records", []):
-                        row["abstract"] = clean_markup(row.pop("abstract_raw", ""))
-                    records.extend(report.get("records", []))
-                elif name == "europe-pmc":
-                    report = adapter.discover_sources(query, page=1, page_size=page_size)
-                    raw_response = bytes.fromhex(report.get("provider_response_raw_hex", ""))
-                    retained = persist_provider_response(engine_dir, "EUROPE_PMC", raw_response, "application/json")
-                    summaries.append({**_provider_summary(report), **retained})
-                    records.extend(report.get("records", []))
-                elif name == "arxiv":
-                    report = _fetch_arxiv(query, page_size)
-                    raw_response = report.pop("_provider_response_raw")
-                    retained = persist_provider_response(engine_dir, "ARXIV", raw_response, "application/atom+xml")
-                    summaries.append({**{k: v for k, v in report.items() if k != "records"}, **retained})
-                    records.extend(report.get("records", []))
-            except Exception as error:
-                warnings.append(f"{name.upper()}_DISCOVERY_FAILED: {error}")
+        adapter = _load_source_adapter(engine_dir) if selected.intersection({"crossref", "europe-pmc"}) else None
+        for search_query in search_queries:
+            for name in sorted(selected):
+                try:
+                    if name == "crossref":
+                        report = adapter.discover_crossref_sources(search_query, page=1, page_size=page_size)
+                        raw_response = bytes.fromhex(report.get("provider_response_raw_hex", ""))
+                        retained = persist_provider_response(engine_dir, "CROSSREF", raw_response, "application/json")
+                        summaries.append({**_provider_summary(report), **retained})
+                        for row in report.get("records", []):
+                            row["abstract"] = clean_markup(row.pop("abstract_raw", ""))
+                        records.extend(report.get("records", []))
+                    elif name == "europe-pmc":
+                        report = adapter.discover_sources(search_query, page=1, page_size=page_size)
+                        raw_response = bytes.fromhex(report.get("provider_response_raw_hex", ""))
+                        retained = persist_provider_response(engine_dir, "EUROPE_PMC", raw_response, "application/json")
+                        summaries.append({**_provider_summary(report), **retained})
+                        records.extend(report.get("records", []))
+                    elif name == "arxiv":
+                        report = _fetch_arxiv(search_query, page_size)
+                        raw_response = report.pop("_provider_response_raw")
+                        retained = persist_provider_response(engine_dir, "ARXIV", raw_response, "application/atom+xml")
+                        summaries.append({**{k: v for k, v in report.items() if k != "records"}, **retained})
+                        records.extend(report.get("records", []))
+                except Exception as error:
+                    warnings.append(f"{name.upper()}_DISCOVERY_FAILED[{search_query}]: {error}")
 
-    local_records, local_warning = search_local_corpus(engine_dir, query, limit)
-    records.extend(local_records)
-    if local_warning:
-        warnings.append(local_warning)
+    for search_query in search_queries:
+        local_records, local_warning = search_local_corpus(engine_dir, search_query, limit)
+        records.extend(local_records)
+        if local_warning:
+            warnings.append(local_warning)
     deduplicated = deduplicate_sources(records)
     return deduplicated[:limit], summaries, warnings
 
@@ -1371,7 +1380,8 @@ def run_research(question: str, engine_dir: Path, domain: str = "auto",
     }
 
     records, provider_summaries, warnings = discover_sources(
-        engine_dir, search_query, brief_domain, provider, limit, offline
+        engine_dir, search_query, brief_domain, provider, limit, offline,
+        subqueries=brief["subquestions"][:2]
     )
     adapter = None
     if not offline and any(row.get("provider") == "EUROPE_PMC" for row in records):
