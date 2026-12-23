@@ -52,7 +52,8 @@ BRIEF_SCHEMA = {
     "additionalProperties": False,
     "required": ["domain_id", "normalized_question", "search_query", "scope",
                  "subquestions", "inclusion_criteria", "exclusion_criteria",
-                 "population_or_system", "time_horizon", "generalization_boundary"],
+                 "variables", "population_or_system", "setting", "geography",
+                 "time_horizon", "generalization_boundary"],
     "properties": {
         "domain_id": {"type": "string", "enum": sorted(DOMAIN_IDS)},
         "normalized_question": {"type": "string", "minLength": 8, "maxLength": 1200},
@@ -61,7 +62,21 @@ BRIEF_SCHEMA = {
         "subquestions": {"type": "array", "items": {"type": "string"}, "maxItems": 8},
         "inclusion_criteria": {"type": "array", "items": {"type": "string"}, "maxItems": 8},
         "exclusion_criteria": {"type": "array", "items": {"type": "string"}, "maxItems": 8},
+        "variables": {
+            "type": "array", "maxItems": 12,
+            "items": {
+                "type": "object", "additionalProperties": False,
+                "required": ["name", "definition", "unit"],
+                "properties": {
+                    "name": {"type": "string", "minLength": 1, "maxLength": 120},
+                    "definition": {"type": "string", "minLength": 1, "maxLength": 500},
+                    "unit": {"type": "string", "maxLength": 100}
+                }
+            }
+        },
         "population_or_system": {"type": "string", "maxLength": 500},
+        "setting": {"type": "string", "maxLength": 500},
+        "geography": {"type": "string", "maxLength": 250},
         "time_horizon": {"type": "string", "maxLength": 250},
         "generalization_boundary": {"type": "string", "maxLength": 1000}
     }
@@ -1071,7 +1086,7 @@ def _build_dossier_input(question: str, domain: str, brief: dict[str, Any],
     context = {
         "population": brief.get("population_or_system") or "NOT_REPORTED",
         "time_period": brief.get("time_horizon") or "NOT_REPORTED",
-        "geography": "NOT_REPORTED",
+        "geography": brief.get("geography") or "NOT_REPORTED",
         "causal_mechanism": "; ".join(h["mechanism"] for h in hypotheses if h["mechanism"]) or "NOT_ESTABLISHED",
         "confounders": synthesis["evidence_gaps"][:8],
         "generalization_boundary": brief.get("generalization_boundary") or "BOUNDARY_NOT_ESTABLISHED"
@@ -1079,7 +1094,14 @@ def _build_dossier_input(question: str, domain: str, brief: dict[str, Any],
     return {
         "question": question,
         "domain": [domain],
-        "variables": [],
+        "variables": [
+            {
+                "name": row["name"],
+                "definition": row["definition"],
+                "unit": row["unit"] or None
+            }
+            for row in brief.get("variables", [])
+        ],
         "assumptions": [
             "Autonomous source screening and extraction are model-generated and constrained to retrieved text.",
             "Every accepted extracted finding has an exact short source quote; this does not establish publisher authenticity or scientific truth.",
@@ -1388,7 +1410,18 @@ def run_research(question: str, engine_dir: Path, domain: str = "auto",
         "subquestions": [str(x)[:500] for x in brief_raw.get("subquestions", [])][:8],
         "inclusion_criteria": [str(x)[:500] for x in brief_raw.get("inclusion_criteria", [])][:8],
         "exclusion_criteria": [str(x)[:500] for x in brief_raw.get("exclusion_criteria", [])][:8],
+        "variables": [
+            {
+                "name": str(row.get("name") or "")[:120],
+                "definition": str(row.get("definition") or "")[:500],
+                "unit": str(row.get("unit") or "")[:100]
+            }
+            for row in brief_raw.get("variables", [])
+            if isinstance(row, dict) and str(row.get("name") or "").strip() and str(row.get("definition") or "").strip()
+        ][:12],
         "population_or_system": str(brief_raw.get("population_or_system") or "")[:500],
+        "setting": str(brief_raw.get("setting") or "NOT_REPORTED")[:500],
+        "geography": str(brief_raw.get("geography") or "NOT_REPORTED")[:250],
         "time_horizon": str(brief_raw.get("time_horizon") or "")[:250],
         "generalization_boundary": str(brief_raw.get("generalization_boundary") or "")[:1000]
     }
