@@ -1,0 +1,317 @@
+{
+  "schema_id": "MIZAN-RESEARCH-DOMAIN-REGISTRY-v1",
+  "schema_version": 1,
+  "policy": {
+    "research_execution": "LOCAL_MODEL_INFERENCE_NO_CLOUD_FALLBACK",
+    "literature_discovery": "PUBLIC_METADATA_APIS_WITH_RETAINED_PROVENANCE",
+    "source_text": "FULL_TEXT_ANALYSIS_ONLY_AFTER_PROVIDER_IDENTITY_AND_REUSE_RIGHTS_CHECKS",
+    "evidence": "EVERY_EXTRACTED_FINDING_REQUIRES_AN_EXACT_SOURCE_QUOTE",
+    "uncertainty": "UNKNOWN_AND_INCONCLUSIVE_ARE_VALID_RESULTS",
+    "human_authority": "HUMAN_REMAINS_FINAL_AUTHORITY_FOR_INTERPRETATION_AND_REAL_WORLD_ACTION; NO_IN_ENGINE_APPROVAL_GATE_BLOCKS_RESEARCH_EXECUTION",
+    "execution_boundary": "RESEARCH_ONLY_NO_AUTONOMOUS_WET_LAB_ANIMAL_OR_PATIENT_ACTION"
+  },
+  "shared_pipeline": [
+    "TARTEEB_NORMALIZE_QUESTION_SCOPE_VARIABLES_UNITS_AND_ASSUMPTIONS",
+    "DISCOVER_AND_DEDUPLICATE_SCHOLARLY_SOURCES",
+    "SCREEN_SOURCE_RELEVANCE_WITH_LOCAL_MODEL",
+    "ACQUIRE_FULL_TEXT_ONLY_WHEN_RIGHTS_AND_IDENTITY_CHECKS_PASS",
+    "EXTRACT_FINDINGS_WITH_EXACT_QUOTE_ANCHORS",
+    "ISTIDLAL_GENERATE_AND_COMPARE_HYPOTHESES",
+    "TAHAQQIQ_PROPOSE_COUNTEREXAMPLES_AND_FALSIFICATION_TESTS",
+    "UMRAN_RECORD_CONTEXT_CONFOUNDERS_AND_GENERALIZATION_LIMITS",
+    "SYNTHESIZE_CITABLE_REPORT_AND_PERSIST_LEDGER_EVIDENCE"
+  ],
+  "domains": [
+    {
+      "domain_id": "mathematics",
+      "label": "Mathematics",
+      "aliases": [
+        "math",
+        "pure mathematics",
+        "applied mathematics",
+        "statistics"
+      ],
+      "providers": [
+        "CROSSREF",
+        "ARXIV",
+        "LOCAL_CORPUS"
+      ],
+      "tools": [
+        "LEAN_KERNEL_BOUNDED_PROOF_SEARCH",
+        "INTEGER_NUMBER_THEORY",
+        "SEQUENCE_DISCOVERY"
+      ],
+      "tool_status": "BOUNDED_IMPLEMENTED",
+      "limits": [
+        "Lean proof search requires an explicit formal proposition and a finite tactic portfolio.",
+        "FORMALLY_PROVEN applies only to the exact proposition accepted by the Lean kernel; it does not establish novelty or completeness."
+      ]
+    },
+    {
+      "domain_id": "medicine",
+      "label": "Medicine and clinical research",
+      "aliases": [
+        "medical",
+        "clinical medicine",
+        "public health",
+        "epidemiology"
+      ],
+      "providers": [
+        "EUROPE_PMC",
+        "CROSSREF",
+        "LOCAL_CORPUS"
+      ],
+      "tools": [
+        "CLINICAL_EVIDENCE_BINDING",
+        "PRISMA_RECONCILIATION",
+        "META_ANALYSIS_WORKSPACE",
+        "ROB2_WORKSHEET_VALIDATION",
+        "ROBINS_I_WORKSHEET_VALIDATION",
+        "GRADE_PROFILE_VALIDATION"
+      ],
+      "tool_status": "PARTIAL_IMPLEMENTED",
+      "limits": [
+        "Current RoB 2, ROBINS-I, and GRADE modules validate supplied or AI-proposed structured inputs; they do not yet implement all official automated decision algorithms.",
+        "Research output is not diagnosis, treatment advice, or evidence of clinical efficacy or safety."
+      ]
+    },
+    {
+      "domain_id": "pharmacy",
+      "label": "Pharmacy and pharmacology",
+      "aliases": [
+        "pharmaceutical science",
+        "pharmacology",
+        "drug discovery",
+        "medicinal chemistry"
+      ],
+      "providers": [
+        "EUROPE_PMC",
+        "CROSSREF",
+        "LOCAL_CORPUS"
+      ],
+      "tools": [
+        "MOLECULAR_STRUCTURE_ENUMERATION",
+        "RDKit_DESCRIPTORS",
+        "VINA_DOCKING",
+        "CLINICAL_EVIDENCE_BINDING"
+      ],
+      "tool_status": "BOUNDED_IMPLEMENTED",
+      "limits": [
+        "Docking and descriptor scores are computational triage, not validated binding, ADMET, efficacy, safety, dose, or clinical benefit.",
+        "No wet-lab, animal, or patient intervention is performed."
+      ]
+    },
+    {
+      "domain_id": "biology",
+      "label": "Biology and life sciences",
+      "aliases": [
+        "molecular biology",
+        "cell biology",
+        "genetics",
+        "genomics",
+        "biotechnology"
+      ],
+      "providers": [
+        "EUROPE_PMC",
+        "CROSSREF",
+        "ARXIV",
+        "LOCAL_CORPUS"
+      ],
+      "tools": [
+        "BIOMEDICAL_SOURCE_DISCOVERY",
+        "SOURCE_GROUNDED_EXTRACTION",
+        "MOLECULAR_DISCOVERY_WHEN_APPLICABLE"
+      ],
+      "tool_status": "LITERATURE_AND_LOCAL_MODEL_SYNTHESIS",
+      "limits": [
+        "Specialist sequence, omics, and laboratory analysis tools are not yet a complete general-purpose biology toolkit.",
+        "Model-generated interpretations remain bounded by the retrieved source corpus."
+      ]
+    },
+    {
+      "domain_id": "chemistry",
+      "label": "Chemistry",
+      "aliases": [
+        "organic chemistry",
+        "physical chemistry",
+        "analytical chemistry",
+        "chemical engineering"
+      ],
+      "providers": [
+        "CROSSREF",
+        "ARXIV",
+        "LOCAL_CORPUS"
+      ],
+      "tools": [
+        "LITERATURE_DISCOVERY",
+        "MOLECULAR_DESCRIPTORS_WHEN_APPLICABLE"
+      ],
+      "tool_status": "LITERATURE_AND_LOCAL_MODEL_SYNTHESIS",
+      "limits": [
+        "General reaction prediction, quantum-chemistry simulation, and laboratory automation are not implemented as universal capabilities."
+      ]
+    },
+    {
+      "domain_id": "physics",
+      "label": "Physics",
+      "aliases": [
+        "theoretical physics",
+        "astrophysics",
+        "condensed matter",
+        "particle physics"
+      ],
+      "providers": [
+        "CROSSREF",
+        "ARXIV",
+        "LOCAL_CORPUS"
+      ],
+      "tools": [
+        "LITERATURE_DISCOVERY",
+        "BOUNDED_MATHEMATICAL_FORMALIZATION"
+      ],
+      "tool_status": "LITERATURE_AND_LOCAL_MODEL_SYNTHESIS",
+      "limits": [
+        "A universal physical simulator and general symbolic/numerical solver are not implemented.",
+        "A literature-supported hypothesis is not a validated physical law."
+      ]
+    },
+    {
+      "domain_id": "computer_science",
+      "label": "Computer science",
+      "aliases": [
+        "computer science",
+        "software engineering",
+        "artificial intelligence",
+        "machine learning",
+        "cybersecurity"
+      ],
+      "providers": [
+        "CROSSREF",
+        "ARXIV",
+        "LOCAL_CORPUS"
+      ],
+      "tools": [
+        "LITERATURE_DISCOVERY",
+        "BOUNDED_LEAN_FORMALIZATION",
+        "MIZAN_CI_SANDBOX_VERIFICATION"
+      ],
+      "tool_status": "LITERATURE_AND_LOCAL_MODEL_SYNTHESIS",
+      "limits": [
+        "General code synthesis, security verification, and formal verification across arbitrary programs are not universal capabilities of this release."
+      ]
+    },
+    {
+      "domain_id": "engineering",
+      "label": "Engineering",
+      "aliases": [
+        "mechanical engineering",
+        "electrical engineering",
+        "civil engineering",
+        "materials engineering"
+      ],
+      "providers": [
+        "CROSSREF",
+        "ARXIV",
+        "LOCAL_CORPUS"
+      ],
+      "tools": [
+        "LITERATURE_DISCOVERY",
+        "BOUNDED_MATHEMATICAL_FORMALIZATION"
+      ],
+      "tool_status": "LITERATURE_AND_LOCAL_MODEL_SYNTHESIS",
+      "limits": [
+        "Discipline-specific CAD, FEM, CFD, and hardware-in-the-loop solvers are not bundled as a universal engineering suite."
+      ]
+    },
+    {
+      "domain_id": "earth_sciences",
+      "label": "Earth and environmental sciences",
+      "aliases": [
+        "geology",
+        "climate science",
+        "environmental science",
+        "oceanography"
+      ],
+      "providers": [
+        "CROSSREF",
+        "ARXIV",
+        "LOCAL_CORPUS"
+      ],
+      "tools": [
+        "LITERATURE_DISCOVERY",
+        "SOURCE_GROUNDED_SYNTHESIS"
+      ],
+      "tool_status": "LITERATURE_AND_LOCAL_MODEL_SYNTHESIS",
+      "limits": [
+        "Geospatial, climate, and geophysical simulation tools require separate domain datasets and solvers."
+      ]
+    },
+    {
+      "domain_id": "social_sciences",
+      "label": "Social sciences",
+      "aliases": [
+        "economics",
+        "sociology",
+        "psychology",
+        "political science",
+        "anthropology"
+      ],
+      "providers": [
+        "CROSSREF",
+        "ARXIV",
+        "LOCAL_CORPUS"
+      ],
+      "tools": [
+        "LITERATURE_DISCOVERY",
+        "SOURCE_GROUNDED_SYNTHESIS",
+        "CAUSAL_STRUCTURE_REVIEW"
+      ],
+      "tool_status": "LITERATURE_AND_LOCAL_MODEL_SYNTHESIS",
+      "limits": [
+        "Causal structure review does not identify causal effects without valid designs, measured data, and domain-specific assumptions."
+      ]
+    },
+    {
+      "domain_id": "general_science",
+      "label": "General and interdisciplinary science",
+      "aliases": [
+        "interdisciplinary",
+        "general research",
+        "science"
+      ],
+      "providers": [
+        "CROSSREF",
+        "ARXIV",
+        "LOCAL_CORPUS"
+      ],
+      "tools": [
+        "CROSS_DOMAIN_LITERATURE_DISCOVERY",
+        "LOCAL_MODEL_SYNTHESIS",
+        "SOURCE_GROUNDED_FALSIFICATION_PLANS"
+      ],
+      "tool_status": "LITERATURE_AND_LOCAL_MODEL_SYNTHESIS",
+      "limits": [
+        "Cross-disciplinary coverage is limited by source-provider coverage, accessible source text, and the configured local model."
+      ]
+    },
+    {
+      "domain_id": "other",
+      "label": "Other research domains",
+      "aliases": [
+        "other"
+      ],
+      "providers": [
+        "CROSSREF",
+        "LOCAL_CORPUS"
+      ],
+      "tools": [
+        "GENERAL_SCHOLARLY_DISCOVERY",
+        "LOCAL_MODEL_SYNTHESIS"
+      ],
+      "tool_status": "LITERATURE_AND_LOCAL_MODEL_SYNTHESIS",
+      "limits": [
+        "A missing specialist tool is reported as NOT_AVAILABLE; no unsupported computation is represented as performed."
+      ]
+    }
+  ]
+}
