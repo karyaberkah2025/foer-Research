@@ -1392,6 +1392,7 @@ def run_research(question: str, engine_dir: Path, domain: str = "auto",
         "research_brief": brief,
         "model_runtime": {
             "backend": model["backend"],
+            "endpoint": model["endpoint"],
             "model": model["model"],
             "model_digest": model["model_digest"],
             "server_version": model["server_version"],
