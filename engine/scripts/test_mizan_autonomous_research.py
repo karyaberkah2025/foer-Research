@@ -163,11 +163,18 @@ class AutonomousResearchTests(unittest.TestCase):
             "A Fourier analysis record was tampered.", "0" * 64, "CC0-1.0",
             "https://example.org/tampered", "PRIMARY_TEXT", "UNVERIFIED", "HASH_MISMATCH"
         ))
+        pdm_text = "A quarantined Public Domain Mark source with Fourier analysis content."
+        connection.execute("INSERT INTO knowledge_chunks VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)", (
+            "chunk-3", "src-3", "Author", "TAHAQQIQ", "PDM source", "p. 6",
+            pdm_text, hashlib.sha256(pdm_text.encode()).hexdigest(), "PUBLIC-DOMAIN-MARK-1.0",
+            "https://example.org/pdm", "PRIMARY_TEXT", "INGESTED_UNVERIFIED", "TRANSCRIPTION_UNVERIFIED"
+        ))
         connection.commit()
         connection.close()
         rows, warning = research.search_local_corpus(self.root, "Fourier analysis", 10)
         self.assertIsNone(warning)
         self.assertEqual([row["local_chunk_id"] for row in rows], ["chunk-1"])
+        self.assertNotIn("chunk-3", {row["local_chunk_id"] for row in rows}, "PDM is not a reuse licence and must not enter research retrieval")
 
 
     def test_provider_response_retention_is_content_addressed_and_verifiable(self):
