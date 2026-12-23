@@ -716,6 +716,7 @@ def persist_rights_cleared_text(engine_dir: Path, source_id: str, text: str,
     result = dict(acquisition)
     result["retained_text_path"] = relative.as_posix()
     result["retained_text_bytes"] = len(raw)
+    result["retained_text_chars"] = len(text)
     result["retained_text_sha256"] = digest
     result["rights_cleared_text_retained_locally"] = True
     result["source_id"] = source_id
@@ -736,7 +737,7 @@ def source_text_for_analysis(record: dict[str, Any], adapter: Any | None, engine
         try:
             text, acquisition = acquire_europe_pmc_full_text(record, adapter, engine_dir)
             if text.strip():
-                return text[:MAX_SOURCE_DOCUMENT_CHARS], acquisition
+                return text, acquisition
             empty_text_acquisition = dict(acquisition)
             if empty_text_acquisition.get("status") == "FULL_TEXT_ACQUIRED_REUSE_LICENSE_VERIFIED":
                 empty_text_acquisition["status"] = "FULL_TEXT_LICENSE_VERIFIED_BUT_NO_ANALYZABLE_TEXT"
@@ -1400,6 +1401,7 @@ def run_research(question: str, engine_dir: Path, domain: str = "auto",
         acquisition = persist_rights_cleared_text(engine_dir, source_id, source_text, acquisition)
         if acquisition.get("status") == "FULL_TEXT_ACQUIRED_REUSE_LICENSE_VERIFIED":
             full_text_count += 1
+        retained_document_chars = len(source_text)
         source_text = source_text[:MAX_SOURCE_DOCUMENT_CHARS]
         analysis_context = build_analysis_context(source_text)
         if not source_id or not title or len(source_text.strip()) < 20:
@@ -1449,6 +1451,7 @@ def run_research(question: str, engine_dir: Path, domain: str = "auto",
             "analysis_text_chars": analysis_context["analysis_chars"],
             "analysis_text_hash_scope": "EXACT_WINDOWED_TEXT_SENT_TO_LOCAL_MODEL",
             "source_document_chars_available": analysis_context["source_document_chars"],
+            "retained_source_text_chars": acquisition.get("retained_text_chars", retained_document_chars),
             "analysis_window_count": analysis_context["window_count"],
             "analysis_text_coverage_ratio": analysis_context["coverage_ratio"],
             "screening": {k: decision[k] for k in ("decision", "relevance_reason", "study_design", "population_or_system", "methods_summary", "limitations", "uncertainties", "rejected_model_findings")},
