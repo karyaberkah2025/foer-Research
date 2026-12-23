@@ -319,8 +319,12 @@ jobs:
           alternatives = rights["sources"]
           assert len(alternatives) == 4
           assert len({s["scholar"] for s in alternatives}) == 4
-          assert {s["license"] for s in alternatives} == {"CC0-1.0", "PUBLIC-DOMAIN", "PUBLIC-DOMAIN-MARK-1.0"}
-          assert all(s["ingestion_status"] == "REGISTERED_NOT_INGESTED" for s in alternatives)
+          eligible = [s for s in alternatives if s["ingestion_status"] == "REGISTERED_NOT_INGESTED"]
+          quarantined = [s for s in alternatives if s["ingestion_status"] == "QUARANTINED_NOT_INGESTED"]
+          assert {s["license"] for s in eligible} == {"CC0-1.0", "PUBLIC-DOMAIN"}
+          assert len(quarantined) == 1
+          assert quarantined[0]["license"] == "PENDING_RIGHTS_REVIEW"
+          assert "PUBLIC_DOMAIN_MARK_IS_NOT_A_REUSE_LICENSE" in quarantined[0]["rights_status"]
           assert all(s["source_url"].startswith("https://") and s["license_evidence_url"].startswith("https://") for s in alternatives)
           assert next(s for s in alternatives if s["scholar"] == "Ibn al-Haytham")["work_latin"] == "Qawl fī hay’at al-‘ālam"
           assert all("NOT_INGESTED" in s["ingestion_status"] for s in alternatives)
