@@ -707,6 +707,32 @@ def source_text_for_analysis(record: dict[str, Any], adapter: Any | None, engine
     }
 
 
+MATHEMATICAL_FORMALIZATION_SCHEMA = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["candidates", "not_formalized_reason"],
+    "properties": {
+        "candidates": {
+            "type": "array", "maxItems": 2,
+            "items": {
+                "type": "object", "additionalProperties": False,
+                "required": ["problem_id", "domain", "statement", "description",
+                             "related_hypothesis_ids", "related_finding_ids"],
+                "properties": {
+                    "problem_id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$"},
+                    "domain": {"type": "string", "enum": ["number_theory", "algebra", "combinatorics", "general"]},
+                    "statement": {"type": "string", "minLength": 3, "maxLength": 4096},
+                    "description": {"type": "string", "maxLength": 500},
+                    "related_hypothesis_ids": {"type": "array", "items": {"type": "string"}, "maxItems": 8},
+                    "related_finding_ids": {"type": "array", "items": {"type": "string"}, "maxItems": 16}
+                }
+            }
+        },
+        "not_formalized_reason": {"type": "string", "maxLength": 1200}
+    }
+}
+
+
 def _system_prompt(stage: str) -> str:
     common = (
         "You are the local research analysis component of MIZAN, a cross-disciplinary scientific discovery engine. "
@@ -720,7 +746,8 @@ def _system_prompt(stage: str) -> str:
     stages = {
         "brief": "Normalize the problem using TARTEEB. Select one domain ID, create a searchable query and explicit scope. Do not add assumptions as facts.",
         "source": "Perform source screening and extraction. Decide relevance, describe study design and context, and extract only findings grounded in source text. Every finding must include an exact short quote from the supplied source. If the text does not contain usable evidence, emit no finding.",
-        "synthesis": "Use ISTIDLAL to compare evidence and alternatives, TAHAQQIQ to propose falsifiable tests, and UMRAN to state context and generalization limits. Every source-linked claim must reference supplied finding IDs. Proposed tests are not executed experiments."
+        "synthesis": "Use ISTIDLAL to compare evidence and alternatives, TAHAQQIQ to propose falsifiable tests, and UMRAN to state context and generalization limits. Every source-linked claim must reference supplied finding IDs. Proposed tests are not executed experiments.",
+        "formalization": "Translate only a precise mathematical hypothesis or finding into at most two self-contained Lean propositions. Return no candidates if the statement requires unstated assumptions, an unsupported library, or a non-mathematical empirical claim. Do not write tactics, theorem commands, comments, imports, sorry, axioms, or commands; output only the proposition expression. Link every candidate to existing hypothesis or finding IDs."
     }
     return common + " " + stages[stage]
 
@@ -1080,6 +1107,118 @@ def render_human_readable_report(report: dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def run_mathematical_formalization(engine_dir: Path, model: dict[str, Any],
+                                     brief: dict[str, Any], findings: list[dict[str, Any]],
+                                     synthesis: dict[str, Any],
+                                     call: Callable[..., dict[str, Any]]) -> dict[str, Any]:
+    if brief.get("domain_id") != "mathematics":
+        return {
+            "status": "NOT_APPLICABLE_TO_SELECTED_DOMAIN",
+            "input_problem_count": 0,
+            "formally_proven_count": 0,
+            "proof_search_exhausted_count": 0,
+            "unknown_count": 0,
+            "results": [],
+            "novelty_status": "NOT_ESTABLISHED"
+        }
+    payload = {
+        "research_question": brief["normalized_question"],
+        "research_scope": brief["scope"],
+        "hypotheses": synthesis.get("hypotheses", []),
+        "source_grounded_findings": findings,
+        "instruction": "Create propositions only when the exact mathematical statement follows from the supplied hypothesis and stated assumptions. A Lean proof attempt is not novelty evidence."
+    }
+    proposed = call(model, _system_prompt("formalization"), payload, MATHEMATICAL_FORMALIZATION_SCHEMA)
+    candidates = proposed.get("candidates")
+    if not isinstance(candidates, list) or len(candidates) > 2:
+        raise ResearchRunError("mathematical formalization response must contain at most two candidates")
+    hypothesis_ids = {row["hypothesis_id"] for row in synthesis.get("hypotheses", [])}
+    finding_ids = {row["finding_id"] for row in findings}
+    if not candidates:
+        return {
+            "status": "NO_FORMALIZABLE_CANDIDATE_PROPOSED",
+            "not_formalized_reason": str(proposed.get("not_formalized_reason") or "No self-contained formal proposition was produced.")[:1200],
+            "input_problem_count": 0,
+            "formally_proven_count": 0,
+            "proof_search_exhausted_count": 0,
+            "unknown_count": 0,
+            "results": [],
+            "novelty_status": "NOT_ESTABLISHED"
+        }
+    module_path = engine_dir / "scripts" / "mizan_general_mathematical_discovery.py"
+    spec = importlib.util.spec_from_file_location("mizan_general_mathematical_discovery", module_path)
+    if spec is None or spec.loader is None:
+        return {
+            "status": "UNKNOWN",
+            "not_formalized_reason": "MIZAN mathematical proof-search module is unavailable.",
+            "input_problem_count": len(candidates),
+            "formally_proven_count": 0,
+            "proof_search_exhausted_count": 0,
+            "unknown_count": len(candidates),
+            "results": [],
+            "novelty_status": "NOT_ESTABLISHED"
+        }
+    math_module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(math_module)
+    problems = []
+    relationships: dict[str, dict[str, list[str]]] = {}
+    for row in candidates:
+        if not isinstance(row, dict):
+            raise ResearchRunError("mathematical formalization candidate must be an object")
+        related_hypotheses = [str(value) for value in row.get("related_hypothesis_ids", [])]
+        related_findings = [str(value) for value in row.get("related_finding_ids", [])]
+        if not set(related_hypotheses).issubset(hypothesis_ids):
+            raise ResearchRunError("mathematical formalization candidate references an unknown hypothesis")
+        if not set(related_findings).issubset(finding_ids):
+            raise ResearchRunError("mathematical formalization candidate references an unknown finding")
+        try:
+            problem = math_module.validate_problem({
+                "problem_id": row.get("problem_id"),
+                "domain": row.get("domain"),
+                "statement": row.get("statement"),
+                "description": row.get("description", "")
+            })
+        except (ValueError, getattr(math_module, "DiscoveryError", ValueError)) as error:
+            raise ResearchRunError(f"mathematical formalization candidate rejected: {error}") from error
+        if problem["problem_id"] in relationships:
+            raise ResearchRunError("mathematical formalization contains duplicate problem IDs")
+        problems.append(problem)
+        relationships[problem["problem_id"]] = {
+            "related_hypothesis_ids": related_hypotheses,
+            "related_finding_ids": related_findings
+        }
+    if not problems:
+        raise ResearchRunError("mathematical formalization produced no valid proof-search inputs")
+    request_digest = sha256_bytes(canonical_json_bytes(problems))
+    output_path = engine_dir / ".mizan" / "autonomous-mathematical-discovery" / f"{request_digest}.json"
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        result = math_module.run_discovery(problems, engine_dir, output_path)
+        for row in result.get("results", []):
+            row.update(relationships.get(row.get("problem_id"), {}))
+        result["status"] = (
+            "FORMAL_PROOF_SEARCH_COMPLETED"
+            if result.get("unknown_count") == 0
+            else "FORMAL_PROOF_SEARCH_PARTIAL_OR_UNKNOWN"
+        )
+        result["artifact_path"] = output_path.relative_to(engine_dir).as_posix()
+        result["novelty_status"] = "NOT_ESTABLISHED_LIBRARY_OR_LITERATURE_NOVELTY_NOT_CHECKED"
+        result["proof_scope"] = "LEAN_KERNEL_CHECKED_EXACT_PROPOSITION_WITH_BOUNDED_TACTIC_PORTFOLIO"
+        return result
+    except (OSError, RuntimeError, TimeoutError, getattr(math_module, "DiscoveryError", ValueError)) as error:
+        return {
+            "status": "UNKNOWN",
+            "not_formalized_reason": str(error)[:1200],
+            "input_problem_count": len(problems),
+            "formally_proven_count": 0,
+            "proof_search_exhausted_count": 0,
+            "unknown_count": len(problems),
+            "results": [],
+            "artifact_path": None,
+            "novelty_status": "NOT_ESTABLISHED"
+        }
+
+
 def run_research(question: str, engine_dir: Path, domain: str = "auto",
                  provider: str = "auto", limit: int = DEFAULT_RESEARCH_SOURCES,
                  offline: bool = False,
@@ -1209,6 +1348,9 @@ def run_research(question: str, engine_dir: Path, domain: str = "auto",
     }
     synthesis_raw = call(model, _system_prompt("synthesis"), synthesis_input, SYNTHESIS_SCHEMA)
     synthesis = _validate_synthesis(synthesis_raw, findings)
+    mathematical_formalization = run_mathematical_formalization(
+        engine_dir, model, brief, findings, synthesis, call
+    )
     dossier_input = _build_dossier_input(
         original_question, brief_domain, brief, processed_sources, findings, synthesis, provider_summaries
     )
@@ -1250,6 +1392,7 @@ def run_research(question: str, engine_dir: Path, domain: str = "auto",
         "sources": processed_sources,
         "findings": findings,
         "synthesis": synthesis,
+        "mathematical_formalization": mathematical_formalization,
         "dossier_input": dossier_input,
         "warnings": warnings,
         "epistemic_boundaries": [
