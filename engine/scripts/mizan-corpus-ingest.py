@@ -15,7 +15,8 @@ from pathlib import Path
 ENGINE_DIR = Path(__file__).resolve().parents[1]
 REGISTRY = ENGINE_DIR / "corpus" / "rights_cleared_sources.json"
 MEDICAL_REGISTRY = ENGINE_DIR / "corpus" / "islamic_medical_scholars.json"
-ALLOWED_LICENSES = {"CC0-1.0", "PUBLIC-DOMAIN", "PUBLIC-DOMAIN-MARK-1.0"}
+# Public Domain Mark 1.0 is an informational mark, not a reuse licence.
+ALLOWED_LICENSES = {"CC0-1.0", "PUBLIC-DOMAIN"}
 PAGE_MARKER = re.compile(r"^@@PAGE\s+(.+?)\s*$", re.MULTILINE)
 ARABIC = re.compile(r"[\u0600-\u06ff\u0750-\u077f\u08a0-\u08ff]")
 MAX_CHARS = 1400
