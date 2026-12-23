@@ -458,6 +458,17 @@ fn validate_autonomous_research_report(raw: &str, expected_question: &str, expec
                 .contains(&rights.get("text_verification_status").and_then(Value::as_str).unwrap_or("")) {
                 return Err(format!("source {source_id} local corpus text was incorrectly promoted from UNVERIFIED"));
             }
+            let chunk_id = source.get("local_chunk_id").and_then(Value::as_str).unwrap_or("");
+            let chunk_sha = source.get("local_chunk_sha256").and_then(Value::as_str).unwrap_or("");
+            if !is_lower_hex_sha256(chunk_id) || !is_lower_hex_sha256(chunk_sha) {
+                return Err(format!("source {source_id} local corpus provenance omits the actual ledger chunk ID or content hash"));
+            }
+            if source.get("local_corpus_epistemic_status").and_then(Value::as_str) != Some("INGESTED_UNVERIFIED") {
+                return Err(format!("source {source_id} local corpus epistemic status was incorrectly upgraded"));
+            }
+            if source.get("page_or_folio").and_then(Value::as_str).filter(|value| !value.trim().is_empty()).is_none() {
+                return Err(format!("source {source_id} local corpus source lacks page/folio provenance"));
+            }
         } else if basis != "ABSTRACT_OR_METADATA_ONLY" {
             return Err(format!("source {source_id} uses an unknown analysis text basis"));
         }
@@ -665,6 +676,109 @@ fn validate_autonomous_research_report(raw: &str, expected_question: &str, expec
     Ok(report)
 }
 
+
+fn resolve_mizan_research_cache_file(
+    engine_dir: &std::path::Path,
+    relative_path: &str,
+    expected_prefix: &str,
+) -> Result<std::path::PathBuf, String> {
+    if !relative_path.starts_with(expected_prefix) {
+        return Err(format!("research artifact path is outside the expected cache: {relative_path}"));
+    }
+    let relative = std::path::Path::new(relative_path);
+    if relative.is_absolute() || relative.components().any(|component| {
+        matches!(component, std::path::Component::ParentDir | std::path::Component::RootDir | std::path::Component::Prefix(_))
+    }) {
+        return Err(format!("research artifact path is not a safe relative path: {relative_path}"));
+    }
+    let root = engine_dir.canonicalize()
+        .map_err(|error| format!("cannot canonicalize MIZAN engine root: {error}"))?;
+    let path = engine_dir.join(relative).canonicalize()
+        .map_err(|error| format!("research artifact is missing from the local cache ({relative_path}): {error}"))?;
+    if !path.starts_with(&root) || !path.is_file() {
+        return Err(format!("research artifact resolves outside the MIZAN engine root: {relative_path}"));
+    }
+    Ok(path)
+}
+
+fn verify_mizan_research_artifact_bytes(
+    engine_dir: &std::path::Path,
+    relative_path: &str,
+    expected_prefix: &str,
+    expected_sha256: &str,
+    expected_bytes: Option<u64>,
+    maximum_bytes: u64,
+) -> Result<(), String> {
+    if !is_lower_hex_sha256(expected_sha256) {
+        return Err(format!("research artifact has an invalid expected SHA-256: {relative_path}"));
+    }
+    let path = resolve_mizan_research_cache_file(engine_dir, relative_path, expected_prefix)?;
+    let metadata = std::fs::metadata(&path)
+        .map_err(|error| format!("cannot stat research artifact {relative_path}: {error}"))?;
+    if metadata.len() == 0 || metadata.len() > maximum_bytes {
+        return Err(format!("research artifact size is invalid: {relative_path}"));
+    }
+    if expected_bytes.is_some_and(|value| value != metadata.len()) {
+        return Err(format!("research artifact byte count mismatch: {relative_path}"));
+    }
+    let bytes = std::fs::read(&path)
+        .map_err(|error| format!("cannot read research artifact {relative_path}: {error}"))?;
+    let actual = format!("{:x}", Sha256::digest(&bytes));
+    if actual != expected_sha256 {
+        return Err(format!("research artifact SHA-256 mismatch: {relative_path}"));
+    }
+    Ok(())
+}
+
+fn verify_autonomous_research_artifacts(
+    engine_dir: &std::path::Path,
+    report: &Value,
+) -> Result<(), String> {
+    let providers = report.get("provider_provenance").and_then(Value::as_array)
+        .ok_or("autonomous research report omits provider provenance")?;
+    for provider in providers {
+        let name = provider.get("provider").and_then(Value::as_str).unwrap_or("UNKNOWN");
+        let path = provider.get("provider_response_artifact_path").and_then(Value::as_str)
+            .ok_or_else(|| format!("{name} provider response artifact path is missing"))?;
+        let digest = provider.get("response_sha256").and_then(Value::as_str)
+            .ok_or_else(|| format!("{name} provider response digest is missing"))?;
+        let bytes = provider.get("response_bytes").and_then(Value::as_u64)
+            .ok_or_else(|| format!("{name} provider response byte count is missing"))?;
+        verify_mizan_research_artifact_bytes(
+            engine_dir, path, ".mizan/research-provider-responses/", digest, Some(bytes), 2 * 1024 * 1024
+        )?;
+    }
+
+    let sources = report.get("sources").and_then(Value::as_array)
+        .ok_or("autonomous research report omits sources")?;
+    for source in sources {
+        let source_id = source.get("source_id").and_then(Value::as_str).unwrap_or("UNKNOWN");
+        let rights = source.get("rights_verification").ok_or_else(|| format!("source {source_id} omits rights verification"))?;
+        if rights.get("status").and_then(Value::as_str) == Some("FULL_TEXT_ACQUIRED_REUSE_LICENSE_VERIFIED") {
+            let xml_path = rights.get("source_xml_artifact_path").and_then(Value::as_str)
+                .ok_or_else(|| format!("source {source_id} omits its original JATS artifact path"))?;
+            let xml_digest = rights.get("artifact_sha256").and_then(Value::as_str)
+                .ok_or_else(|| format!("source {source_id} omits its original JATS digest"))?;
+            verify_mizan_research_artifact_bytes(
+                engine_dir, xml_path, ".mizan/research-source-cache/", xml_digest, None, 32 * 1024 * 1024
+            )?;
+            let text_path = rights.get("retained_text_path").and_then(Value::as_str)
+                .ok_or_else(|| format!("source {source_id} omits its retained extracted-text path"))?;
+            let text_digest = rights.get("retained_text_sha256").and_then(Value::as_str)
+                .ok_or_else(|| format!("source {source_id} omits its retained extracted-text digest"))?;
+            let text_bytes = rights.get("retained_text_bytes").and_then(Value::as_u64)
+                .ok_or_else(|| format!("source {source_id} omits its retained extracted-text byte count"))?;
+            if rights.get("extracted_text_sha256").and_then(Value::as_str) != Some(text_digest) {
+                return Err(format!("source {source_id} retained extracted text is not bound to the original JATS extraction hash"));
+            }
+            verify_mizan_research_artifact_bytes(
+                engine_dir, text_path, ".mizan/research-source-cache/", text_digest, Some(text_bytes), 64 * 1024 * 1024
+            )?;
+        }
+    }
+    Ok(())
+}
+
 fn run_autonomous_research(
     engine_dir: &std::path::Path,
     question: &str,
@@ -734,6 +848,7 @@ fn run_autonomous_research(
         let raw_report = std::fs::read_to_string(&staged_report)
             .map_err(|error| format!("cannot read staged autonomous research report: {error}"))?;
         let mut report = validate_autonomous_research_report(&raw_report, &normalized_question, &selected_domain)?;
+        verify_autonomous_research_artifacts(engine_dir, &report)?;
         let dossier_input_value = report.get("dossier_input").cloned().unwrap_or(Value::Null);
         if dossier_input_value.as_object().is_some_and(|object| !object.is_empty()) {
             let dossier_input: ResearchDossierInput = serde_json::from_value(dossier_input_value)
