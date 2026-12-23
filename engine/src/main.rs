@@ -387,7 +387,7 @@ fn run_autonomous_research(
     if !allowed_domains.contains(&selected_domain.as_str()) {
         return Err("unsupported research domain ID".into());
     }
-    if env::var_os("MIZAN_LOCAL_MODEL").is_none() && env::var_os("MIZAN_LOCAL_MODEL").is_none() {
+    if env::var_os("MIZAN_LOCAL_MODEL").is_none() {
         return Err("MIZAN_LOCAL_MODEL is required; MIZAN does not fall back to cloud inference".into());
     }
     let script = engine_dir.join("scripts/mizan-autonomous-research.py");
