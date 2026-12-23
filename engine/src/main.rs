@@ -732,6 +732,7 @@ fn verify_mizan_research_artifact_bytes(
 
 fn verify_autonomous_research_artifacts(
     engine_dir: &std::path::Path,
+    ledger: &Ledger,
     report: &Value,
 ) -> Result<(), String> {
     let providers = report.get("provider_provenance").and_then(Value::as_array)
@@ -754,6 +755,15 @@ fn verify_autonomous_research_artifacts(
     for source in sources {
         let source_id = source.get("source_id").and_then(Value::as_str).unwrap_or("UNKNOWN");
         let rights = source.get("rights_verification").ok_or_else(|| format!("source {source_id} omits rights verification"))?;
+        if source.get("analysis_text_basis").and_then(Value::as_str) == Some("HASH_MATCHED_LOCAL_CHUNK_TEXT_UNVERIFIED") {
+            let chunk_id = source.get("local_chunk_id").and_then(Value::as_str)
+                .ok_or_else(|| format!("source {source_id} omits its local ledger chunk ID"))?;
+            let chunk_sha = source.get("local_chunk_sha256").and_then(Value::as_str)
+                .ok_or_else(|| format!("source {source_id} omits its local ledger chunk hash"))?;
+            let page = source.get("page_or_folio").and_then(Value::as_str)
+                .ok_or_else(|| format!("source {source_id} omits its local ledger page/folio"))?;
+            ledger.verify_unverified_knowledge_chunk(chunk_id, source_id, page, chunk_sha)?;
+        }
         if rights.get("status").and_then(Value::as_str) == Some("FULL_TEXT_ACQUIRED_REUSE_LICENSE_VERIFIED") {
             let xml_path = rights.get("source_xml_artifact_path").and_then(Value::as_str)
                 .ok_or_else(|| format!("source {source_id} omits its original JATS artifact path"))?;
@@ -848,7 +858,7 @@ fn run_autonomous_research(
         let raw_report = std::fs::read_to_string(&staged_report)
             .map_err(|error| format!("cannot read staged autonomous research report: {error}"))?;
         let mut report = validate_autonomous_research_report(&raw_report, &normalized_question, &selected_domain)?;
-        verify_autonomous_research_artifacts(engine_dir, &report)?;
+        verify_autonomous_research_artifacts(engine_dir, ledger, &report)?;
         let dossier_input_value = report.get("dossier_input").cloned().unwrap_or(Value::Null);
         if dossier_input_value.as_object().is_some_and(|object| !object.is_empty()) {
             let dossier_input: ResearchDossierInput = serde_json::from_value(dossier_input_value)
