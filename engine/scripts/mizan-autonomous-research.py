@@ -866,17 +866,15 @@ def build_analysis_context(source_text: str) -> dict[str, Any]:
             if starts[-1] != max_start:
                 starts.append(max_start)
         else:
-            starts = [
+            starts = sorted(set(
                 round(index * max_start / (MAX_ANALYSIS_WINDOWS - 1))
                 for index in range(MAX_ANALYSIS_WINDOWS)
-            ]
-        offsets = []
-        for start in starts:
-            end = min(len(document), start + ANALYSIS_WINDOW_CHARS)
-            if offsets and start < offsets[-1][1]:
-                start = offsets[-1][1]
-            if start < end:
-                offsets.append((start, end))
+            ))
+        offsets = [
+            (start, min(len(document), start + ANALYSIS_WINDOW_CHARS))
+            for start in starts
+            if start < len(document)
+        ]
     pieces = []
     for index, (start, end) in enumerate(offsets, 1):
         pieces.append(
@@ -884,7 +882,13 @@ def build_analysis_context(source_text: str) -> dict[str, Any]:
             + document[start:end]
         )
     context = "\n\n".join(pieces)
-    covered = sum(end - start for start, end in offsets)
+    merged_ranges: list[list[int]] = []
+    for start, end in sorted(offsets):
+        if not merged_ranges or start > merged_ranges[-1][1]:
+            merged_ranges.append([start, end])
+        else:
+            merged_ranges[-1][1] = max(merged_ranges[-1][1], end)
+    covered = sum(end - start for start, end in merged_ranges)
     return {
         "text": context,
         "window_count": len(offsets),
@@ -1133,6 +1137,7 @@ def render_human_readable_report(report: dict[str, Any]) -> str:
             f"- DOI: {source.get('doi') or 'NOT_REPORTED'}",
             f"- Screening: **{decision}** — {source.get('screening', {}).get('relevance_reason', 'NOT_REPORTED')}",
             f"- Text basis: {source.get('analysis_text_basis', 'UNKNOWN')}",
+            f"- Analysis windows: {source.get('analysis_window_count', 0)}; sampled coverage: {100 * source.get('analysis_text_coverage_ratio', 0):.1f}% of retained source text.",
             f"- Rights/authentication: {source.get('rights_verification', {}).get('status', 'NOT_VERIFIED')}; publisher authenticity: {source.get('source_authentication_status', 'NOT_INDEPENDENTLY_AUTHENTICATED_BY_MIZAN')}",
             f"- URL: {source.get('url') or 'NOT_REPORTED'}",
         ])
