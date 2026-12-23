@@ -137,6 +137,69 @@ class AutonomousResearchTests(unittest.TestCase):
         self.assertEqual(seen["payload"]["options"]["temperature"], 0)
         self.assertEqual(seen["payload"]["model"], "test-local-model")
 
+
+    def test_discovery_runs_bounded_subqueries_across_biomedical_providers(self):
+        class Adapter:
+            API_ROOT = "https://www.ebi.ac.uk/europepmc/webservices/rest"
+            MAX_METADATA_BYTES = 1024
+            MAX_ARTIFACT_BYTES = 2048
+            def __init__(self):
+                self.crossref_queries = []
+                self.epmc_queries = []
+            def discover_crossref_sources(self, query, page, page_size):
+                self.crossref_queries.append(query)
+                raw = b'{}'
+                return {
+                    "provider": "CROSSREF", "query": query, "status": "SOURCES_DISCOVERED_METADATA_ONLY",
+                    "returned_count": 1, "provider_response_bytes": 2,
+                    "provider_response_sha256": hashlib.sha256(raw).hexdigest(),
+                    "provider_response_raw_hex": raw.hex(), "report_sha256": "a" * 64,
+                    "search_endpoint": "https://api.crossref.org/works",
+                    "records": [{
+                        "source_id": "CROSSREF:" + str(len(self.crossref_queries)),
+                        "doi": "10.1234/crossref-" + str(len(self.crossref_queries)),
+                        "title": "Crossref " + query, "abstract_raw": "<jats:p>abstract</jats:p>",
+                        "canonical_url": "https://doi.org/10.1234/crossref-" + str(len(self.crossref_queries))
+                    }]
+                }
+            def discover_sources(self, query, page, page_size):
+                self.epmc_queries.append(query)
+                raw = b'{}'
+                return {
+                    "provider": "EUROPE_PMC", "query": query, "status": "SOURCES_DISCOVERED_METADATA_ONLY",
+                    "returned_count": 1, "provider_response_bytes": 2,
+                    "provider_response_sha256": hashlib.sha256(raw).hexdigest(),
+                    "provider_response_raw_hex": raw.hex(), "report_sha256": "b" * 64,
+                    "search_endpoint": "https://www.ebi.ac.uk/europepmc/webservices/rest/search",
+                    "records": [{
+                        "source_id": "EUROPEPMC:" + str(len(self.epmc_queries)),
+                        "doi": "10.5678/epmc-" + str(len(self.epmc_queries)),
+                        "title": "Europe PMC " + query, "abstract": "biomedical abstract",
+                        "canonical_url": "https://europepmc.org/article/MED/" + str(len(self.epmc_queries))
+                    }]
+                }
+
+        adapter = Adapter()
+        with patch.object(research, "_load_source_adapter", return_value=adapter), \
+             patch.object(research, "persist_provider_response",
+                          side_effect=lambda _root, provider, raw, _media: {
+                              "provider_response_artifact_path": f".mizan/research-provider-responses/{provider.lower()}-{hashlib.sha256(raw).hexdigest()}.json",
+                              "provider_response_bytes_retained": len(raw),
+                              "provider_response_sha256_retained": hashlib.sha256(raw).hexdigest()
+                          }), \
+             patch.object(research, "search_local_corpus", return_value=([], None)):
+            records, summaries, warnings = research.discover_sources(
+                self.root, "primary question", "biology", "auto", 10, False,
+                subqueries=["subquestion one", "subquestion two", "subquestion one"]
+            )
+        expected = ["primary question", "subquestion one", "subquestion two"]
+        self.assertEqual(adapter.crossref_queries, expected)
+        self.assertEqual(adapter.epmc_queries, expected)
+        self.assertEqual(len(summaries), 6)
+        self.assertEqual(len(records), 6)
+        self.assertEqual(warnings, [])
+        self.assertTrue(all(row["abstract"] == "abstract" for row in records if row["provider"] == "CROSSREF"))
+
     def test_deduplication_prefers_rights_candidate_but_preserves_identifiers(self):
         rows = [
             {"source_id": "CROSSREF:1", "provider": "CROSSREF", "doi": "10.1234/ABC",
@@ -344,6 +407,9 @@ class AutonomousResearchTests(unittest.TestCase):
         self.assertEqual(report["status"], "RESEARCH_ANALYSIS_COMPLETED_WITH_SOURCE_EVIDENCE")
         self.assertEqual(report["execution"]["source_count_included"], 1)
         self.assertEqual(report["execution"]["extracted_finding_count"], 1)
+        self.assertEqual([stage["module_id"] for stage in report["methodology_trace"]], ["TARTEEB", "ISTIDLAL", "TAHAQQIQ", "UMRAN"])
+        self.assertEqual(report["methodology_trace"][2]["status"], "FALSIFICATION_TESTS_PROPOSED_NOT_EXECUTED")
+        self.assertEqual(report["research_brief"]["variables"], [])
         self.assertEqual(report["synthesis"]["hypotheses"][0]["hypothesis_id"], "h1")
         self.assertEqual(report["synthesis"]["falsification_tests"][0]["execution_status"], "PROPOSED_NOT_EXECUTED")
         self.assertFalse(report["model_runtime"]["cloud_fallback_used"])
