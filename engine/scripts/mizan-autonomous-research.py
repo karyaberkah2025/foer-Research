@@ -551,7 +551,11 @@ def search_local_corpus(engine_dir: Path, query: str, limit: int) -> tuple[list[
     except sqlite3.Error as error:
         return [], f"LOCAL_CORPUS_SEARCH_FAILED: {error}"
     records = []
+    seen_source_ids: set[str] = set()
     for row in rows:
+        source_identity = str(row["source_id"])
+        if source_identity in seen_source_ids:
+            continue
         text = str(row["chunk_text"])
         digest = sha256_bytes(text.encode("utf-8"))
         if digest != row["chunk_sha256"]:
@@ -567,8 +571,9 @@ def search_local_corpus(engine_dir: Path, query: str, limit: int) -> tuple[list[
         source_url = str(row["source_url"] or "")
         if not source_url.startswith("https://"):
             continue
+        seen_source_ids.add(source_identity)
         records.append({
-            "source_id": str(row["source_id"]) + ":" + str(row["chunk_id"]),
+            "source_id": source_identity,
             "provider": "MIZAN_LOCAL_CORPUS",
             "doi": None, "pmid": None, "pmcid": None,
             "title": str(row["work"]),
@@ -1025,12 +1030,15 @@ def _build_dossier_input(question: str, domain: str, brief: dict[str, Any],
             "source_class": "UNCLASSIFIED",
             "epistemic_status": epistemic_status,
             "witness_id": None,
+            "local_chunk_id": source.get("local_chunk_id"),
+            "local_chunk_sha256": source.get("local_chunk_sha256"),
             "page_or_folio": source.get("page_or_folio"),
             "text_verification_status": (
                 source.get("text_verification_status")
                 or ("NOT_INDEPENDENTLY_VERIFIED" if rights.get("status") == "FULL_TEXT_ACQUIRED_REUSE_LICENSE_VERIFIED" else None)
             ),
-            "iiif_manifest_url": None
+            "iiif_manifest_url": None,
+            "provider": provider
         }
     hypotheses = synthesis["hypotheses"]
     if not hypotheses:
@@ -1043,16 +1051,21 @@ def _build_dossier_input(question: str, domain: str, brief: dict[str, Any],
                 item = next((row for row in findings if row["finding_id"] == finding_id), None)
                 if item is None:
                     continue
+                source = source_map.get(item["source_id"])
+                if source is None:
+                    continue
+                local_corpus = source.get("provider") == "MIZAN_LOCAL_CORPUS"
                 evidence.append({
                     "evidence_id": finding_id + ":" + hypothesis["hypothesis_id"],
                     "hypothesis_id": hypothesis["hypothesis_id"],
-                    "description": item["claim"],
+                    "description": item["claim"] + " [exact quote SHA-256: " + item["quote_sha256"] + "]",
                     "method": "AUTONOMOUS_SOURCE_GROUNDED_EXTRACTION",
-                    "outcome": relation,
-                    "source_id": item["source_id"] if item["source_id"] in source_map else None,
-                    "source_chunk_id": item["quote_sha256"],
-                    "source_page_or_folio": item["location"],
-                    "source_chunk_sha256": item["quote_sha256"]
+                    # A hash-matched but UNVERIFIED transcription cannot be promoted to support/refutation.
+                    "outcome": "Inconclusive" if local_corpus else relation,
+                    "source_id": item["source_id"],
+                    "source_chunk_id": source.get("local_chunk_id") if local_corpus else None,
+                    "source_page_or_folio": source.get("page_or_folio") if local_corpus else item["location"],
+                    "source_chunk_sha256": source.get("local_chunk_sha256") if local_corpus else None
                 })
     used_sources = {row["source_id"] for row in evidence if row.get("source_id")}
     context = {
@@ -1446,6 +1459,7 @@ def run_research(question: str, engine_dir: Path, domain: str = "auto",
             "extraction_fidelity_status": acquisition.get("extraction_fidelity_status", "NOT_INDEPENDENTLY_VERIFIED"),
             "local_chunk_id": record.get("local_chunk_id"),
             "local_chunk_sha256": record.get("local_chunk_sha256"),
+            "page_or_folio": record.get("page_or_folio"),
             "local_corpus_epistemic_status": record.get("epistemic_status"),
             "text_verification_status": record.get("text_verification_status"),
             "source_class": record.get("source_class"),
