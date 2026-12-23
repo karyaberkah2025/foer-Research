@@ -521,7 +521,7 @@ def search_local_corpus(engine_dir: Path, query: str, limit: int) -> tuple[list[
         digest = sha256_bytes(text.encode("utf-8"))
         if digest != row["chunk_sha256"]:
             continue
-        if row["license"] not in {"CC0-1.0", "PUBLIC-DOMAIN", "PUBLIC-DOMAIN-MARK-1.0"}:
+        if row["license"] not in {"CC0-1.0", "PUBLIC-DOMAIN"}:
             continue
         if row["epistemic_status"] != "INGESTED_UNVERIFIED":
             continue
