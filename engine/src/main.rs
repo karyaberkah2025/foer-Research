@@ -254,6 +254,277 @@ fn run_clinical_source_discovery(
     result
 }
 
+
+fn reject_autonomous_legacy_approval_fields(value: &Value) -> Result<(), String> {
+    const RETIRED: &[&str] = &[
+        "human_review_status", "human_disposition_status", "human_acceptance",
+        "exploration_authorization_required", "high_consequence_action_authorization_required",
+        "treatment_or_experiment_execution_authorized", "experiment_or_treatment_authorized",
+    ];
+    match value {
+        Value::Object(map) => {
+            for key in map.keys() {
+                if RETIRED.contains(&key.as_str()) {
+                    return Err(format!("autonomous research artifact contains retired approval field: {key}"));
+                }
+            }
+            for child in map.values() { reject_autonomous_legacy_approval_fields(child)?; }
+        }
+        Value::Array(items) => {
+            for child in items { reject_autonomous_legacy_approval_fields(child)?; }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+fn validate_autonomous_research_report(raw: &str, expected_question: &str, expected_domain: &str) -> Result<Value, String> {
+    let report: Value = serde_json::from_str(raw)
+        .map_err(|error| format!("autonomous research output is invalid JSON: {error}"))?;
+    if report.get("schema_id").and_then(Value::as_str) != Some("MIZAN-AUTONOMOUS-RESEARCH-RUN-v1")
+        || report.get("schema_version").and_then(Value::as_u64) != Some(1) {
+        return Err("autonomous research output schema identity/version mismatch".into());
+    }
+    if report.get("research_question").and_then(Value::as_str) != Some(expected_question) {
+        return Err("autonomous research output question differs from the requested question".into());
+    }
+    let actual_domain = report.get("domain").and_then(|value| value.get("domain_id")).and_then(Value::as_str)
+        .ok_or("autonomous research output omits its domain ID")?;
+    if expected_domain != "auto" && actual_domain != expected_domain {
+        return Err("autonomous research output domain differs from the researcher-selected domain".into());
+    }
+    if report.get("model_runtime").and_then(|value| value.get("backend")).and_then(Value::as_str) != Some("OLLAMA_LOOPBACK")
+        || report.get("model_runtime").and_then(|value| value.get("cloud_fallback_used")).and_then(Value::as_bool) != Some(false) {
+        return Err("autonomous research report does not prove loopback-only local inference without cloud fallback".into());
+    }
+    if report.get("execution_boundary").and_then(Value::as_str)
+        != Some("RESEARCH_ONLY_NO_AUTONOMOUS_WET_LAB_ANIMAL_OR_PATIENT_ACTION") {
+        return Err("autonomous research report violates the physical-intervention boundary".into());
+    }
+    let sources = report.get("sources").and_then(Value::as_array).ok_or("autonomous research report requires sources array")?;
+    let mut source_ids = std::collections::BTreeSet::new();
+    for source in sources {
+        let source_id = source.get("source_id").and_then(Value::as_str).filter(|value| !value.trim().is_empty())
+            .ok_or("autonomous research source omits source_id")?;
+        if !source_ids.insert(source_id.to_string()) {
+            return Err(format!("autonomous research report has duplicate source ID {source_id}"));
+        }
+        let url = source.get("url").and_then(Value::as_str).unwrap_or("");
+        if !url.starts_with("https://") {
+            return Err(format!("autonomous research source {source_id} has a non-HTTPS or missing URL"));
+        }
+    }
+    let findings = report.get("findings").and_then(Value::as_array).ok_or("autonomous research report requires findings array")?;
+    for finding in findings {
+        let source_id = finding.get("source_id").and_then(Value::as_str).ok_or("finding omits source_id")?;
+        if !source_ids.contains(source_id) {
+            return Err(format!("finding references unknown source ID {source_id}"));
+        }
+        let quote = finding.get("quote").and_then(Value::as_str).unwrap_or("");
+        if quote.split_whitespace().count() == 0 || quote.split_whitespace().count() > 25 {
+            return Err("finding quote must contain 1..=25 words".into());
+        }
+        let quote_digest = format!("{:x}", Sha256::digest(quote.as_bytes()));
+        if finding.get("quote_sha256").and_then(Value::as_str) != Some(quote_digest.as_str()) {
+            return Err("finding quote SHA-256 mismatch".into());
+        }
+    }
+    let synthesis = report.get("synthesis").ok_or("autonomous research report requires synthesis")?;
+    let hypotheses = synthesis.get("hypotheses").and_then(Value::as_array).ok_or("synthesis requires hypotheses array")?;
+    let falsification = synthesis.get("falsification_tests").and_then(Value::as_array).ok_or("synthesis requires falsification_tests array")?;
+    if falsification.iter().any(|test| test.get("execution_status").and_then(Value::as_str) != Some("PROPOSED_NOT_EXECUTED")) {
+        return Err("falsification test is incorrectly represented as executed".into());
+    }
+    let report_digest = report.get("report_sha256").and_then(Value::as_str).ok_or("autonomous research report requires report_sha256")?;
+    if !is_lower_hex_sha256(report_digest) {
+        return Err("autonomous research report_sha256 is malformed".into());
+    }
+    let mut digest_body = report.clone();
+    digest_body.as_object_mut().ok_or("autonomous research report must be an object")?.remove("report_sha256");
+    let calculated = format!("{:x}", Sha256::digest(
+        &serde_json::to_vec(&digest_body).map_err(|error| format!("cannot canonicalize autonomous report: {error}"))?
+    ));
+    if calculated != report_digest {
+        return Err("autonomous research report SHA-256 mismatch".into());
+    }
+    reject_autonomous_legacy_approval_fields(&report)?;
+    let dossier_input = report.get("dossier_input").ok_or("autonomous research report omits dossier_input")?;
+    if !dossier_input.is_object() {
+        return Err("autonomous research dossier_input must be an object".into());
+    }
+    if !dossier_input.as_object().unwrap().is_empty() && hypotheses.is_empty() {
+        return Err("dossier_input exists but synthesis has no hypotheses".into());
+    }
+    Ok(report)
+}
+
+fn run_autonomous_research(
+    engine_dir: &std::path::Path,
+    question: &str,
+    domain: &str,
+    provider: &str,
+    limit: usize,
+    offline: bool,
+    output_path: &std::path::Path,
+    ledger: &mut Ledger,
+) -> Result<(String, Value), String> {
+    if !(1..=25).contains(&limit) {
+        return Err("research source limit must be from 1 to 25".into());
+    }
+    if !["auto", "both", "crossref", "europe-pmc", "offline"].contains(&provider) {
+        return Err("research provider must be auto, both, crossref, europe-pmc, or offline".into());
+    }
+    let normalized_question = question.split_whitespace().collect::<Vec<_>>().join(" ");
+    if normalized_question.chars().count() < 8 || normalized_question.chars().count() > 1200 {
+        return Err("research question must contain 8..=1200 non-whitespace characters".into());
+    }
+    let selected_domain = domain.trim().to_ascii_lowercase();
+    let allowed_domains = [
+        "auto", "mathematics", "medicine", "pharmacy", "biology", "chemistry",
+        "physics", "computer_science", "engineering", "earth_sciences",
+        "social_sciences", "general_science", "other",
+    ];
+    if !allowed_domains.contains(&selected_domain.as_str()) {
+        return Err("unsupported research domain ID".into());
+    }
+    if env::var_os("MIZAN_LOCAL_MODEL").is_none() && env::var_os("MIZAN_LOCAL_MODEL").is_none() {
+        return Err("MIZAN_LOCAL_MODEL is required; MIZAN does not fall back to cloud inference".into());
+    }
+    let script = engine_dir.join("scripts/mizan-autonomous-research.py");
+    if !script.is_file() {
+        return Err(format!("autonomous research orchestrator is missing: {}", script.display()));
+    }
+    if output_path.exists() {
+        return Err(format!("research output already exists; refusing to overwrite {}", output_path.display()));
+    }
+    let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+        .map_err(|error| format!("system clock is before UNIX epoch: {error}"))?.as_nanos();
+    let staging = env::temp_dir().join(format!("mizan-autonomous-research-{}-{nonce}", process::id()));
+    std::fs::create_dir(&staging).map_err(|error| format!("cannot create research staging directory: {error}"))?;
+    let staged_report = staging.join("research-report.json");
+
+    let result = (|| {
+        let interpreter = env::var_os("MIZAN_PYTHON").unwrap_or_else(|| "python3".into());
+        let mut command = process::Command::new(&interpreter);
+        command.arg(&script)
+            .arg("--question").arg(&normalized_question)
+            .arg("--domain").arg(&selected_domain)
+            .arg("--provider").arg(provider)
+            .arg("--limit").arg(limit.to_string())
+            .arg("--engine-dir").arg(engine_dir)
+            .arg("--output").arg(&staged_report);
+        if offline || provider == "offline" { command.arg("--offline"); }
+        if let Some(model) = env::var_os("MIZAN_LOCAL_MODEL") { command.arg("--model").arg(model); }
+        if let Some(url) = env::var_os("MIZAN_OLLAMA_URL") { command.arg("--ollama-url").arg(url); }
+        let output = command.output().map_err(|error| format!("cannot execute MIZAN local research orchestrator: {error}"))?;
+        if !output.status.success() {
+            return Err(format!("MIZAN autonomous research run failed: {}", String::from_utf8_lossy(&output.stderr).trim()));
+        }
+        let metadata = std::fs::metadata(&staged_report).map_err(|error| format!("research orchestrator produced no report: {error}"))?;
+        if metadata.len() > 8 * 1024 * 1024 {
+            return Err("autonomous research report exceeds the 8 MiB intake limit".into());
+        }
+        let raw_report = std::fs::read_to_string(&staged_report)
+            .map_err(|error| format!("cannot read staged autonomous research report: {error}"))?;
+        let mut report = validate_autonomous_research_report(&raw_report, &normalized_question, &selected_domain)?;
+        let dossier_input_value = report.get("dossier_input").cloned().unwrap_or(Value::Null);
+        if dossier_input_value.as_object().is_some_and(|object| !object.is_empty()) {
+            let dossier_input: ResearchDossierInput = serde_json::from_value(dossier_input_value)
+                .map_err(|error| format!("autonomous ResearchDossierInput rejected: {error}"))?;
+            let dossier = ResearchDossier::build(dossier_input)
+                .map_err(|error| format!("autonomous ResearchDossier construction failed: {error}"))?;
+            let dossier_id = dossier.dossier_id.clone();
+            let hypothesis_count = dossier.hypotheses.len();
+            let evidence_count = dossier.evidence.len();
+            let dossier_record_sha256 = ledger.record_research_dossier(&dossier)
+                .map_err(|error| format!("cannot persist autonomous research dossier: {error}"))?;
+            let verified_records = ledger.verify_research_dossier_chain()
+                .map_err(|error| format!("cannot verify autonomous research dossier chain: {error}"))?;
+            report.as_object_mut().unwrap().remove("dossier_input");
+            report["research_dossier"] = serde_json::json!({
+                "dossier_id":dossier_id,
+                "record_sha256":dossier_record_sha256,
+                "verified_dossier_records":verified_records,
+                "hypothesis_count":hypothesis_count,
+                "evidence_count":evidence_count,
+                "persistence_status":"APPENDED_AND_CHAIN_VERIFIED"
+            });
+        } else {
+            report.as_object_mut().unwrap().remove("dossier_input");
+            report["research_dossier"] = serde_json::json!({
+                "persistence_status":"NOT_CREATED_NO_EXPLICIT_HYPOTHESIS",
+                "reason":"The run did not produce a grounded hypothesis record. No dossier placeholder was fabricated."
+            });
+        }
+        report.as_object_mut().unwrap().remove("report_sha256");
+        let artifact_digest = format!("{:x}", Sha256::digest(
+            &serde_json::to_vec(&report).map_err(|error| format!("cannot serialize autonomous report: {error}"))?
+        ));
+        report["report_sha256"] = serde_json::json!(artifact_digest);
+        let output_bytes = serde_json::to_vec_pretty(&report)
+            .map_err(|error| format!("cannot serialize autonomous research artifact: {error}"))?;
+        std::fs::create_dir_all(output_path.parent().unwrap_or_else(|| std::path::Path::new(".")))
+            .map_err(|error| format!("cannot create research artifact directory: {error}"))?;
+        let claim = capability_assurance::CapabilityClaim {
+            schema_version: capability_assurance::ASSURANCE_SCHEMA_VERSION,
+            capability_id:"mizan-autonomous-research-run-v1".into(),
+            domain:selected_domain.clone(),
+            declared_scope:"Local-model, cross-disciplinary literature discovery, source screening, exact-quote-grounded extraction, hypothesis synthesis, falsification-test proposal, and append-only research dossier persistence.".into(),
+            supported:true,
+            formalization_status:capability_assurance::FormalizationStatus::Unknown,
+            required_obligations:capability_assurance::Obligation::ALL.to_vec(),
+            evidence:vec![
+                capability_assurance::EvidenceRecord {
+                    evidence_id:"autonomous-research-report-contract".into(),
+                    obligation:capability_assurance::Obligation::ScopeBoundary,
+                    status:capability_assurance::EvidenceStatus::Verified,
+                    test_id:Some("mizan-autonomous-research-report-validator-v1".into()),
+                    artifact_sha256:Some(artifact_digest.clone()),
+                    environment_id:None,reproduced:true,
+                    notes:"The run artifact passed schema, source identity, exact-quote digest, execution-boundary, and report-integrity validation.".into()
+                },
+                capability_assurance::EvidenceRecord {
+                    evidence_id:"autonomous-research-local-model-execution".into(),
+                    obligation:capability_assurance::Obligation::OperationalAcceptance,
+                    status:capability_assurance::EvidenceStatus::Incomplete,
+                    test_id:Some("mizan-local-model-research-run-v1".into()),
+                    artifact_sha256:Some(artifact_digest.clone()),
+                    environment_id:None,reproduced:false,
+                    notes:"A local model executed the declared research stages. Scientific truth, retrieval exhaustiveness, model calibration, and independent result reproduction remain unverified.".into()
+                },
+                capability_assurance::EvidenceRecord {
+                    evidence_id:"autonomous-research-formalization".into(),
+                    obligation:capability_assurance::Obligation::FormalizationBoundary,
+                    status:capability_assurance::EvidenceStatus::Unknown,
+                    test_id:None,artifact_sha256:None,environment_id:None,reproduced:false,
+                    notes:"This general research run does not formally prove empirical or scientific claims. Existing Lean capabilities remain separate and bounded.".into()
+                },
+                capability_assurance::EvidenceRecord {
+                    evidence_id:"autonomous-research-runtime".into(),
+                    obligation:capability_assurance::Obligation::RuntimeEnforcement,
+                    status:capability_assurance::EvidenceStatus::Unknown,
+                    test_id:None,artifact_sha256:None,environment_id:None,reproduced:false,
+                    notes:"Runtime isolation of the local inference server and every domain-specific computational tool is not established by this report.".into()
+                }
+            ]
+        };
+        let (record_sha256, assurance) = artifact_persistence::persist_pipeline_output(
+            ledger, output_path, &output_bytes, &claim
+        ).map_err(|error| format!("autonomous research artifact/assurance persistence failed: {error}"))?;
+        let verified_assurance = ledger.verify_capability_assurance_chain()
+            .map_err(|error| format!("cannot verify autonomous research assurance chain: {error}"))?;
+        Ok((record_sha256, serde_json::json!({
+            "research_report":report,
+            "artifact_sha256":artifact_digest,
+            "assurance_record_sha256":record_sha256,
+            "assurance_status":format!("{:?}", assurance.status),
+            "verified_assurance_records":verified_assurance
+        })))
+    })();
+    let _ = std::fs::remove_dir_all(&staging);
+    result
+}
+
 fn main() { process::exit(run_cli()); }
 
 fn run_cli() -> i32 {
@@ -713,6 +984,34 @@ fn run_cli() -> i32 {
             match causal_review::review_causal_structure_json(&raw) {
                 Ok(report) => { println!("{}", serde_json::to_string_pretty(&report).unwrap()); 0 }
                 Err(error) => { eprintln!("causal structure review rejected: {error}"); 1 }
+            }
+        }
+        "research-run" => {
+            if !(args.len() >= 4 && args.len() <= 7) {
+                eprintln!("research-run syntax: research-run <question> <domain|auto> <output.json> [provider] [max-sources] [offline]");
+                return 2;
+            }
+            let provider = args.get(4).map(String::as_str).unwrap_or("auto");
+            let limit = match args.get(5).map(|value| value.parse::<usize>()) {
+                None => 10,
+                Some(Ok(value)) => value,
+                Some(Err(error)) => { eprintln!("invalid research source limit: {error}"); return 2; }
+            };
+            let offline = match args.get(6).map(String::as_str) {
+                None => false,
+                Some("offline") => true,
+                Some("online") => false,
+                Some(_) => { eprintln!("the final research-run argument must be offline or online"); return 2; }
+            };
+            match run_autonomous_research(
+                &engine_dir, &args[1], &args[2], provider, limit, offline,
+                &PathBuf::from(&args[3]), &mut ledger
+            ) {
+                Ok((_assurance_record, result)) => {
+                    println!("{}", serde_json::to_string_pretty(&result).expect("serialize autonomous research result"));
+                    0
+                }
+                Err(error) => { eprintln!("MIZAN autonomous research run failed: {error}"); 1 }
             }
         }
         "clinical-source-discover" => {
@@ -1549,6 +1848,7 @@ fn print_usage() {
     println!("        mizan drug-discovery-prioritize ASSAY_DATASET_JSON");
     println!("        mizan drug-discovery-integrate COMPUTATIONAL_REPORT_JSON");
     println!("        mizan clinical-evidence-assess RECORDS_JSON");
+    println!("        mizan research-run QUESTION DOMAIN OUTPUT_JSON [PROVIDER] [MAX_SOURCES] [offline]");
     println!("        mizan clinical-source-discover PROVIDER QUERY OUTPUT_JSON [PAGE] [PAGE_SIZE]");
     println!("        mizan clinical-source-verify PACKET_JSON ORIGINAL_BYTES EXTRACTED_TEXT");
     println!("        mizan research-methodology RESEARCH_INPUT_JSON");
