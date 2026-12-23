@@ -102,13 +102,13 @@
       "archive_identifier": "muqaddimatalalla008800",
       "source_url": "https://archive.org/details/muqaddimatalalla008800",
       "download_url": "https://archive.org/download/muqaddimatalalla008800/muqaddimatalalla008800.pdf",
-      "license": "PUBLIC-DOMAIN-MARK-1.0",
+      "license": "PENDING_RIGHTS_REVIEW",
       "license_evidence_url": "https://commons.wikimedia.org/wiki/File:Muqaddimat_al-%CA%BBAll%C4%81mah_Ibn_Khald%C5%ABn_(IA_muqaddimatalalla008800).pdf",
-      "rights_status": "PUBLIC_DOMAIN_MARKED_SUBJECT_TO_JURISDICTION_REVIEW",
+      "rights_status": "PUBLIC_DOMAIN_MARK_IS_NOT_A_REUSE_LICENSE_JURISDICTION_AND_TERMS_NOT_ESTABLISHED",
       "content_status": "SCAN_AVAILABLE_OCR_NOT_VALIDATED",
       "quality_status": "HISTORICAL_PRINT_NEEDS_EDITION_AND_OCR_REVIEW",
-      "quality_notes": "596-page Arabic scan dated 1900. OCR availability and accuracy have not been validated; no page-level claims may be ingested until OCR is checked against the scan.",
-      "ingestion_status": "REGISTERED_NOT_INGESTED"
+      "quality_notes": "596-page Arabic scan dated 1900. OCR availability and accuracy have not been validated; no page-level claims may be ingested until OCR is checked against the scan. Public Domain Mark 1.0 is informational only and is not accepted as a reuse licence; source remains quarantined until independent rights basis is established.",
+      "ingestion_status": "QUARANTINED_NOT_INGESTED"
     }
   ]
 }
