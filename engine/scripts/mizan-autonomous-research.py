@@ -799,7 +799,8 @@ def _source_payload(record: dict[str, Any], source_text: str, brief: dict[str, A
 
 
 def _validate_synthesis(value: dict[str, Any], findings: list[dict[str, Any]]) -> dict[str, Any]:
-    finding_ids = {row["finding_id"] for row in findings}
+    finding_by_id = {row["finding_id"]: row for row in findings}
+    finding_ids = set(finding_by_id)
     hypotheses = value.get("hypotheses")
     if not isinstance(hypotheses, list):
         raise ResearchRunError("local model synthesis omitted hypotheses array")
@@ -815,8 +816,16 @@ def _validate_synthesis(value: dict[str, Any], findings: list[dict[str, Any]]) -
         hypothesis_ids.add(identifier)
         supporting = [str(x) for x in row.get("supporting_finding_ids", [])]
         refuting = [str(x) for x in row.get("refuting_finding_ids", [])]
+        if len(supporting) != len(set(supporting)) or len(refuting) != len(set(refuting)):
+            raise ResearchRunError(f"hypothesis {identifier} repeats a finding ID")
+        if set(supporting).intersection(refuting):
+            raise ResearchRunError(f"hypothesis {identifier} classifies one finding as both support and refutation")
         if not set(supporting + refuting).issubset(finding_ids):
             raise ResearchRunError(f"hypothesis {identifier} refers to an unknown finding ID")
+        if any(finding_by_id[finding_id]["relation_to_question"] != "SUPPORTS" for finding_id in supporting):
+            raise ResearchRunError(f"hypothesis {identifier} cites a non-supporting finding as support")
+        if any(finding_by_id[finding_id]["relation_to_question"] != "REFUTES" for finding_id in refuting):
+            raise ResearchRunError(f"hypothesis {identifier} cites a non-refuting finding as refutation")
         normalized_hypotheses.append({
             "hypothesis_id": identifier,
             "statement": statement[:1200],
@@ -827,21 +836,24 @@ def _validate_synthesis(value: dict[str, Any], findings: list[dict[str, Any]]) -
         })
     tests = []
     test_ids: set[str] = set()
-    for row in value.get("falsification_tests", []):
+    for index, row in enumerate(value.get("falsification_tests", []), 1):
         if not isinstance(row, dict):
-            continue
+            raise ResearchRunError(f"falsification test {index} is not an object")
         test_id = str(row.get("test_id") or "").strip()
         hypothesis_id = str(row.get("hypothesis_id") or "").strip()
         if not re.fullmatch(r"[A-Za-z0-9_-]{1,48}", test_id) or test_id in test_ids or hypothesis_id not in hypothesis_ids:
-            continue
+            raise ResearchRunError(f"falsification test {index} has an invalid or duplicate ID or refers to an unknown hypothesis")
+        fields = ("condition", "observable_measure", "comparator", "refutation_condition")
+        if any(not str(row.get(field) or "").strip() for field in fields):
+            raise ResearchRunError(f"falsification test {test_id} is missing an explicit test condition or refutation criterion")
         test_ids.add(test_id)
         tests.append({
             "test_id": test_id,
             "hypothesis_id": hypothesis_id,
-            "condition": str(row.get("condition") or "")[:1000],
-            "observable_measure": str(row.get("observable_measure") or "")[:600],
-            "comparator": str(row.get("comparator") or "")[:500],
-            "refutation_condition": str(row.get("refutation_condition") or "")[:800],
+            "condition": str(row["condition"])[:1000],
+            "observable_measure": str(row["observable_measure"])[:600],
+            "comparator": str(row["comparator"])[:500],
+            "refutation_condition": str(row["refutation_condition"])[:800],
             "execution_status": "PROPOSED_NOT_EXECUTED"
         })
     return {
@@ -865,13 +877,29 @@ def _build_dossier_input(question: str, domain: str, brief: dict[str, Any],
             continue
         rights = source.get("rights_verification", {})
         license_name = str(rights.get("license_id") or source.get("licence_verification") or "NOT_VERIFIED")
+        provider = source.get("provider")
+        epistemic_status = (
+            "INGESTED_UNVERIFIED"
+            if provider == "MIZAN_LOCAL_CORPUS"
+            else "OPEN_ACCESS_LICENSE_CHECKED_SOURCE_AUTHENTICITY_NOT_VERIFIED"
+            if rights.get("status") == "FULL_TEXT_ACQUIRED_REUSE_LICENSE_VERIFIED"
+            else "PROVIDER_METADATA_NOT_INDEPENDENTLY_AUTHENTICATED"
+        )
+        license_name = str(rights.get("license_id") or rights.get("license") or "NOT_VERIFIED")
         source_map[source["source_id"]] = {
             "source_id": source["source_id"],
             "citation": f"{source.get('title') or 'Untitled'} — {', '.join(source.get('authors') or [])}",
             "url": url,
             "license": license_name,
             "source_class": "UNCLASSIFIED",
-            "epistemic_status": "PROVIDER_METADATA_NOT_INDEPENDENTLY_AUTHENTICATED"
+            "epistemic_status": epistemic_status,
+            "witness_id": None,
+            "page_or_folio": source.get("page_or_folio"),
+            "text_verification_status": (
+                source.get("text_verification_status")
+                or ("NOT_INDEPENDENTLY_VERIFIED" if rights.get("status") == "FULL_TEXT_ACQUIRED_REUSE_LICENSE_VERIFIED" else None)
+            ),
+            "iiif_manifest_url": None
         }
     hypotheses = synthesis["hypotheses"]
     if not hypotheses:
@@ -910,7 +938,8 @@ def _build_dossier_input(question: str, domain: str, brief: dict[str, Any],
         "variables": [],
         "assumptions": [
             "Autonomous source screening and extraction are model-generated and constrained to retrieved text.",
-            "Every accepted extracted finding has an exact short source quote; this does not establish publisher authenticity or scientific truth."
+            "Every accepted extracted finding has an exact short source quote; this does not establish publisher authenticity or scientific truth.",
+            "Provider response SHA-256 digests and content-addressed local artifact paths: " + json.dumps(provider_summaries, sort_keys=True, ensure_ascii=False)
         ],
         "sources": [source_map[source_id] for source_id in sorted(used_sources)],
         "hypotheses": [
