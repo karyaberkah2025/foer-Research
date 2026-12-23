@@ -457,12 +457,13 @@ fn run_autonomous_research(
             });
         }
         report.as_object_mut().unwrap().remove("report_sha256");
-        let artifact_digest = format!("{:x}", Sha256::digest(
+        let report_digest = format!("{:x}", Sha256::digest(
             &serde_json::to_vec(&report).map_err(|error| format!("cannot serialize autonomous report: {error}"))?
         ));
-        report["report_sha256"] = serde_json::json!(artifact_digest);
+        report["report_sha256"] = serde_json::json!(report_digest);
         let output_bytes = serde_json::to_vec_pretty(&report)
             .map_err(|error| format!("cannot serialize autonomous research artifact: {error}"))?;
+        let artifact_digest = format!("{:x}", Sha256::digest(&output_bytes));
         std::fs::create_dir_all(output_path.parent().unwrap_or_else(|| std::path::Path::new(".")))
             .map_err(|error| format!("cannot create research artifact directory: {error}"))?;
         let claim = capability_assurance::CapabilityClaim {
