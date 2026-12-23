@@ -617,7 +617,9 @@ def deduplicate_sources(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
         pmid = str(record.get("pmid") or "").strip()
         pmcid = str(record.get("pmcid") or "").strip().upper()
         title = " ".join(str(record.get("title") or "").casefold().split())
-        if doi:
+        if record.get("provider") == "MIZAN_LOCAL_CORPUS":
+            key = "local-source:" + str(record.get("source_id") or "")
+        elif doi:
             key = "doi:" + doi
         elif pmid:
             key = "pmid:" + pmid
