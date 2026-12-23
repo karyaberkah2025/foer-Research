@@ -252,6 +252,8 @@ class AutonomousResearchTests(unittest.TestCase):
                     }],
                     "limitations": ["single cohort"], "uncertainties": ["replication needed"]
                 }
+            if "Translate only a precise mathematical sub-claim" in system_prompt:
+                return {"candidates": [], "not_formalized_reason": "The biomedical finding is empirical and is not a mathematical theorem."}
             if "Use ISTIDLAL" in system_prompt:
                 return {
                     "synthesis_summary": "One source reports a measured reduction in the study cohort.",
@@ -317,6 +319,8 @@ class AutonomousResearchTests(unittest.TestCase):
                 }
             if "Perform source screening" in system_prompt:
                 raise AssertionError("no source means no screening call")
+            if "Translate only a precise mathematical sub-claim" in system_prompt:
+                return {"candidates": [], "not_formalized_reason": "No source-grounded mathematical proposition was available."}
             if "Use ISTIDLAL" in system_prompt:
                 return {
                     "synthesis_summary": "No source-grounded finding was available.",
@@ -336,6 +340,90 @@ class AutonomousResearchTests(unittest.TestCase):
         self.assertEqual(report["synthesis"]["hypotheses"], [])
         self.assertEqual(report["dossier_input"], {})
         self.assertFalse(any("NO_RESEARCH_EXISTS" in item for item in report["epistemic_boundaries"]))
+
+
+    def test_mathematical_formalization_uses_existing_lean_engine_and_binds_hypothesis(self):
+        class FakeLoader:
+            def exec_module(self, module):
+                class FakeDiscoveryError(ValueError):
+                    pass
+                module.DiscoveryError = FakeDiscoveryError
+                module.validate_problem = lambda value: {
+                    "problem_id": value["problem_id"],
+                    "domain": value["domain"],
+                    "statement": value["statement"],
+                    "description": value.get("description", "")
+                }
+                def fake_run_discovery(problems, engine_dir, output_path):
+                    self.assertEqual(len(problems), 1)
+                    self.assertEqual(problems[0]["statement"], "∀ n : Nat, n ∣ n")
+                    return {
+                        "input_problem_count": 1,
+                        "formally_proven_count": 1,
+                        "proof_search_exhausted_count": 0,
+                        "unknown_count": 0,
+                        "results": [{
+                            "problem_id": "math-identity",
+                            "statement": "∀ n : Nat, n ∣ n",
+                            "status": "FORMALLY_PROVEN",
+                            "proof_strategy": "simp",
+                            "axiom_dependencies": ["propext"],
+                            "source_artifact_path": ".mizan/source.lean"
+                        }]
+                    }
+                module.run_discovery = fake_run_discovery
+
+        fake_spec = research.importlib.machinery.ModuleSpec(
+            "mizan_general_mathematical_discovery", FakeLoader()
+        )
+        output = {
+            "candidates": [{
+                "problem_id": "math-identity",
+                "domain": "number_theory",
+                "statement": "∀ n : Nat, n ∣ n",
+                "description": "Every natural number divides itself.",
+                "related_hypothesis_ids": ["h1"],
+                "related_finding_ids": ["f1"]
+            }],
+            "not_formalized_reason": ""
+        }
+        with patch.object(research.importlib.util, "spec_from_file_location", return_value=fake_spec):
+            result = research.run_mathematical_formalization(
+                self.root,
+                self.connector(),
+                {"domain_id": "mathematics", "normalized_question": "Show self divisibility", "scope": "Natural numbers"},
+                [{"finding_id": "f1", "claim": "n divides n"}],
+                {"hypotheses": [{"hypothesis_id": "h1", "statement": "Every natural number divides itself."}]},
+                lambda *_args, **_kwargs: output
+            )
+        self.assertEqual(result["status"], "FORMAL_PROOF_SEARCH_COMPLETED")
+        self.assertEqual(result["formally_proven_count"], 1)
+        self.assertEqual(result["results"][0]["related_hypothesis_ids"], ["h1"])
+        self.assertEqual(result["novelty_status"], "NOT_ESTABLISHED_LIBRARY_OR_LITERATURE_NOVELTY_NOT_CHECKED")
+
+    def test_mathematical_formalization_rejects_unknown_finding_references(self):
+        class FakeLoader:
+            def exec_module(self, module):
+                module.DiscoveryError = ValueError
+                module.validate_problem = lambda value: value
+                module.run_discovery = lambda *_args, **_kwargs: self.fail("invalid reference must fail before Lean")
+        fake_spec = research.importlib.machinery.ModuleSpec(
+            "mizan_general_mathematical_discovery", FakeLoader()
+        )
+        with patch.object(research.importlib.util, "spec_from_file_location", return_value=fake_spec):
+            with self.assertRaisesRegex(research.ResearchRunError, "unknown finding"):
+                research.run_mathematical_formalization(
+                    self.root, self.connector(),
+                    {"domain_id": "mathematics", "normalized_question": "Q", "scope": "S"},
+                    [], {"hypotheses": []},
+                    lambda *_args, **_kwargs: {
+                        "candidates": [{
+                            "problem_id": "invalid", "domain": "general", "statement": "True",
+                            "description": "", "related_hypothesis_ids": [], "related_finding_ids": ["missing"]
+                        }],
+                        "not_formalized_reason": ""
+                    }
+                )
 
     def test_dossier_input_is_not_built_when_model_emits_no_hypotheses(self):
         self.assertEqual(research._build_dossier_input("q", "physics", {}, [], [], {
