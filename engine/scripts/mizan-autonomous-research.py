@@ -395,8 +395,35 @@ def _fetch_arxiv(query: str, page_size: int) -> dict[str, Any]:
         "returned_count": len(records),
         "response_bytes": len(raw),
         "response_sha256": sha256_bytes(raw),
+        "_provider_response_raw": raw,
         "records": records,
         "coverage_limit": "arXiv is a preprint repository and does not represent all scholarly literature."
+    }
+
+
+def persist_provider_response(engine_dir: Path, provider: str, raw: bytes,
+                             media_type: str) -> dict[str, Any]:
+    if not raw or len(raw) > MAX_RESPONSE_BYTES:
+        raise ResearchRunError("provider response is empty or exceeds the retained response limit")
+    digest = sha256_bytes(raw)
+    extension = "atom.xml" if media_type == "application/atom+xml" else "json"
+    relative = Path(".mizan") / "research-provider-responses" / f"{provider.lower()}-{digest}.{extension}"
+    destination = engine_dir / relative
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with destination.open("xb") as handle:
+            handle.write(raw)
+            handle.flush()
+            os.fsync(handle.fileno())
+    except FileExistsError:
+        if not destination.is_file() or sha256_bytes(destination.read_bytes()) != digest:
+            raise ResearchRunError("existing provider-response cache entry failed its content hash")
+    except OSError as error:
+        raise ResearchRunError(f"cannot retain provider response locally: {error}") from error
+    return {
+        "provider_response_artifact_path": relative.as_posix(),
+        "provider_response_bytes_retained": len(raw),
+        "provider_response_sha256_retained": digest
     }
 
 
@@ -435,17 +462,23 @@ def discover_sources(engine_dir: Path, query: str, domain: str, provider: str,
             try:
                 if name == "crossref":
                     report = adapter.discover_crossref_sources(query, page=1, page_size=page_size)
-                    summaries.append(_provider_summary(report))
+                    raw_response = bytes.fromhex(report.get("provider_response_raw_hex", ""))
+                    retained = persist_provider_response(engine_dir, "CROSSREF", raw_response, "application/json")
+                    summaries.append({**_provider_summary(report), **retained})
                     for row in report.get("records", []):
                         row["abstract"] = clean_markup(row.pop("abstract_raw", ""))
                     records.extend(report.get("records", []))
                 elif name == "europe-pmc":
                     report = adapter.discover_sources(query, page=1, page_size=page_size)
-                    summaries.append(_provider_summary(report))
+                    raw_response = bytes.fromhex(report.get("provider_response_raw_hex", ""))
+                    retained = persist_provider_response(engine_dir, "EUROPE_PMC", raw_response, "application/json")
+                    summaries.append({**_provider_summary(report), **retained})
                     records.extend(report.get("records", []))
                 elif name == "arxiv":
                     report = _fetch_arxiv(query, page_size)
-                    summaries.append({k: v for k, v in report.items() if k != "records"})
+                    raw_response = report.pop("_provider_response_raw")
+                    retained = persist_provider_response(engine_dir, "ARXIV", raw_response, "application/atom+xml")
+                    summaries.append({**{k: v for k, v in report.items() if k != "records"}, **retained})
                     records.extend(report.get("records", []))
             except Exception as error:
                 warnings.append(f"{name.upper()}_DISCOVERY_FAILED: {error}")
@@ -468,7 +501,7 @@ def search_local_corpus(engine_dir: Path, query: str, limit: int) -> tuple[list[
     clauses = " OR ".join(["lower(chunk_text) LIKE ?"] * len(terms))
     params = [f"%{term}%" for term in terms] + [min(limit, 25)]
     try:
-        connection = sqlite3.connect(f"file:{database}?mode=ro", uri=True, timeout=5)
+        connection = sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True, timeout=5)
         connection.row_factory = sqlite3.Row
         try:
             rows = connection.execute(
@@ -487,6 +520,14 @@ def search_local_corpus(engine_dir: Path, query: str, limit: int) -> tuple[list[
         text = str(row["chunk_text"])
         digest = sha256_bytes(text.encode("utf-8"))
         if digest != row["chunk_sha256"]:
+            continue
+        if row["license"] not in {"CC0-1.0", "PUBLIC-DOMAIN", "PUBLIC-DOMAIN-MARK-1.0"}:
+            continue
+        if row["epistemic_status"] != "INGESTED_UNVERIFIED":
+            continue
+        if row["text_verification_status"] not in {
+            "TRANSCRIPTION_UNVERIFIED", "TRANSCRIPTION_NOT_VERIFIED", "OCR_UNVERIFIED"
+        }:
             continue
         source_url = str(row["source_url"] or "")
         if not source_url.startswith("https://"):
@@ -554,7 +595,7 @@ def deduplicate_sources(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return list(selected.values())
 
 
-def acquire_europe_pmc_full_text(record: dict[str, Any], adapter: Any) -> tuple[str | None, dict[str, Any]]:
+def acquire_europe_pmc_full_text(record: dict[str, Any], adapter: Any, engine_dir: Path) -> tuple[str | None, dict[str, Any]]:
     pmcid = str(record.get("pmcid") or "").strip().upper()
     doi = str(record.get("doi") or "").strip()
     pmid = str(record.get("pmid") or "").strip()
@@ -569,6 +610,20 @@ def acquire_europe_pmc_full_text(record: dict[str, Any], adapter: Any) -> tuple[
     xml_url = f"{adapter.API_ROOT}/{pmcid}/fullTextXML"
     raw_xml = adapter.http_get(xml_url, accept="application/xml, text/xml", max_bytes=adapter.MAX_ARTIFACT_BYTES)
     extracted, identity, rights = adapter.extract_jats_text(raw_xml)
+    raw_xml_digest = sha256_bytes(raw_xml)
+    raw_xml_path = Path(".mizan") / "research-source-cache" / f"{raw_xml_digest}.jats.xml"
+    raw_xml_destination = engine_dir / raw_xml_path
+    raw_xml_destination.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with raw_xml_destination.open("xb") as handle:
+            handle.write(raw_xml)
+            handle.flush()
+            os.fsync(handle.fileno())
+    except FileExistsError:
+        if not raw_xml_destination.is_file() or sha256_bytes(raw_xml_destination.read_bytes()) != raw_xml_digest:
+            raise ResearchRunError("existing JATS artifact cache entry failed its content hash")
+    except OSError as error:
+        raise ResearchRunError(f"cannot retain original JATS source bytes: {error}") from error
     normalized_identity = {key: value.strip() for key, value in identity.items()}
     if normalized_identity.get("pmc", "").upper() != pmcid:
         raise ResearchRunError("Europe PMC JATS PMCID does not match the discovered record")
@@ -578,7 +633,8 @@ def acquire_europe_pmc_full_text(record: dict[str, Any], adapter: Any) -> tuple[
         raise ResearchRunError("Europe PMC JATS PMID does not match the discovered record")
     return extracted, {
         "status": "FULL_TEXT_ACQUIRED_REUSE_LICENSE_VERIFIED",
-        "artifact_sha256": sha256_bytes(raw_xml),
+        "artifact_sha256": raw_xml_digest,
+        "source_xml_artifact_path": raw_xml_path.as_posix(),
         "extracted_text_sha256": sha256_bytes(extracted.encode("utf-8")),
         "license_id": rights["license_id"],
         "license_url": rights["license_url"],
@@ -622,18 +678,19 @@ def persist_rights_cleared_text(engine_dir: Path, source_id: str, text: str,
     return result
 
 
-def source_text_for_analysis(record: dict[str, Any], adapter: Any | None) -> tuple[str, dict[str, Any]]:
+def source_text_for_analysis(record: dict[str, Any], adapter: Any | None, engine_dir: Path) -> tuple[str, dict[str, Any]]:
     local_text = record.get("local_text")
     if isinstance(local_text, str) and local_text:
         return local_text[:MAX_SOURCE_TEXT_CHARS], {
-            "status": "LOCAL_CORPUS_CHUNK_HASH_VERIFIED",
+            "status": "LOCAL_CHUNK_SHA256_MATCH_TEXT_UNVERIFIED",
             "artifact_sha256": record.get("local_chunk_sha256"),
             "license": record.get("licence_verification"),
-            "text_verification_status": record.get("text_verification_status")
+            "text_verification_status": record.get("text_verification_status"),
+            "source_origin_verification": "PINNED_SOURCE_MANIFEST_RETAINED_BY_CORPUS_INGESTION"
         }
     if adapter is not None and record.get("provider") == "EUROPE_PMC":
         try:
-            text, acquisition = acquire_europe_pmc_full_text(record, adapter)
+            text, acquisition = acquire_europe_pmc_full_text(record, adapter, engine_dir)
             if text:
                 return text[:MAX_SOURCE_TEXT_CHARS], acquisition
             return str(record.get("abstract") or "")[:MAX_SOURCE_TEXT_CHARS], acquisition
@@ -956,7 +1013,7 @@ def run_research(question: str, engine_dir: Path, domain: str = "auto",
     for record in records:
         source_id = str(record.get("source_id") or "").strip()
         title = str(record.get("title") or "").strip()
-        source_text, acquisition = source_text_for_analysis(record, adapter)
+        source_text, acquisition = source_text_for_analysis(record, adapter, engine_dir)
         acquisition = persist_rights_cleared_text(engine_dir, source_id, source_text, acquisition)
         if acquisition.get("status") == "FULL_TEXT_ACQUIRED_REUSE_LICENSE_VERIFIED":
             full_text_count += 1
@@ -1001,7 +1058,7 @@ def run_research(question: str, engine_dir: Path, domain: str = "auto",
             "source_authentication_status": acquisition.get("source_authentication_status", "NOT_INDEPENDENTLY_AUTHENTICATED_BY_MIZAN"),
             "extraction_fidelity_status": acquisition.get("extraction_fidelity_status", "NOT_INDEPENDENTLY_VERIFIED"),
             "analysis_text_basis": "LICENSE_VERIFIED_FULL_TEXT" if acquisition.get("status") == "FULL_TEXT_ACQUIRED_REUSE_LICENSE_VERIFIED" else (
-                "HASH_VERIFIED_LOCAL_CORPUS_CHUNK" if acquisition.get("status") == "LOCAL_CORPUS_CHUNK_HASH_VERIFIED" else "ABSTRACT_OR_METADATA_ONLY"
+                "HASH_MATCHED_LOCAL_CHUNK_TEXT_UNVERIFIED" if acquisition.get("status") == "LOCAL_CHUNK_SHA256_MATCH_TEXT_UNVERIFIED" else "ABSTRACT_OR_METADATA_ONLY"
             ),
             "screening": {k: decision[k] for k in ("decision", "relevance_reason", "study_design", "population_or_system", "methods_summary", "limitations", "uncertainties", "rejected_model_findings")},
             "finding_ids": [row["finding_id"] for row in decision["findings"]]
