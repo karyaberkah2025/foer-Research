@@ -1444,6 +1444,11 @@ def run_research(question: str, engine_dir: Path, domain: str = "auto",
             "rights_verification": acquisition,
             "source_authentication_status": acquisition.get("source_authentication_status", "NOT_INDEPENDENTLY_AUTHENTICATED_BY_MIZAN"),
             "extraction_fidelity_status": acquisition.get("extraction_fidelity_status", "NOT_INDEPENDENTLY_VERIFIED"),
+            "local_chunk_id": record.get("local_chunk_id"),
+            "local_chunk_sha256": record.get("local_chunk_sha256"),
+            "local_corpus_epistemic_status": record.get("epistemic_status"),
+            "text_verification_status": record.get("text_verification_status"),
+            "source_class": record.get("source_class"),
             "analysis_text_basis": "LICENSE_VERIFIED_FULL_TEXT" if acquisition.get("status") == "FULL_TEXT_ACQUIRED_REUSE_LICENSE_VERIFIED" else (
                 "HASH_MATCHED_LOCAL_CHUNK_TEXT_UNVERIFIED" if acquisition.get("status") == "LOCAL_CHUNK_SHA256_MATCH_TEXT_UNVERIFIED" else "ABSTRACT_OR_METADATA_ONLY"
             ),
