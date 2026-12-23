@@ -154,7 +154,7 @@ class AutonomousResearchTests(unittest.TestCase):
         connection.execute("INSERT INTO knowledge_chunks VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)", (
             "chunk-1", "src-1", "Author", "TAHAQQIQ", "Physics treatise", "p. 4",
             text, digest, "CC0-1.0", "https://example.org/source", "PRIMARY_TEXT",
-            "TRANSCRIPTION_VERIFIED", "HASH_VERIFIED"
+            "TRANSCRIPTION_UNVERIFIED", "HASH_MATCHED_BUT_TRANSCRIPTION_UNVERIFIED"
         ))
         connection.execute("INSERT INTO knowledge_chunks VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)", (
             "chunk-2", "src-2", "Author", "TAHAQQIQ", "Tampered text", "p. 5",
@@ -166,6 +166,62 @@ class AutonomousResearchTests(unittest.TestCase):
         rows, warning = research.search_local_corpus(self.root, "Fourier analysis", 10)
         self.assertIsNone(warning)
         self.assertEqual([row["local_chunk_id"] for row in rows], ["chunk-1"])
+
+
+    def test_provider_response_retention_is_content_addressed_and_verifiable(self):
+        raw = b'{"message":{"total-results":1,"items":[]}}'
+        details = research.persist_provider_response(self.root, "CROSSREF", raw, "application/json")
+        retained = self.root / details["provider_response_artifact_path"]
+        self.assertEqual(retained.read_bytes(), raw)
+        self.assertEqual(details["provider_response_sha256_retained"], hashlib.sha256(raw).hexdigest())
+        repeated = research.persist_provider_response(self.root, "CROSSREF", raw, "application/json")
+        self.assertEqual(repeated, details)
+        retained.write_bytes(b"tampered")
+        with self.assertRaisesRegex(research.ResearchRunError, "failed its content hash"):
+            research.persist_provider_response(self.root, "CROSSREF", raw, "application/json")
+
+    def test_rights_cleared_text_cache_requires_allowlisted_license_and_preserves_bytes(self):
+        source_text = "Licensed full text retained exactly as received after rights verification."
+        rights = {
+            "status": "FULL_TEXT_ACQUIRED_REUSE_LICENSE_VERIFIED",
+            "license_id": "CC-BY-4.0"
+        }
+        details = research.persist_rights_cleared_text(self.root, "source-1", source_text, rights)
+        target = self.root / details["retained_text_path"]
+        self.assertEqual(target.read_text(encoding="utf-8"), source_text)
+        self.assertEqual(details["retained_text_sha256"], hashlib.sha256(source_text.encode()).hexdigest())
+        with self.assertRaisesRegex(research.ResearchRunError, "allowlisted reuse licence"):
+            research.persist_rights_cleared_text(self.root, "source-2", source_text, {
+                "status": "FULL_TEXT_ACQUIRED_REUSE_LICENSE_VERIFIED",
+                "license_id": "CC-BY-NC-SA-4.0"
+            })
+
+    def test_local_corpus_text_is_marked_unverified_even_when_chunk_hash_matches(self):
+        db_dir = self.root / ".mizan"
+        db_dir.mkdir()
+        db = db_dir / "knowledge.sqlite3"
+        connection = sqlite3.connect(db)
+        connection.execute("""CREATE TABLE knowledge_chunks (
+            chunk_id TEXT, source_id TEXT, scholar TEXT, methodology_module TEXT,
+            work TEXT, page_or_folio TEXT, chunk_text TEXT, chunk_sha256 TEXT,
+            license TEXT, source_url TEXT, evidence_type TEXT, epistemic_status TEXT,
+            text_verification_status TEXT)""")
+        text = "This chunk has a valid checksum but the underlying transcription is not verified."
+        connection.execute("INSERT INTO knowledge_chunks VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)", (
+            "chunk-1", "src-1", "Author", "TAHAQQIQ", "Treatise", "folio 1",
+            text, hashlib.sha256(text.encode()).hexdigest(), "CC0-1.0",
+            "https://example.org/source", "TRANSCRIPTION_UNVERIFIED",
+            "INGESTED_UNVERIFIED", "TRANSCRIPTION_UNVERIFIED"
+        ))
+        connection.commit()
+        connection.close()
+        rows, warning = research.search_local_corpus(self.root, "transcription verified", 5)
+        self.assertIsNone(warning)
+        self.assertEqual(len(rows), 1)
+        analyzed_text, provenance = research.source_text_for_analysis(rows[0], None, self.root)
+        self.assertEqual(analyzed_text, text)
+        self.assertEqual(provenance["status"], "LOCAL_CHUNK_SHA256_MATCH_TEXT_UNVERIFIED")
+        self.assertEqual(provenance["text_verification_status"], "TRANSCRIPTION_UNVERIFIED")
 
     def test_run_research_integrates_screening_extraction_synthesis_and_dossier(self):
         source_id = "CROSSREF:DOI:10.1234/example"
@@ -239,6 +295,12 @@ class AutonomousResearchTests(unittest.TestCase):
         self.assertEqual(report["synthesis"]["falsification_tests"][0]["execution_status"], "PROPOSED_NOT_EXECUTED")
         self.assertFalse(report["model_runtime"]["cloud_fallback_used"])
         self.assertEqual(report["dossier_input"]["evidence"][0]["source_id"], source_id)
+        self.assertIsNone(report["dossier_input"]["source_package"])
+        self.assertIsNone(report["dossier_input"]["source_report_sha256"])
+        self.assertIsNone(report["dossier_input"]["bridge_sha256"])
+        self.assertIsNone(report["dossier_input"]["candidate_count"])
+        self.assertIn("# MIZAN Research Report", report["human_readable_report"])
+        self.assertIn("Exact source quote", report["human_readable_report"])
         self.assertEqual(report["epistemic_boundaries"][0].startswith("Search results reflect"), True)
         report_digest = report.pop("report_sha256")
         self.assertEqual(report_digest, hashlib.sha256(research.canonical_json_bytes(report)).hexdigest())
