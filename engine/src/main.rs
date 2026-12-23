@@ -1487,6 +1487,20 @@ mod source_discovery_tests {
     }
 
     #[test]
+    fn accepts_a_valid_zero_result_report_without_claiming_no_research_exists() {
+        let response = br#"{"hitCount":0,"resultList":{"result":[]}}"#;
+        let mut report: Value = serde_json::from_str(&fixture("europe-pmc","rare disease research",response)).unwrap();
+        report["status"] = json!("NO_RESULTS");
+        report["returned_count"] = json!(0);
+        report["records"] = json!([]);
+        let validated = validate_source_discovery_report(
+            &report.to_string(), "europe-pmc", "rare disease research", 1, 25
+        ).unwrap();
+        assert_eq!(validated["status"], "NO_RESULTS");
+        assert_eq!(validated["returned_count"], 0);
+    }
+
+    #[test]
     fn rejects_source_discovery_parsed_payload_query_and_provider_mismatch() {
         let response = br#"{"hitCount":1}"#;
         let original = fixture("europe-pmc","cancer research",response);
