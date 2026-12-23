@@ -948,6 +948,109 @@ def _capability_inventory(domain: str, registry: dict[str, Any], engine_dir: Pat
     }
 
 
+def render_human_readable_report(report: dict[str, Any]) -> str:
+    lines = [
+        "# MIZAN Research Report",
+        "",
+        f"**Question:** {report.get('research_question', '')}",
+        f"**Domain:** {report.get('domain', {}).get('domain_label', report.get('domain', {}).get('domain_id', 'UNKNOWN'))}",
+        f"**Run status:** {report.get('status', 'UNKNOWN')}",
+        f"**Generated:** {report.get('created_at_utc', 'NOT_RECORDED')}",
+        "",
+        "## Research execution",
+        f"- Local inference model: {report.get('model_runtime', {}).get('model', 'UNKNOWN')}",
+        f"- Provider discovery: {', '.join(report.get('execution', {}).get('provider_apis_used', [])) or 'not used'}",
+        f"- Sources discovered: {report.get('execution', {}).get('source_count_discovered', 0)}",
+        f"- Sources included after model screening: {report.get('execution', {}).get('source_count_included', 0)}",
+        f"- Sources excluded: {report.get('execution', {}).get('source_count_excluded', 0)}",
+        f"- Unclear screening outcomes: {report.get('execution', {}).get('source_count_unclear', 0)}",
+        f"- Rights-verified full texts: {report.get('execution', {}).get('full_text_count_rights_verified', 0)}",
+        f"- Source-anchored findings: {report.get('execution', {}).get('extracted_finding_count', 0)}",
+        "",
+        "## Scope",
+        report.get("research_brief", {}).get("scope", "NOT_REPORTED"),
+        "",
+        "## Sources",
+    ]
+    sources = report.get("sources", [])
+    if not sources:
+        lines.append("No usable source records were returned for this run.")
+    for source in sources:
+        decision = source.get("screening", {}).get("decision", "UNKNOWN")
+        lines.extend([
+            "",
+            f"### {source.get('title') or 'Untitled source'}",
+            f"- Source ID: {source.get('source_id', 'UNKNOWN')}",
+            f"- Provider: {source.get('provider', 'UNKNOWN')}",
+            f"- Authors: {', '.join(source.get('authors', [])) or 'NOT_REPORTED'}",
+            f"- Publication date: {source.get('publication_date') or 'NOT_REPORTED'}",
+            f"- DOI: {source.get('doi') or 'NOT_REPORTED'}",
+            f"- Screening: **{decision}** — {source.get('screening', {}).get('relevance_reason', 'NOT_REPORTED')}",
+            f"- Text basis: {source.get('analysis_text_basis', 'UNKNOWN')}",
+            f"- Rights/authentication: {source.get('rights_verification', {}).get('status', 'NOT_VERIFIED')}; publisher authenticity: {source.get('source_authentication_status', 'NOT_INDEPENDENTLY_AUTHENTICATED_BY_MIZAN')}",
+            f"- URL: {source.get('url') or 'NOT_REPORTED'}",
+        ])
+    lines.extend(["", "## Extracted findings"])
+    findings = report.get("findings", [])
+    if not findings:
+        lines.append("No source-anchored findings passed exact-quotation verification.")
+    for item in findings:
+        lines.extend([
+            "",
+            f"### {item.get('finding_id', 'UNKNOWN')}: {item.get('claim', '')}",
+            f"- Relation to question: {item.get('relation_to_question', 'INCONCLUSIVE')}",
+            f"- Source ID: {item.get('source_id', 'UNKNOWN')}",
+            f"- Location: {item.get('location', 'LOCATION_NOT_REPORTED')}",
+            f"- Exact source quote (≤25 words): “{item.get('quote', '')}”",
+        ])
+    synthesis = report.get("synthesis", {})
+    lines.extend(["", "## Evidence synthesis", synthesis.get("synthesis_summary", "No synthesis summary was produced.")])
+    lines.extend(["", "## Hypotheses"])
+    hypotheses = synthesis.get("hypotheses", [])
+    if not hypotheses:
+        lines.append("No hypothesis was generated in this run.")
+    for item in hypotheses:
+        lines.extend([
+            "",
+            f"### {item.get('hypothesis_id', 'UNKNOWN')}: {item.get('statement', '')}",
+            f"- Mechanism: {item.get('mechanism') or 'NOT_ESTABLISHED'}",
+            f"- Supporting finding IDs: {', '.join(item.get('supporting_finding_ids', [])) or 'NONE'}",
+            f"- Refuting finding IDs: {', '.join(item.get('refuting_finding_ids', [])) or 'NONE'}",
+            f"- Premises: {'; '.join(item.get('premises', [])) or 'NOT_REPORTED'}",
+        ])
+    lines.extend(["", "## Contradictions and evidence gaps"])
+    for item in synthesis.get("contradictions", []):
+        lines.append(f"- Contradiction: {item}")
+    for item in synthesis.get("evidence_gaps", []):
+        lines.append(f"- Evidence gap: {item}")
+    lines.extend(["", "## Proposed falsification tests"])
+    tests = synthesis.get("falsification_tests", [])
+    if not tests:
+        lines.append("No falsification test was proposed.")
+    for item in tests:
+        lines.extend([
+            "",
+            f"### {item.get('test_id', 'UNKNOWN')} — {item.get('hypothesis_id', 'UNKNOWN')}",
+            f"- Condition: {item.get('condition', '')}",
+            f"- Observable measure: {item.get('observable_measure', '')}",
+            f"- Comparator: {item.get('comparator', '')}",
+            f"- Refutation condition: {item.get('refutation_condition', '')}",
+            "- Execution status: **PROPOSED_NOT_EXECUTED**",
+        ])
+    lines.extend(["", "## Warnings and epistemic boundaries"])
+    for item in report.get("warnings", []):
+        lines.append(f"- {item}")
+    for item in report.get("epistemic_boundaries", []):
+        lines.append(f"- {item}")
+    lines.extend([
+        "",
+        f"**Execution boundary:** {report.get('execution_boundary', EXECUTION_BOUNDARY)}",
+        "",
+        "This report is a research aid. It does not establish scientific truth, theorem novelty, clinical efficacy or safety, and it does not perform a physical experiment or patient intervention.",
+    ])
+    return "\n".join(lines) + "\n"
+
+
 def run_research(question: str, engine_dir: Path, domain: str = "auto",
                  provider: str = "auto", limit: int = DEFAULT_RESEARCH_SOURCES,
                  offline: bool = False,
@@ -1131,6 +1234,7 @@ def run_research(question: str, engine_dir: Path, domain: str = "auto",
         ],
         "execution_boundary": EXECUTION_BOUNDARY
     }
+    report["human_readable_report"] = render_human_readable_report(report)
     report["report_sha256"] = sha256_bytes(canonical_json_bytes(report))
     return report
 
