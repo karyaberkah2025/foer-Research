@@ -451,7 +451,7 @@ impl Ledger {
         if manifest.methodology_module != expected_module {
             return Err("scholar-to-methodology module mapping mismatch".into());
         }
-        if !["CC0-1.0", "PUBLIC-DOMAIN", "PUBLIC-DOMAIN-MARK-1.0"].contains(&manifest.license.as_str()) {
+        if !["CC0-1.0", "PUBLIC-DOMAIN"].contains(&manifest.license.as_str()) {
             return Err("corpus license is not approved for commercial-use ingestion".into());
         }
         if manifest.source_id.trim().is_empty() || manifest.work.trim().is_empty()
