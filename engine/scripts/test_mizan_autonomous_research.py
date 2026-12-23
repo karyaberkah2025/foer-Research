@@ -51,6 +51,39 @@ class AutonomousResearchTests(unittest.TestCase):
                        "chemistry", "physics", "computer_science"):
             self.assertEqual(research.resolve_domain(domain, registry), domain)
 
+
+    def test_long_source_analysis_uses_distributed_windows_and_records_coverage(self):
+        document = "\n".join(
+            f"PARAGRAPH-{index:04d}: " + ("A measured observation and scientific context. " * 24)
+            for index in range(800)
+        )
+        result = research.build_analysis_context(document)
+        self.assertGreater(len(document), research.ANALYSIS_WINDOW_CHARS * research.MAX_ANALYSIS_WINDOWS)
+        self.assertEqual(result["window_count"], research.MAX_ANALYSIS_WINDOWS)
+        self.assertGreater(result["coverage_ratio"], 0.1)
+        self.assertLessEqual(result["coverage_ratio"], 1.0)
+        self.assertIn("PARAGRAPH-0000", result["text"])
+        self.assertIn("PARAGRAPH-0799", result["text"])
+        self.assertEqual(result["source_document_chars"], min(len(document), research.MAX_SOURCE_DOCUMENT_CHARS))
+        self.assertLessEqual(result["analysis_chars"], research.MAX_ANALYSIS_WINDOWS * (research.ANALYSIS_WINDOW_CHARS + 150))
+
+    def test_local_ollama_redirect_cannot_escape_loopback_origin(self):
+        handler = research._LocalOllamaRedirectHandler("127.0.0.1")
+        request = research.urllib.request.Request("http://127.0.0.1:11434/api/chat")
+        accepted = handler.redirect_request(
+            request, None, 307, "Temporary Redirect", {},
+            "http://127.0.0.1:11434/api/chat/v1"
+        )
+        self.assertEqual(accepted.full_url, "http://127.0.0.1:11434/api/chat/v1")
+        for target in (
+            "https://127.0.0.1:11434/api/chat",
+            "http://example.com:11434/api/chat",
+            "http://192.168.1.5:11434/api/chat",
+            "http://127.0.0.1:8080/api/chat",
+        ):
+            with self.subTest(target=target), self.assertRaises(research.ResearchRunError):
+                handler.redirect_request(request, None, 307, "Temporary Redirect", {}, target)
+
     def test_remote_or_cloud_model_endpoint_is_rejected(self):
         for endpoint in (
             "https://ollama.com",
