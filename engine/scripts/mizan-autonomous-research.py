@@ -1074,6 +1074,22 @@ def render_human_readable_report(report: dict[str, Any]) -> str:
             f"- Refuting finding IDs: {', '.join(item.get('refuting_finding_ids', [])) or 'NONE'}",
             f"- Premises: {'; '.join(item.get('premises', [])) or 'NOT_REPORTED'}",
         ])
+    formalization = report.get("mathematical_formalization", {})
+    lines.extend(["", "## Mathematical formalization"])
+    lines.append(f"Formalization status: {formalization.get('status', 'NOT_REPORTED')}")
+    if not formalization.get("results"):
+        lines.append(formalization.get("not_formalized_reason", "No mathematical proposition was formally submitted in this run."))
+    for item in formalization.get("results", []):
+        lines.extend([
+            "",
+            f"### {item.get('problem_id', 'UNKNOWN')}",
+            f"- Exact Lean proposition: {item.get('statement', '')}",
+            f"- Kernel proof-search status: {item.get('status', 'UNKNOWN')}",
+            f"- Tactic strategy: {item.get('proof_strategy') or 'NONE_SUCCEEDED'}",
+            f"- Axiom dependencies: {', '.join(item.get('axiom_dependencies', [])) or 'NOT_ESTABLISHED'}",
+            f"- Related hypotheses: {', '.join(item.get('related_hypothesis_ids', [])) or 'NONE'}",
+            f"- Novelty: {item.get('novelty_status', 'NOT_ESTABLISHED')}",
+        ])
     lines.extend(["", "## Contradictions and evidence gaps"])
     for item in synthesis.get("contradictions", []):
         lines.append(f"- Contradiction: {item}")
@@ -1111,16 +1127,6 @@ def run_mathematical_formalization(engine_dir: Path, model: dict[str, Any],
                                      brief: dict[str, Any], findings: list[dict[str, Any]],
                                      synthesis: dict[str, Any],
                                      call: Callable[..., dict[str, Any]]) -> dict[str, Any]:
-    if brief.get("domain_id") != "mathematics":
-        return {
-            "status": "NOT_APPLICABLE_TO_SELECTED_DOMAIN",
-            "input_problem_count": 0,
-            "formally_proven_count": 0,
-            "proof_search_exhausted_count": 0,
-            "unknown_count": 0,
-            "results": [],
-            "novelty_status": "NOT_ESTABLISHED"
-        }
     payload = {
         "research_question": brief["normalized_question"],
         "research_scope": brief["scope"],
@@ -1196,11 +1202,12 @@ def run_mathematical_formalization(engine_dir: Path, model: dict[str, Any],
         result = math_module.run_discovery(problems, engine_dir, output_path)
         for row in result.get("results", []):
             row.update(relationships.get(row.get("problem_id"), {}))
-        result["status"] = (
-            "FORMAL_PROOF_SEARCH_COMPLETED"
-            if result.get("unknown_count") == 0
-            else "FORMAL_PROOF_SEARCH_PARTIAL_OR_UNKNOWN"
-        )
+        if result.get("unknown_count", 0) > 0:
+            result["status"] = "FORMAL_PROOF_SEARCH_PARTIAL_OR_UNKNOWN"
+        elif result.get("formally_proven_count", 0) > 0:
+            result["status"] = "FORMAL_PROOF_SEARCH_COMPLETED"
+        else:
+            result["status"] = "FORMAL_PROOF_SEARCH_EXHAUSTED"
         result["artifact_path"] = output_path.relative_to(engine_dir).as_posix()
         result["novelty_status"] = "NOT_ESTABLISHED_LIBRARY_OR_LITERATURE_NOVELTY_NOT_CHECKED"
         result["proof_scope"] = "LEAN_KERNEL_CHECKED_EXACT_PROPOSITION_WITH_BOUNDED_TACTIC_PORTFOLIO"
@@ -1386,7 +1393,10 @@ def run_research(question: str, engine_dir: Path, domain: str = "auto",
             "full_text_count_rights_verified": full_text_count,
             "extracted_finding_count": len(findings),
             "falsification_tests_proposed": len(synthesis["falsification_tests"]),
-            "falsification_tests_executed": 0
+            "falsification_tests_executed": 0,
+            "mathematical_formalization_status": mathematical_formalization.get("status"),
+            "mathematical_propositions_proposed": mathematical_formalization.get("input_problem_count", 0),
+            "mathematical_propositions_formally_proven": mathematical_formalization.get("formally_proven_count", 0)
         },
         "provider_provenance": provider_summaries,
         "sources": processed_sources,
