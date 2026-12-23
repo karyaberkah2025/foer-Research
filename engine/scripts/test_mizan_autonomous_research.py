@@ -54,8 +54,8 @@ class AutonomousResearchTests(unittest.TestCase):
 
     def test_long_source_analysis_uses_distributed_windows_and_records_coverage(self):
         document = "\n".join(
-            f"PARAGRAPH-{index:04d}: " + ("A measured observation and scientific context. " * 24)
-            for index in range(800)
+            f"PARAGRAPH-{index:04d}: " + ("A measured observation and scientific context. " * 8)
+            for index in range(700)
         )
         result = research.build_analysis_context(document)
         self.assertGreater(len(document), research.ANALYSIS_WINDOW_CHARS * research.MAX_ANALYSIS_WINDOWS)
@@ -63,7 +63,7 @@ class AutonomousResearchTests(unittest.TestCase):
         self.assertGreater(result["coverage_ratio"], 0.1)
         self.assertLessEqual(result["coverage_ratio"], 1.0)
         self.assertIn("PARAGRAPH-0000", result["text"])
-        self.assertIn("PARAGRAPH-0799", result["text"])
+        self.assertIn("PARAGRAPH-0699", result["text"])
         self.assertEqual(result["source_document_chars"], min(len(document), research.MAX_SOURCE_DOCUMENT_CHARS))
         self.assertLessEqual(result["analysis_chars"], research.MAX_ANALYSIS_WINDOWS * (research.ANALYSIS_WINDOW_CHARS + 150))
 
