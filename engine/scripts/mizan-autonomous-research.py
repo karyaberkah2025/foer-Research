@@ -229,6 +229,23 @@ def _local_endpoint(base_url: str) -> str:
     return f"http://{host}:11434"
 
 
+class _LocalOllamaRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def __init__(self, expected_host: str):
+        super().__init__()
+        self.expected_host = expected_host
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        target = urllib.parse.urlparse(newurl)
+        try:
+            port = target.port
+        except ValueError as error:
+            raise ResearchRunError("local Ollama redirect contains an invalid port") from error
+        if (target.scheme != "http" or target.hostname != self.expected_host
+                or target.username or target.password or port not in (None, 11434)):
+            raise ResearchRunError("local Ollama redirect escaped its original loopback origin")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 def _ollama_request(base_url: str, path: str, payload: dict[str, Any] | None = None,
                     timeout_seconds: int = 30) -> dict[str, Any]:
     url = base_url + path
@@ -239,7 +256,12 @@ def _ollama_request(base_url: str, path: str, payload: dict[str, Any] | None = N
         method="GET" if payload is None else "POST"
     )
     try:
-        with urllib.request.urlopen(request, timeout=timeout_seconds) as response:
+        host = urllib.parse.urlparse(base_url).hostname
+        opener = urllib.request.build_opener(
+            urllib.request.ProxyHandler({}),
+            _LocalOllamaRedirectHandler(host or "")
+        )
+        with opener.open(request, timeout=timeout_seconds) as response:
             raw = response.read(4 * 1024 * 1024 + 1)
     except (urllib.error.URLError, TimeoutError, OSError) as error:
         raise ResearchRunError(f"local Ollama request failed at {path}: {error}") from error
