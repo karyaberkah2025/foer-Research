@@ -428,7 +428,7 @@ class AutonomousResearchTests(unittest.TestCase):
         self.assertEqual(report_digest, hashlib.sha256(research.canonical_json_bytes(report)).hexdigest())
 
     def test_local_corpus_dossier_link_uses_actual_ledger_chunk_and_keeps_unverified_claim_inconclusive(self):
-        chunk_id = "ledger-chunk-1"
+        chunk_id = "f" * 64
         chunk_sha = "d" * 64
         quote_sha = "e" * 64
         source = {
