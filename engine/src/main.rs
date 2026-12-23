@@ -2083,6 +2083,189 @@ mod source_discovery_tests {
     }
 }
 
+
+
+#[cfg(test)]
+mod autonomous_research_validation_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn valid_report() -> Value {
+        let mut report = json!({
+            "schema_id":"MIZAN-AUTONOMOUS-RESEARCH-RUN-v1",
+            "schema_version":1,
+            "status":"RESEARCH_EXPLORATION_COMPLETED_NO_VERIFIED_SOURCE_FINDINGS",
+            "research_question":"Does physical model X explain observation Y?",
+            "normalized_question":"Does physical model X explain observation Y?",
+            "domain":{"domain_id":"physics","domain_label":"Physics"},
+            "model_runtime":{
+                "backend":"OLLAMA_LOOPBACK",
+                "endpoint":"http://127.0.0.1:11434",
+                "model":"test-model",
+                "model_digest":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "server_version":"0.7.1",
+                "cloud_fallback_used":false,
+                "structured_output":true
+            },
+            "execution":{
+                "source_count_discovered":0,
+                "source_count_screened":0,
+                "source_count_included":0,
+                "source_count_excluded":0,
+                "source_count_unclear":0,
+                "full_text_count_rights_verified":0,
+                "extracted_finding_count":0,
+                "falsification_tests_proposed":0,
+                "falsification_tests_executed":0
+            },
+            "provider_provenance":[],
+            "sources":[],
+            "findings":[],
+            "synthesis":{
+                "synthesis_summary":"No verified source findings were available in this run.",
+                "hypotheses":[],
+                "contradictions":[],
+                "evidence_gaps":["No source evidence"],
+                "falsification_tests":[]
+            },
+            "mathematical_formalization":{
+                "status":"NO_FORMALIZABLE_CANDIDATE_PROPOSED",
+                "input_problem_count":0,
+                "formally_proven_count":0,
+                "proof_search_exhausted_count":0,
+                "unknown_count":0,
+                "results":[],
+                "novelty_status":"NOT_ESTABLISHED"
+            },
+            "human_readable_report":"# MIZAN Research Report\nNo verified source findings.",
+            "dossier_input":{},
+            "warnings":[],
+            "epistemic_boundaries":["A zero-result response is not proof of non-existence."],
+            "execution_boundary":"RESEARCH_ONLY_NO_AUTONOMOUS_WET_LAB_ANIMAL_OR_PATIENT_ACTION"
+        });
+        let digest = format!("{:x}", Sha256::digest(serde_json::to_vec(&report).unwrap()));
+        report["report_sha256"] = json!(digest);
+        report
+    }
+
+    fn recalculate_digest(report: &mut Value) {
+        report.as_object_mut().unwrap().remove("report_sha256");
+        let digest = format!("{:x}", Sha256::digest(serde_json::to_vec(report).unwrap()));
+        report["report_sha256"] = json!(digest);
+    }
+
+    #[test]
+    fn accepts_valid_empty_source_exploration_without_claiming_science_was_disproved() {
+        let report = valid_report();
+        let validated = validate_autonomous_research_report(
+            &report.to_string(),
+            "Does physical model X explain observation Y?",
+            "physics"
+        ).unwrap();
+        assert_eq!(validated["status"], "RESEARCH_EXPLORATION_COMPLETED_NO_VERIFIED_SOURCE_FINDINGS");
+        assert_eq!(validated["execution"]["source_count_discovered"], 0);
+    }
+
+    #[test]
+    fn rejects_cloud_or_non_loopback_inference_endpoint() {
+        for endpoint in ["https://api.example.com", "http://192.168.1.5:11434", "http://127.0.0.1:9000"] {
+            let mut report = valid_report();
+            report["model_runtime"]["endpoint"] = json!(endpoint);
+            recalculate_digest(&mut report);
+            let error = validate_autonomous_research_report(
+                &report.to_string(),
+                "Does physical model X explain observation Y?",
+                "physics"
+            ).unwrap_err();
+            assert!(error.contains("loopback-only"), "unexpected error for {endpoint}: {error}");
+        }
+    }
+
+    #[test]
+    fn rejects_source_screening_count_mismatch() {
+        let mut report = valid_report();
+        report["execution"]["source_count_included"] = json!(1);
+        recalculate_digest(&mut report);
+        let error = validate_autonomous_research_report(
+            &report.to_string(),
+            "Does physical model X explain observation Y?",
+            "physics"
+        ).unwrap_err();
+        assert!(error.contains("screening totals do not reconcile"));
+    }
+
+    #[test]
+    fn rejects_retired_approval_state_in_autonomous_report() {
+        let mut report = valid_report();
+        report["execution"]["human_review_status"] = json!("PENDING");
+        recalculate_digest(&mut report);
+        let error = validate_autonomous_research_report(
+            &report.to_string(),
+            "Does physical model X explain observation Y?",
+            "physics"
+        ).unwrap_err();
+        assert!(error.contains("retired approval field"));
+    }
+
+    #[test]
+    fn rejects_findings_when_source_was_not_screened_included() {
+        let mut report = valid_report();
+        report["status"] = json!("RESEARCH_ANALYSIS_COMPLETED_WITH_SOURCE_EVIDENCE");
+        report["execution"]["source_count_discovered"] = json!(1);
+        report["execution"]["source_count_screened"] = json!(1);
+        report["execution"]["source_count_unclear"] = json!(1);
+        report["execution"]["extracted_finding_count"] = json!(1);
+        report["sources"] = json!([{
+            "source_id":"source-1",
+            "url":"https://doi.org/10.1234/example",
+            "screening":{"decision":"UNCLEAR","relevance_reason":"not enough evidence"},
+            "analysis_text_sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "analysis_text_hash_scope":"EXACT_TRUNCATED_TEXT_SENT_TO_LOCAL_MODEL",
+            "analysis_text_chars":100,
+            "rights_verification":{"status":"ABSTRACT_OR_METADATA_ONLY"},
+            "analysis_text_basis":"ABSTRACT_OR_METADATA_ONLY",
+            "source_authentication_status":"NOT_INDEPENDENTLY_AUTHENTICATED_BY_MIZAN",
+            "finding_ids":["finding-1"]
+        }]);
+        let quote = "Observed outcome changed in this cohort.";
+        report["findings"] = json!([{
+            "finding_id":"finding-1",
+            "source_id":"source-1",
+            "claim":"The outcome changed.",
+            "quote":quote,
+            "quote_sha256":format!("{:x}",Sha256::digest(quote.as_bytes())),
+            "relation_to_question":"SUPPORTS"
+        }]);
+        recalculate_digest(&mut report);
+        let error = validate_autonomous_research_report(
+            &report.to_string(),
+            "Does physical model X explain observation Y?",
+            "physics"
+        ).unwrap_err();
+        assert!(error.contains("not screened INCLUDE"));
+    }
+
+    #[test]
+    fn rejects_mislabelled_provider_provenance() {
+        let mut report = valid_report();
+        report["provider_provenance"] = json!([{
+            "provider":"CROSSREF",
+            "response_sha256":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "response_bytes":12,
+            "provider_response_sha256_retained":"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "provider_response_bytes_retained":12,
+            "provider_response_artifact_path":".mizan/research-provider-responses/crossref-dddd.json"
+        }]);
+        recalculate_digest(&mut report);
+        let error = validate_autonomous_research_report(
+            &report.to_string(),
+            "Does physical model X explain observation Y?",
+            "physics"
+        ).unwrap_err();
+        assert!(error.contains("provider response digest was not retained consistently"));
+    }
+}
+
 fn print_usage() {
     println!("MIZAN — offline-first formal reasoning engine\n\
       Commands:\n\
