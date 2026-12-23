@@ -8,6 +8,7 @@ import json
 import sqlite3
 import tempfile
 import unittest
+from types import SimpleNamespace
 from pathlib import Path
 from unittest.mock import patch
 
@@ -342,6 +343,66 @@ class AutonomousResearchTests(unittest.TestCase):
         self.assertEqual(report["dossier_input"], {})
         self.assertFalse(any("NO_RESEARCH_EXISTS" in item for item in report["epistemic_boundaries"]))
 
+
+
+    def test_europe_pmc_jats_original_and_full_derived_text_are_retained_after_rights_checks(self):
+        source_text = "A full article paragraph retained after identity and reuse-rights validation. " * 20
+        raw_xml = b"<article><body><p>source bytes fixture</p></body></article>"
+        responses = [b'{"resultList":{"result":[{"pmcid":"PMC123","doi":"10.1234/example","pmid":"123","isOpenAccess":"Y"}]}}', raw_xml]
+        rights = {
+            "license_id": "CC-BY-4.0",
+            "license_url": "https://creativecommons.org/licenses/by/4.0/",
+            "reuse_obligations": "ATTRIBUTION",
+            "commercial_reuse_allowed": True,
+            "verification_status": "LICENSE_URL_AND_JATS_TEXT_MATCHED_ALLOWLIST"
+        }
+        adapter = SimpleNamespace(
+            API_ROOT="https://www.ebi.ac.uk/europepmc/webservices/rest",
+            MAX_METADATA_BYTES=2 * 1024 * 1024,
+            MAX_ARTIFACT_BYTES=32 * 1024 * 1024,
+            http_get=lambda *_args, **_kwargs: responses.pop(0),
+            _validate_metadata=lambda _metadata, _expected: {"verified": True},
+            extract_jats_text=lambda _raw: (
+                source_text,
+                {"pmc": "PMC123", "doi": "10.1234/example", "pmid": "123"},
+                rights
+            )
+        )
+        record = {
+            "source_id": "EUROPEPMC:MED:123",
+            "provider": "EUROPE_PMC",
+            "pmcid": "PMC123",
+            "doi": "10.1234/example",
+            "pmid": "123",
+            "open_access_flag": "REPORTED_OPEN_ACCESS"
+        }
+        extracted, acquisition = research.acquire_europe_pmc_full_text(record, adapter, self.root)
+        self.assertEqual(extracted, source_text)
+        source_xml_path = self.root / acquisition["source_xml_artifact_path"]
+        self.assertEqual(source_xml_path.read_bytes(), raw_xml)
+        retained = research.persist_rights_cleared_text(self.root, record["source_id"], extracted, acquisition)
+        retained_path = self.root / retained["retained_text_path"]
+        self.assertEqual(retained_path.read_text(encoding="utf-8"), source_text)
+        self.assertEqual(retained["retained_text_sha256"], hashlib.sha256(source_text.encode()).hexdigest())
+        self.assertEqual(retained["artifact_sha256"], hashlib.sha256(raw_xml).hexdigest())
+
+    def test_hypothesis_cannot_relabel_an_inconclusive_or_refuting_finding_as_support(self):
+        finding = {
+            "finding_id": "f1",
+            "relation_to_question": "INCONCLUSIVE"
+        }
+        with self.assertRaisesRegex(research.ResearchRunError, "non-supporting finding"):
+            research._validate_synthesis({
+                "synthesis_summary": "summary",
+                "hypotheses": [{
+                    "hypothesis_id": "h1", "statement": "Hypothesis H",
+                    "mechanism": "Unknown", "premises": [],
+                    "supporting_finding_ids": ["f1"], "refuting_finding_ids": []
+                }],
+                "contradictions": [], "evidence_gaps": [],
+                "falsification_tests": [], "next_research_steps": [],
+                "epistemic_limitations": []
+            }, [finding])
 
     def test_mathematical_formalization_uses_existing_lean_engine_and_binds_hypothesis(self):
         class FakeLoader:
