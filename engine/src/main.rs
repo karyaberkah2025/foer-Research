@@ -372,12 +372,26 @@ fn validate_autonomous_research_report(raw: &str, expected_question: &str, expec
         if !is_lower_hex_sha256(text_digest) {
             return Err(format!("source {source_id} has an invalid analysis-text digest"));
         }
-        if source.get("analysis_text_hash_scope").and_then(Value::as_str)
-            != Some("EXACT_TRUNCATED_TEXT_SENT_TO_LOCAL_MODEL") {
+        if !["EXACT_TRUNCATED_TEXT_SENT_TO_LOCAL_MODEL", "EXACT_WINDOWED_TEXT_SENT_TO_LOCAL_MODEL"]
+            .contains(&source.get("analysis_text_hash_scope").and_then(Value::as_str).unwrap_or("")) {
             return Err(format!("source {source_id} has an unknown model-text digest scope"));
         }
-        source.get("analysis_text_chars").and_then(Value::as_u64)
+        let analysis_chars = source.get("analysis_text_chars").and_then(Value::as_u64)
             .ok_or_else(|| format!("source {source_id} omits the analysis-text character count"))?;
+        if source.get("analysis_text_hash_scope").and_then(Value::as_str)
+            == Some("EXACT_WINDOWED_TEXT_SENT_TO_LOCAL_MODEL") {
+            let source_chars = source.get("source_document_chars_available").and_then(Value::as_u64)
+                .ok_or_else(|| format!("source {source_id} omits source_document_chars_available"))?;
+            let window_count = source.get("analysis_window_count").and_then(Value::as_u64)
+                .ok_or_else(|| format!("source {source_id} omits analysis_window_count"))?;
+            let coverage = source.get("analysis_text_coverage_ratio").and_then(Value::as_f64)
+                .ok_or_else(|| format!("source {source_id} omits analysis_text_coverage_ratio"))?;
+            if window_count > 6 || coverage < 0.0 || coverage > 1.0
+                || (source_chars == 0 && (window_count != 0 || analysis_chars != 0 || coverage != 0.0))
+                || (source_chars > 0 && (window_count == 0 || analysis_chars == 0 || coverage <= 0.0)) {
+                return Err(format!("source {source_id} has inconsistent text-window coverage metadata"));
+            }
+        }
 
         let rights = source.get("rights_verification").ok_or_else(|| format!("source {source_id} omits rights verification state"))?;
         let rights_status = rights.get("status").and_then(Value::as_str).unwrap_or("");
