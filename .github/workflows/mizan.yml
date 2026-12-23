@@ -854,6 +854,55 @@ jobs:
           print("Research dossier creation, four-method analysis, append-only persistence, and integrity verification passed without human review or signing")
           PY
 
+      - name: Verify autonomous research hands mathematical propositions to the Lean kernel
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import importlib.util
+          from pathlib import Path
+
+          script = Path("scripts/mizan-autonomous-research.py")
+          spec = importlib.util.spec_from_file_location("mizan_autonomous_research", script)
+          module = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(module)
+
+          def propose(*_args, **_kwargs):
+              return {
+                  "candidates": [{
+                      "problem_id": "autonomous-natural-self-divisibility",
+                      "domain": "number_theory",
+                      "statement": "∀ n : Nat, n ∣ n",
+                      "description": "Every natural number divides itself.",
+                      "related_hypothesis_ids": ["h-self-divisibility"],
+                      "related_finding_ids": []
+                  }],
+                  "not_formalized_reason": ""
+              }
+
+          result = module.run_mathematical_formalization(
+              Path.cwd(),
+              {"backend": "OLLAMA_LOOPBACK", "model": "ci-deterministic-fixture"},
+              {
+                  "domain_id": "mathematics",
+                  "normalized_question": "Can every natural number divide itself?",
+                  "scope": "Formalize a simple mathematical subclaim."
+              },
+              [],
+              {"hypotheses": [{
+                  "hypothesis_id": "h-self-divisibility",
+                  "statement": "Every natural number divides itself."
+              }]},
+              propose
+          )
+          assert result["status"] == "FORMAL_PROOF_SEARCH_COMPLETED", result
+          assert result["formally_proven_count"] == 1, result
+          assert result["results"][0]["status"] == "FORMALLY_PROVEN", result
+          assert result["novelty_status"] == "NOT_ESTABLISHED_LIBRARY_OR_LITERATURE_NOVELTY_NOT_CHECKED", result
+          assert result["results"][0]["related_hypothesis_ids"] == ["h-self-divisibility"]
+          print("Autonomous research → mathematical proposition → MIZAN Lean kernel proof-search integration passed.")
+          PY
+
       - name: Build optimized Rust release binary
         run: cargo build --release --locked
 
