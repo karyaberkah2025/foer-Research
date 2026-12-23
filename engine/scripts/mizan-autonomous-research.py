@@ -33,6 +33,10 @@ EXECUTION_BOUNDARY = "RESEARCH_ONLY_NO_AUTONOMOUS_WET_LAB_ANIMAL_OR_PATIENT_ACTI
 MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 MAX_REPORT_BYTES = 8 * 1024 * 1024
 MAX_SOURCE_TEXT_CHARS = 24_000
+MAX_SOURCE_DOCUMENT_CHARS = 500_000
+ANALYSIS_WINDOW_CHARS = 10_000
+ANALYSIS_WINDOW_OVERLAP = 500
+MAX_ANALYSIS_WINDOWS = 6
 MAX_SOURCE_QUOTE_WORDS = 25
 MAX_RESEARCH_SOURCES = 25
 DEFAULT_RESEARCH_SOURCES = 10
@@ -712,7 +716,7 @@ def persist_rights_cleared_text(engine_dir: Path, source_id: str, text: str,
 def source_text_for_analysis(record: dict[str, Any], adapter: Any | None, engine_dir: Path) -> tuple[str, dict[str, Any]]:
     local_text = record.get("local_text")
     if isinstance(local_text, str) and local_text:
-        return local_text[:MAX_SOURCE_TEXT_CHARS], {
+        return local_text, {
             "status": "LOCAL_CHUNK_SHA256_MATCH_TEXT_UNVERIFIED",
             "artifact_sha256": record.get("local_chunk_sha256"),
             "license": record.get("licence_verification"),
@@ -723,20 +727,20 @@ def source_text_for_analysis(record: dict[str, Any], adapter: Any | None, engine
         try:
             text, acquisition = acquire_europe_pmc_full_text(record, adapter, engine_dir)
             if text.strip():
-                return text, acquisition
+                return text[:MAX_SOURCE_DOCUMENT_CHARS], acquisition
             empty_text_acquisition = dict(acquisition)
             if empty_text_acquisition.get("status") == "FULL_TEXT_ACQUIRED_REUSE_LICENSE_VERIFIED":
                 empty_text_acquisition["status"] = "FULL_TEXT_LICENSE_VERIFIED_BUT_NO_ANALYZABLE_TEXT"
                 empty_text_acquisition["extraction_limitation"] = "JATS identity and reuse rights passed, but the extractor produced no non-empty analysis text."
-            return str(record.get("abstract") or "")[:MAX_SOURCE_TEXT_CHARS], empty_text_acquisition
+            return str(record.get("abstract") or "")[:MAX_SOURCE_DOCUMENT_CHARS], empty_text_acquisition
         except Exception as error:
-            return str(record.get("abstract") or "")[:MAX_SOURCE_TEXT_CHARS], {
+            return str(record.get("abstract") or "")[:MAX_SOURCE_DOCUMENT_CHARS], {
                 "status": "FULL_TEXT_NOT_ACQUIRED",
                 "reason": str(error),
                 "source_authentication_status": "NOT_INDEPENDENTLY_AUTHENTICATED_BY_MIZAN"
             }
     abstract = str(record.get("abstract") or "")
-    return abstract[:MAX_SOURCE_TEXT_CHARS], {
+    return abstract[:MAX_SOURCE_DOCUMENT_CHARS], {
         "status": "ABSTRACT_OR_METADATA_ONLY",
         "source_authentication_status": "NOT_INDEPENDENTLY_AUTHENTICATED_BY_MIZAN"
     }
@@ -837,6 +841,57 @@ def validate_source_analysis(source_text: str, model_output: dict[str, Any],
         "rejected_model_findings": rejected,
         "limitations": [str(value)[:500] for value in model_output.get("limitations", []) if str(value).strip()][:8],
         "uncertainties": [str(value)[:500] for value in model_output.get("uncertainties", []) if str(value).strip()][:8]
+    }
+
+
+def build_analysis_context(source_text: str) -> dict[str, Any]:
+    document = source_text[:MAX_SOURCE_DOCUMENT_CHARS]
+    if not document:
+        return {
+            "text": "",
+            "window_count": 0,
+            "source_document_chars": 0,
+            "analysis_chars": 0,
+            "coverage_ratio": 0.0,
+            "window_offsets": []
+        }
+    if len(document) <= ANALYSIS_WINDOW_CHARS:
+        offsets = [(0, len(document))]
+    else:
+        step = ANALYSIS_WINDOW_CHARS - ANALYSIS_WINDOW_OVERLAP
+        max_start = max(0, len(document) - ANALYSIS_WINDOW_CHARS)
+        possible_count = (max_start // step) + 1
+        if possible_count <= MAX_ANALYSIS_WINDOWS:
+            starts = list(range(0, max_start + 1, step))
+            if starts[-1] != max_start:
+                starts.append(max_start)
+        else:
+            starts = [
+                round(index * max_start / (MAX_ANALYSIS_WINDOWS - 1))
+                for index in range(MAX_ANALYSIS_WINDOWS)
+            ]
+        offsets = []
+        for start in starts:
+            end = min(len(document), start + ANALYSIS_WINDOW_CHARS)
+            if offsets and start < offsets[-1][1]:
+                start = offsets[-1][1]
+            if start < end:
+                offsets.append((start, end))
+    pieces = []
+    for index, (start, end) in enumerate(offsets, 1):
+        pieces.append(
+            f"[SOURCE TEXT WINDOW {index}/{len(offsets)}; characters {start + 1}-{end} of {len(document)}]\n"
+            + document[start:end]
+        )
+    context = "\n\n".join(pieces)
+    covered = sum(end - start for start, end in offsets)
+    return {
+        "text": context,
+        "window_count": len(offsets),
+        "source_document_chars": len(document),
+        "analysis_chars": len(context),
+        "coverage_ratio": min(1.0, covered / len(document)),
+        "window_offsets": [{"start": start, "end": end} for start, end in offsets]
     }
 
 
@@ -1330,7 +1385,8 @@ def run_research(question: str, engine_dir: Path, domain: str = "auto",
         acquisition = persist_rights_cleared_text(engine_dir, source_id, source_text, acquisition)
         if acquisition.get("status") == "FULL_TEXT_ACQUIRED_REUSE_LICENSE_VERIFIED":
             full_text_count += 1
-        source_text = source_text[:MAX_SOURCE_TEXT_CHARS]
+        source_text = source_text[:MAX_SOURCE_DOCUMENT_CHARS]
+        analysis_context = build_analysis_context(source_text)
         if not source_id or not title or len(source_text.strip()) < 20:
             decision = {
                 "decision": "UNCLEAR",
@@ -1346,7 +1402,7 @@ def run_research(question: str, engine_dir: Path, domain: str = "auto",
         else:
             model_output = call(
                 model, _system_prompt("source"),
-                _source_payload(record, source_text, brief),
+                _source_payload(record, analysis_context["text"], brief),
                 SOURCE_ANALYSIS_SCHEMA
             )
             decision = validate_source_analysis(source_text, model_output, source_id)
@@ -1374,9 +1430,12 @@ def run_research(question: str, engine_dir: Path, domain: str = "auto",
             "analysis_text_basis": "LICENSE_VERIFIED_FULL_TEXT" if acquisition.get("status") == "FULL_TEXT_ACQUIRED_REUSE_LICENSE_VERIFIED" else (
                 "HASH_MATCHED_LOCAL_CHUNK_TEXT_UNVERIFIED" if acquisition.get("status") == "LOCAL_CHUNK_SHA256_MATCH_TEXT_UNVERIFIED" else "ABSTRACT_OR_METADATA_ONLY"
             ),
-            "analysis_text_sha256": sha256_bytes(source_text.encode("utf-8")),
-            "analysis_text_chars": len(source_text),
-            "analysis_text_hash_scope": "EXACT_TRUNCATED_TEXT_SENT_TO_LOCAL_MODEL",
+            "analysis_text_sha256": sha256_bytes(analysis_context["text"].encode("utf-8")),
+            "analysis_text_chars": analysis_context["analysis_chars"],
+            "analysis_text_hash_scope": "EXACT_WINDOWED_TEXT_SENT_TO_LOCAL_MODEL",
+            "source_document_chars_available": analysis_context["source_document_chars"],
+            "analysis_window_count": analysis_context["window_count"],
+            "analysis_text_coverage_ratio": analysis_context["coverage_ratio"],
             "screening": {k: decision[k] for k in ("decision", "relevance_reason", "study_design", "population_or_system", "methods_summary", "limitations", "uncertainties", "rejected_model_findings")},
             "finding_ids": [row["finding_id"] for row in decision["findings"]]
         })
