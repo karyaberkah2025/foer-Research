@@ -283,8 +283,10 @@ class AutonomousResearchTests(unittest.TestCase):
                     "domain_id": "biology", "normalized_question": "Does intervention reduce outcome?",
                     "search_query": "intervention outcome reduction", "scope": "Compare observed research",
                     "subquestions": ["What effect was reported?"], "inclusion_criteria": ["relevant data"],
-                    "exclusion_criteria": ["unrelated topics"], "population_or_system": "study cohort",
-                    "time_horizon": "study period", "generalization_boundary": "limited to reported cohort"
+                    "exclusion_criteria": ["unrelated topics"], "variables": [],
+                    "population_or_system": "study cohort", "setting": "multicenter",
+                    "geography": "NOT_REPORTED", "time_horizon": "study period",
+                    "generalization_boundary": "limited to reported cohort"
                 }
             if "Perform source screening" in system_prompt:
                 return {
@@ -423,8 +425,9 @@ class AutonomousResearchTests(unittest.TestCase):
                 return {
                     "domain_id": "physics", "normalized_question": "Does model X explain observation Y?",
                     "search_query": "model X observation Y", "scope": "review the proposed explanation",
-                    "subquestions": [], "inclusion_criteria": [], "exclusion_criteria": [],
-                    "population_or_system": "physical system", "time_horizon": "not stated",
+                    "subquestions": [], "inclusion_criteria": [], "exclusion_criteria": [], "variables": [],
+                    "population_or_system": "physical system", "setting": "theoretical",
+                    "geography": "NOT_APPLICABLE", "time_horizon": "not stated",
                     "generalization_boundary": "not established"
                 }
             if "Perform source screening" in system_prompt:
