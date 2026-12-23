@@ -577,6 +577,47 @@ impl Ledger {
         rows.collect::<Result<Vec<_>, _>>().map_err(|e| format!("cannot read corpus search results: {e}"))
     }
 
+    /// Verify a locally retrieved, explicitly UNVERIFIED corpus chunk against the active ledger.
+    /// A byte hash match never upgrades the transcription's epistemic status.
+    pub fn verify_unverified_knowledge_chunk(
+        &self,
+        chunk_id: &str,
+        expected_source_id: &str,
+        expected_page_or_folio: &str,
+        expected_chunk_sha256: &str,
+    ) -> Result<(), String> {
+        if !is_sha256_hex(chunk_id) || !is_sha256_hex(expected_chunk_sha256)
+            || expected_source_id.trim().is_empty() || expected_page_or_folio.trim().is_empty() {
+            return Err("local corpus verification requires chunk/source/page identity and SHA-256 values".into());
+        }
+        let record: Option<(String, String, String, String, String, String, String)> = self.connection.query_row(
+            "SELECT source_id, page_or_folio, chunk_text, chunk_sha256, license,
+                    epistemic_status, text_verification_status
+             FROM knowledge_chunks WHERE chunk_id=?1",
+            [chunk_id],
+            |row| Ok((
+                row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?,
+                row.get(4)?, row.get(5)?, row.get(6)?
+            ))
+        ).optional().map_err(|error| format!("cannot read local research chunk {chunk_id}: {error}"))?;
+        let (source_id, page, text, recorded_sha, license, epistemic, text_status) = record
+            .ok_or_else(|| format!("local research chunk is absent from the active MIZAN ledger: {chunk_id}"))?;
+        if source_id != expected_source_id || page != expected_page_or_folio {
+            return Err("local research chunk source ID or page/folio does not match the active ledger".into());
+        }
+        if recorded_sha != expected_chunk_sha256 || sha256_hex(text.as_bytes()) != expected_chunk_sha256 {
+            return Err("local research chunk bytes do not match the active ledger SHA-256".into());
+        }
+        if !["CC0-1.0", "PUBLIC-DOMAIN"].contains(&license.as_str()) {
+            return Err("local research chunk is not covered by the current reuse-rights allowlist".into());
+        }
+        if epistemic != "INGESTED_UNVERIFIED"
+            || !["TRANSCRIPTION_UNVERIFIED", "TRANSCRIPTION_NOT_VERIFIED", "OCR_UNVERIFIED"].contains(&text_status.as_str()) {
+            return Err("local research chunk has an unsupported or over-promoted epistemic status".into());
+        }
+        Ok(())
+    }
+
     pub fn knowledge_counts(&self) -> Result<(u64, u64), String> {
         let sources: u64 = self.connection.query_row("SELECT COUNT(*) FROM knowledge_sources", [], |row| row.get(0))
             .map_err(|e| format!("cannot count knowledge sources: {e}"))?;
@@ -903,6 +944,26 @@ mod tests {
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_file(path.with_extension("sqlite3-wal"));
         let _ = std::fs::remove_file(path.with_extension("sqlite3-shm"));
+    }
+
+    #[test]
+    fn verifies_local_research_chunk_bytes_and_preserves_unverified_epistemic_status() {
+        let path = db();
+        let mut ledger = Ledger::open(&path).unwrap();
+        let (manifest, chunks) = sample_corpus();
+        ledger.import_knowledge(&manifest, &chunks).unwrap();
+        let chunk = &chunks[0];
+        ledger.verify_unverified_knowledge_chunk(
+            &chunk.chunk_id, &chunk.source_id, &chunk.page_or_folio, &chunk.chunk_sha256
+        ).unwrap();
+        assert!(ledger.verify_unverified_knowledge_chunk(
+            &chunk.chunk_id, &chunk.source_id, "wrong-page", &chunk.chunk_sha256
+        ).unwrap_err().contains("page/folio"));
+        assert!(ledger.verify_unverified_knowledge_chunk(
+            &chunk.chunk_id, &chunk.source_id, &chunk.page_or_folio, &"0".repeat(64)
+        ).unwrap_err().contains("SHA-256"));
+        drop(ledger);
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]
