@@ -1086,7 +1086,10 @@ def _build_dossier_input(question: str, domain: str, brief: dict[str, Any],
     context = {
         "population": brief.get("population_or_system") or "NOT_REPORTED",
         "time_period": brief.get("time_horizon") or "NOT_REPORTED",
-        "geography": brief.get("geography") or "NOT_REPORTED",
+        "geography": (
+            (brief.get("geography") or "NOT_REPORTED")
+            + "; setting=" + (brief.get("setting") or "NOT_REPORTED")
+        ),
         "causal_mechanism": "; ".join(h["mechanism"] for h in hypotheses if h["mechanism"]) or "NOT_ESTABLISHED",
         "confounders": synthesis["evidence_gaps"][:8],
         "generalization_boundary": brief.get("generalization_boundary") or "BOUNDARY_NOT_ESTABLISHED"
@@ -1165,8 +1168,25 @@ def render_human_readable_report(report: dict[str, Any]) -> str:
         "## Scope",
         report.get("research_brief", {}).get("scope", "NOT_REPORTED"),
         "",
-        "## Sources",
+        "## MIZAN research methodology",
     ]
+    for stage in report.get("methodology_trace", []):
+        lines.extend([
+            "",
+            f"### {stage.get('module_id')} — {stage.get('intellectual_anchor')}",
+            f"- Status: {stage.get('status')}",
+            f"- Limitation: {stage.get('limitation')}",
+        ])
+        if stage.get("module_id") == "TARTEEB":
+            lines.append(f"- Variables and units: {json.dumps(stage.get('evidence', {}).get('variables', []), ensure_ascii=False)}")
+        elif stage.get("module_id") == "ISTIDLAL":
+            lines.append(f"- Hypothesis IDs: {', '.join(stage.get('hypothesis_ids', [])) or 'NONE'}; findings: {stage.get('finding_count', 0)}")
+        elif stage.get("module_id") == "TAHAQQIQ":
+            lines.append(f"- Proposed tests: {', '.join(stage.get('proposed_test_ids', [])) or 'NONE'}; executed: {stage.get('executed_test_count', 0)}")
+        elif stage.get("module_id") == "UMRAN":
+            lines.append(f"- Context: population={stage.get('population_or_system')}; setting={stage.get('setting')}; geography={stage.get('geography')}; time={stage.get('time_horizon')}")
+            lines.append(f"- Generalization boundary: {stage.get('generalization_boundary')}")
+    lines.extend(["", "## Sources"])
     sources = report.get("sources", [])
     if not sources:
         lines.append("No usable source records were returned for this run.")
@@ -1541,6 +1561,49 @@ def run_research(question: str, engine_dir: Path, domain: str = "auto",
         "normalized_question": brief["normalized_question"],
         "domain": _capability_inventory(brief_domain, registry, engine_dir),
         "research_brief": brief,
+        "methodology_trace": [
+            {
+                "module_id": "TARTEEB",
+                "intellectual_anchor": "Al-Khwarizmi",
+                "status": "QUESTION_SCOPE_VARIABLES_UNITS_AND_ASSUMPTIONS_NORMALIZED",
+                "evidence": {
+                    "normalized_question": brief["normalized_question"],
+                    "domain": brief_domain,
+                    "variables": brief["variables"],
+                    "inclusion_criteria": brief["inclusion_criteria"],
+                    "exclusion_criteria": brief["exclusion_criteria"]
+                },
+                "limitation": "Normalization records declared research structure; it does not establish source truth or completeness."
+            },
+            {
+                "module_id": "ISTIDLAL",
+                "intellectual_anchor": "Ibn Sina",
+                "status": "LOCAL_MODEL_GENERATED_HYPOTHESES_LINKED_TO_SOURCE_FINDINGS",
+                "hypothesis_ids": [row["hypothesis_id"] for row in synthesis["hypotheses"]],
+                "finding_count": len(findings),
+                "limitation": "Hypotheses and evidence relations are local-model outputs, not calibrated probability or scientific proof."
+            },
+            {
+                "module_id": "TAHAQQIQ",
+                "intellectual_anchor": "Ibn al-Haytham",
+                "status": "FALSIFICATION_TESTS_PROPOSED_NOT_EXECUTED",
+                "proposed_test_ids": [row["test_id"] for row in synthesis["falsification_tests"]],
+                "executed_test_count": 0,
+                "limitation": "Proposals require an independently specified protocol and real observations before execution or conclusion."
+            },
+            {
+                "module_id": "UMRAN",
+                "intellectual_anchor": "Ibn Khaldun",
+                "status": "POPULATION_SETTING_TIME_GEOGRAPHY_AND_GENERALIZATION_LIMIT_RECORDED",
+                "population_or_system": brief["population_or_system"],
+                "setting": brief["setting"],
+                "geography": brief["geography"],
+                "time_horizon": brief["time_horizon"],
+                "generalization_boundary": brief["generalization_boundary"],
+                "confounder_and_evidence_gaps": synthesis["evidence_gaps"],
+                "limitation": "Context recording does not establish causality or external validity."
+            }
+        ],
         "model_runtime": {
             "backend": model["backend"],
             "endpoint": model["endpoint"],
