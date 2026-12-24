@@ -583,6 +583,9 @@ class AutonomousResearchTests(unittest.TestCase):
 
     def test_mathematical_formalization_uses_existing_lean_engine_and_binds_hypothesis(self):
         class FakeLoader:
+            def create_module(self, spec):
+                return None
+
             def exec_module(self, module):
                 class FakeDiscoveryError(ValueError):
                     pass
@@ -642,6 +645,9 @@ class AutonomousResearchTests(unittest.TestCase):
 
     def test_mathematical_formalization_rejects_unknown_finding_references(self):
         class FakeLoader:
+            def create_module(self, spec):
+                return None
+
             def exec_module(self, module):
                 module.DiscoveryError = ValueError
                 module.validate_problem = lambda value: value
