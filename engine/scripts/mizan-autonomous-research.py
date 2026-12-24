@@ -515,6 +515,7 @@ def discover_sources(engine_dir: Path, query: str, domain: str, provider: str,
                         retained = persist_provider_response(engine_dir, "CROSSREF", raw_response, "application/json")
                         summaries.append({**_provider_summary(report), **retained})
                         for row in report.get("records", []):
+                            row["provider"] = "CROSSREF"
                             row["abstract"] = clean_markup(row.pop("abstract_raw", ""))
                         records.extend(report.get("records", []))
                     elif name == "europe-pmc":
@@ -522,6 +523,8 @@ def discover_sources(engine_dir: Path, query: str, domain: str, provider: str,
                         raw_response = bytes.fromhex(report.get("provider_response_raw_hex", ""))
                         retained = persist_provider_response(engine_dir, "EUROPE_PMC", raw_response, "application/json")
                         summaries.append({**_provider_summary(report), **retained})
+                        for row in report.get("records", []):
+                            row["provider"] = "EUROPE_PMC"
                         records.extend(report.get("records", []))
                     elif name == "arxiv":
                         report = _fetch_arxiv(search_query, page_size)
@@ -818,7 +821,7 @@ def _system_prompt(stage: str) -> str:
         "brief": "Normalize the problem using TARTEEB. Select one domain ID, create a searchable query and explicit scope. Do not add assumptions as facts.",
         "source": "Perform source screening and extraction. Decide relevance, describe study design and context, and extract only findings grounded in source text. Every finding must include an exact short quote from the supplied source. If the text does not contain usable evidence, emit no finding.",
         "synthesis": "Use ISTIDLAL to compare evidence and alternatives, TAHAQQIQ to propose falsifiable tests, and UMRAN to state context and generalization limits. Every source-linked claim must reference supplied finding IDs. Proposed tests are not executed experiments.",
-        "formalization": "Translate only a precise mathematical hypothesis or finding into at most two self-contained Lean propositions. Return no candidates if the statement requires unstated assumptions, an unsupported library, or a non-mathematical empirical claim. Do not write tactics, theorem commands, comments, imports, sorry, axioms, or commands; output only the proposition expression. Link every candidate to existing hypothesis or finding IDs."
+        "formalization": "Translate only a precise mathematical sub-claim of the research into at most two self-contained Lean propositions. This stage is available across disciplines, but never formalize an empirical effect, clinical outcome, physical observation, or biological mechanism as if a formal proof established its truth. Return no candidates when formalization would require unstated assumptions or unsupported libraries. Do not write tactics, theorem commands, comments, imports, sorry, axioms, or commands; output only the proposition expression. Link every candidate to existing hypothesis or finding IDs."
     }
     return common + " " + stages[stage]
 
@@ -1286,6 +1289,17 @@ def render_human_readable_report(report: dict[str, Any]) -> str:
 
 
 def run_mathematical_formalization(engine_dir: Path, model: dict[str, Any],
+    if not findings and not synthesis.get("hypotheses"):
+        return {
+            "status": "NO_FORMALIZABLE_CANDIDATE_PROPOSED",
+            "not_formalized_reason": "No source-grounded finding or explicit hypothesis exists to formalize.",
+            "input_problem_count": 0,
+            "formally_proven_count": 0,
+            "proof_search_exhausted_count": 0,
+            "unknown_count": 0,
+            "results": [],
+            "novelty_status": "NOT_ESTABLISHED"
+        }
                                      brief: dict[str, Any], findings: list[dict[str, Any]],
                                      synthesis: dict[str, Any],
                                      call: Callable[..., dict[str, Any]]) -> dict[str, Any]:
