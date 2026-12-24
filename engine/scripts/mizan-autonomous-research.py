@@ -512,7 +512,10 @@ def discover_sources(engine_dir: Path, query: str, domain: str, provider: str,
         if provider in {"auto", "both", "crossref"}:
             selected.add("crossref")
         if provider in {"both", "europe-pmc"} or (
-            provider == "auto" and domain in {"medicine", "pharmacy", "biology"}
+            provider == "auto" and domain in {
+                "medicine", "pharmacy", "biology", "islamic_medicine",
+                "traditional_medicine", "acupuncture"
+            }
         ):
             selected.add("europe-pmc")
         if provider == "auto" and domain in {"mathematics", "physics", "computer_science", "engineering", "general_science"}:
@@ -1412,6 +1415,218 @@ def run_mathematical_formalization(engine_dir: Path, model: dict[str, Any],
             "artifact_path": None,
             "novelty_status": "NOT_ESTABLISHED"
         }
+
+
+DETERMINISTIC_STOP_WORDS = {
+    "the", "and", "for", "with", "from", "that", "this", "does", "did", "how",
+    "what", "when", "where", "which", "who", "why", "are", "was", "were", "is",
+    "to", "of", "in", "on", "by", "at", "an", "a", "or", "as", "be", "can",
+    "could", "would", "should", "under", "between", "into", "about", "using",
+    "dan", "yang", "untuk", "dari", "dengan", "pada", "apa", "bagaimana", "apakah",
+    "mengapa", "terhadap", "atau", "dalam", "oleh", "sebagai", "suatu", "ini", "itu",
+}
+
+
+def tokenize_research_text(value: str) -> list[str]:
+    return [
+        token for token in re.findall(r"[\w][\w.+-]{1,}", value.casefold(), flags=re.UNICODE)
+        if token not in DETERMINISTIC_STOP_WORDS and len(token) > 2
+    ]
+
+
+def deterministic_domain(question: str, requested_domain: str, registry: dict[str, Any]) -> str:
+    if requested_domain != "auto":
+        return requested_domain
+    query = question.casefold()
+    tokens = set(tokenize_research_text(query))
+    best_domain = "general_science"
+    best_score = 0
+    for row in registry["domains"]:
+        if row["domain_id"] == "other":
+            continue
+        phrases = [row["domain_id"].replace("_", " "), row["label"], *row.get("aliases", [])]
+        score = 0
+        for phrase in phrases:
+            normalized = " ".join(str(phrase).casefold().split())
+            if len(normalized) >= 4 and normalized in query:
+                score += 4
+            score += len(tokens.intersection(tokenize_research_text(normalized)))
+        if score > best_score:
+            best_domain, best_score = row["domain_id"], score
+    return best_domain
+
+
+def deterministic_research_brief(question: str, requested_domain: str,
+                                 registry: dict[str, Any]) -> dict[str, Any]:
+    domain_id = deterministic_domain(question, requested_domain, registry)
+    query = " ".join(question.split())
+    variables = []
+    for match in re.finditer(r"\b([A-Za-z][A-Za-z0-9 _-]{1,30})\s*\(([^()\n]{1,24})\)", question):
+        name = " ".join(match.group(1).split())
+        unit = match.group(2).strip()
+        if name and unit:
+            variables.append({
+                "name": name,
+                "definition": f"Variable explicitly named in the research question: {name}",
+                "unit": unit
+            })
+        if len(variables) >= 12:
+            break
+    return {
+        "domain_id": domain_id,
+        "normalized_question": query,
+        "search_query": query,
+        "scope": "Deterministic retrieval and lexical evidence mapping; no semantic model inference was used.",
+        "subquestions": [],
+        "inclusion_criteria": ["Source text has lexical overlap with the normalized research question."],
+        "exclusion_criteria": ["Source text has no lexical overlap with the normalized research question."],
+        "variables": variables,
+        "population_or_system": "NOT_SPECIFIED_BY_RESEARCHER",
+        "setting": "NOT_SPECIFIED_BY_RESEARCHER",
+        "geography": "NOT_SPECIFIED_BY_RESEARCHER",
+        "time_horizon": "NOT_SPECIFIED_BY_RESEARCHER",
+        "generalization_boundary": "Results are limited to retrieved source records and deterministic lexical matching."
+    }
+
+
+def deterministic_quote_windows(source_text: str, query_terms: set[str],
+                                maximum_quotes: int = 3) -> list[str]:
+    words = list(re.finditer(r"\S+", source_text))
+    if len(words) < 12 or not query_terms:
+        return []
+    matching_positions = []
+    for index, match in enumerate(words):
+        normalized = re.sub(r"^[^\w]+|[^\w]+$", "", match.group(0).casefold())
+        if normalized in query_terms:
+            matching_positions.append(index)
+    quotes: list[str] = []
+    for position in matching_positions:
+        start = max(0, position - 8)
+        end = min(len(words), start + 22)
+        if end - start < 12:
+            start = max(0, end - 12)
+        quote = source_text[words[start].start():words[end - 1].end()]
+        if 12 <= len(quote.split()) <= MAX_SOURCE_QUOTE_WORDS and source_text.count(quote) == 1:
+            if quote not in quotes:
+                quotes.append(quote)
+        if len(quotes) >= maximum_quotes:
+            break
+    return quotes
+
+
+def deterministic_screen_and_extract(record: dict[str, Any], source_text: str,
+                                     research_query: str) -> dict[str, Any]:
+    query_terms = set(tokenize_research_text(research_query))
+    source_tokens = set(tokenize_research_text(source_text))
+    title_tokens = set(tokenize_research_text(str(record.get("title") or "")))
+    matches = query_terms.intersection(source_tokens)
+    title_matches = query_terms.intersection(title_tokens)
+    if len(source_text.strip()) < 20 or not query_terms:
+        decision = "UNCLEAR"
+    elif matches:
+        decision = "INCLUDE"
+    else:
+        decision = "EXCLUDE"
+    coverage = len(matches) / max(1, len(query_terms))
+    title_coverage = len(title_matches) / max(1, len(query_terms))
+    score = min(1.0, 0.75 * coverage + 0.25 * title_coverage)
+    quotes = deterministic_quote_windows(source_text, query_terms) if decision == "INCLUDE" else []
+    findings = []
+    for index, quote in enumerate(quotes, 1):
+        quote_terms = sorted(query_terms.intersection(set(tokenize_research_text(quote))))
+        findings.append({
+            "finding_id": f"d-{sha256_bytes(str(record.get('source_id', '')).encode())[:10]}-{index}",
+            "claim": "Source excerpt contains the following research-question terms: " + ", ".join(quote_terms),
+            "quote": quote,
+            "location": "SOURCE_TEXT_LOCATION_NOT_STRUCTURED",
+            "relation_to_question": "INCONCLUSIVE",
+            "numeric_value": "",
+            "unit": "",
+            "source_id": str(record.get("source_id") or ""),
+            "quote_sha256": sha256_bytes(quote.encode("utf-8"))
+        })
+    return {
+        "decision": decision,
+        "relevance_reason": (
+            f"Deterministic token overlap: {len(matches)}/{max(1, len(query_terms))} query terms "
+            f"occur in the source text; title overlap {len(title_matches)}."
+        ),
+        "relevance_score": round(score, 6),
+        "matched_query_terms": sorted(matches),
+        "study_design": str(record.get("study_design") or "NOT_EXTRACTED_WITHOUT_SEMANTIC_ANALYSIS"),
+        "population_or_system": "NOT_DETERMINED_WITHOUT_SEMANTIC_ANALYSIS",
+        "methods_summary": "Exact-token lexical matching only; no semantic interpretation or causal inference.",
+        "findings": findings,
+        "limitations": [
+            "Lexical overlap is not a validated semantic relevance or eligibility judgement.",
+            "Extracted excerpts are descriptive text anchors; their scientific meaning was not interpreted."
+        ],
+        "uncertainties": [
+            "All source-linked relations remain INCONCLUSIVE in deterministic no-AI mode.",
+            "No hypotheses or causal conclusions were generated."
+        ],
+        "rejected_model_findings": []
+    }
+
+
+def deterministic_synthesis(findings: list[dict[str, Any]], sources: list[dict[str, Any]]) -> dict[str, Any]:
+    included = sum(1 for row in sources if row.get("screening", {}).get("decision") == "INCLUDE")
+    excluded = sum(1 for row in sources if row.get("screening", {}).get("decision") == "EXCLUDE")
+    unclear = sum(1 for row in sources if row.get("screening", {}).get("decision") == "UNCLEAR")
+    return {
+        "synthesis_summary": (
+            f"Deterministic analysis screened {len(sources)} retrieved records: {included} lexical matches, "
+            f"{excluded} non-matches, and {unclear} unclear records. "
+            f"It retained {len(findings)} exact text excerpts. No semantic synthesis was performed."
+        ),
+        "hypotheses": [],
+        "contradictions": [],
+        "evidence_gaps": [
+            "No semantic comparison of study designs, effect estimates, bias, or causal mechanisms was performed.",
+            "No model-generated hypotheses were produced in no-AI mode.",
+            "All extracted source relations remain INCONCLUSIVE pending domain-level interpretation and appraisal."
+        ],
+        "falsification_tests": [],
+        "next_research_steps": [
+            "Review the ranked source excerpts and acquire eligible full texts.",
+            "Use a domain-specific quantitative or formal method when structured data are available.",
+            "Compare independent sources before making a scientific conclusion."
+        ],
+        "epistemic_limitations": [
+            "Lexical ranking is deterministic retrieval assistance, not calibrated relevance or evidence certainty.",
+            "Absence of lexical matches is not evidence that research does not exist."
+        ]
+    }
+
+
+def deterministic_no_ai_formalization(question: str) -> dict[str, Any]:
+    marker = re.search(r"(?is)\bLEAN\s+PROPOSITION\s*:\s*(.+)$", question)
+    if not marker:
+        return {
+            "status": "NOT_RUN_NO_AI_MODE",
+            "not_formalized_reason": "No explicit 'LEAN PROPOSITION:' was supplied; no theorem was invented.",
+            "input_problem_count": 0,
+            "formally_proven_count": 0,
+            "proof_search_exhausted_count": 0,
+            "unknown_count": 0,
+            "results": [],
+            "novelty_status": "NOT_ESTABLISHED"
+        }
+    return {
+        "status": "EXPLICIT_PROPOSITION_REQUIRES_LEAN_TOOL",
+        "not_formalized_reason": "An explicit Lean proposition was supplied; the Rust-integrated mathematical proof-search tool must execute it.",
+        "input_problem_count": 1,
+        "formally_proven_count": 0,
+        "proof_search_exhausted_count": 0,
+        "unknown_count": 1,
+        "results": [{
+            "problem_id": "researcher-supplied-proposition",
+            "statement": marker.group(1).strip(),
+            "status": "UNKNOWN",
+            "novelty_status": "NOT_ESTABLISHED"
+        }],
+        "novelty_status": "NOT_ESTABLISHED"
+    }
 
 
 def run_research(question: str, engine_dir: Path, domain: str = "auto",
