@@ -813,7 +813,8 @@ fn run_autonomous_research(
     let allowed_domains = [
         "auto", "mathematics", "medicine", "pharmacy", "biology", "chemistry",
         "physics", "computer_science", "engineering", "earth_sciences",
-        "social_sciences", "general_science", "other",
+        "social_sciences", "general_science", "islamic_medicine",
+        "traditional_medicine", "acupuncture", "other",
     ];
     if !allowed_domains.contains(&selected_domain.as_str()) {
         return Err("unsupported research domain ID".into());
