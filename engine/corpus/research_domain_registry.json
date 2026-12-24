@@ -312,6 +312,89 @@
       "limits": [
         "A missing specialist tool is reported as NOT_AVAILABLE; no unsupported computation is represented as performed."
       ]
+    },
+    {
+      "domain_id": "islamic_medicine",
+      "label": "Islamic medicine and medical history",
+      "aliases": [
+        "islamic medicine",
+        "tibb al-nabawi",
+        "prophetic medicine",
+        "unani medicine",
+        "greco-arab medicine",
+        "islamic medical history"
+      ],
+      "providers": [
+        "CROSSREF",
+        "EUROPE_PMC",
+        "LOCAL_CORPUS"
+      ],
+      "tools": [
+        "HISTORICAL_TEXT_RETRIEVAL",
+        "SOURCE_PROVENANCE",
+        "TRADITIONAL_MEDICINE_EVIDENCE_APPRAISAL"
+      ],
+      "tool_status": "LITERATURE_RETRIEVAL_AND_HISTORICAL_SOURCE_ANALYSIS",
+      "limits": [
+        "Historical medical texts are research sources, not evidence of modern clinical efficacy.",
+        "Religious, historical, and cultural provenance must be kept distinct from biomedical outcome evidence.",
+        "No treatment, dosage, or patient-care recommendations are produced."
+      ]
+    },
+    {
+      "domain_id": "traditional_medicine",
+      "label": "Traditional medicine and ethnomedicine",
+      "aliases": [
+        "traditional medicine",
+        "ethnomedicine",
+        "herbal medicine",
+        "traditional healing",
+        "indigenous medicine",
+        "phytotherapy"
+      ],
+      "providers": [
+        "CROSSREF",
+        "EUROPE_PMC",
+        "LOCAL_CORPUS"
+      ],
+      "tools": [
+        "TRADITIONAL_MEDICINE_SOURCE_RETRIEVAL",
+        "BOTANICAL_NAME_AND_SOURCE_TRACE",
+        "CLINICAL_EVIDENCE_LINKAGE"
+      ],
+      "tool_status": "LITERATURE_RETRIEVAL_AND_EVIDENCE_MAPPING",
+      "limits": [
+        "Traditional use, chemical plausibility, preclinical evidence, and clinical efficacy are different evidence categories.",
+        "Plant identity, preparation, dose, contamination, interactions, and toxicity require specialist evidence not inferred from literature snippets.",
+        "No individual treatment or dosage instructions are provided."
+      ]
+    },
+    {
+      "domain_id": "acupuncture",
+      "label": "Acupuncture and traditional needling research",
+      "aliases": [
+        "acupuncture",
+        "electroacupuncture",
+        "acupressure research",
+        "traditional needling",
+        "acupuncture research"
+      ],
+      "providers": [
+        "CROSSREF",
+        "EUROPE_PMC",
+        "LOCAL_CORPUS"
+      ],
+      "tools": [
+        "ACUPUNCTURE_TRIAL_RETRIEVAL",
+        "COMPARATOR_AND_OUTCOME_MAPPING",
+        "CLINICAL_EVIDENCE_LINKAGE"
+      ],
+      "tool_status": "LITERATURE_RETRIEVAL_AND_EVIDENCE_MAPPING",
+      "limits": [
+        "Acupuncture trials require careful comparator, sham procedure, practitioner, protocol, and outcome assessment.",
+        "Mechanistic hypotheses do not establish clinical benefit.",
+        "No patient procedure instructions or treatment recommendations are provided."
+      ]
     }
   ]
 }
