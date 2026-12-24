@@ -42,9 +42,21 @@ MAX_RESEARCH_SOURCES = 25
 DEFAULT_RESEARCH_SOURCES = 10
 
 DOMAIN_IDS = {
-    "mathematics", "medicine", "pharmacy", "biology", "chemistry", "physics",
-    "computer_science", "engineering", "earth_sciences", "social_sciences",
-    "general_science", "other",
+    "mathematics",
+    "medicine",
+    "pharmacy",
+    "biology",
+    "chemistry",
+    "physics",
+    "computer_science",
+    "engineering",
+    "earth_sciences",
+    "social_sciences",
+    "general_science",
+    "other",
+    "islamic_medicine",
+    "traditional_medicine",
+    "acupuncture",
 }
 
 BRIEF_SCHEMA = {
