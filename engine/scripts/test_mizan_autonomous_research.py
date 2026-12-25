@@ -34,16 +34,6 @@ class AutonomousResearchTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
-    def connector(self):
-        return {
-            "backend": "OLLAMA_LOOPBACK",
-            "endpoint": "http://127.0.0.1:11434",
-            "model": "test-local-model",
-            "model_digest": "a" * 64,
-            "server_version": "0.1.0",
-            "cloud_fallback_used": False,
-        }
-
     def test_registry_exposes_all_agreed_research_domains(self):
         registry = research.load_domain_registry(self.root)
         self.assertEqual({row["domain_id"] for row in registry["domains"]}, research.DOMAIN_IDS)
