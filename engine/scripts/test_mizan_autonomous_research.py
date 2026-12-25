@@ -596,9 +596,10 @@ class AutonomousResearchTests(unittest.TestCase):
                     "statement": value["statement"],
                     "description": value.get("description", "")
                 }
+                test_case = self
                 def fake_run_discovery(problems, engine_dir, output_path):
-                    self.assertEqual(len(problems), 1)
-                    self.assertEqual(problems[0]["statement"], "∀ n : Nat, n ∣ n")
+                    test_case.assertEqual(len(problems), 1)
+                    test_case.assertEqual(problems[0]["statement"], "∀ n : Nat, n ∣ n")
                     return {
                         "input_problem_count": 1,
                         "formally_proven_count": 1,
@@ -651,7 +652,9 @@ class AutonomousResearchTests(unittest.TestCase):
             def exec_module(self, module):
                 module.DiscoveryError = ValueError
                 module.validate_problem = lambda value: value
-                module.run_discovery = lambda *_args, **_kwargs: self.fail("invalid reference must fail before Lean")
+                def run_discovery_must_not_run(*_args, **_kwargs):
+                    raise AssertionError("invalid reference must fail before Lean")
+                module.run_discovery = run_discovery_must_not_run
         fake_spec = research.importlib.machinery.ModuleSpec(
             "mizan_general_mathematical_discovery", FakeLoader()
         )
@@ -660,11 +663,12 @@ class AutonomousResearchTests(unittest.TestCase):
                 research.run_mathematical_formalization(
                     self.root, self.connector(),
                     {"domain_id": "mathematics", "normalized_question": "Q", "scope": "S"},
-                    [], {"hypotheses": []},
+                    [{"finding_id": "f1", "claim": "A source-grounded mathematical finding"}],
+                    {"hypotheses": [{"hypothesis_id": "h1", "statement": "A declared hypothesis"}]},
                     lambda *_args, **_kwargs: {
                         "candidates": [{
                             "problem_id": "invalid", "domain": "general", "statement": "True",
-                            "description": "", "related_hypothesis_ids": [], "related_finding_ids": ["missing"]
+                            "description": "", "related_hypothesis_ids": ["h1"], "related_finding_ids": ["missing"]
                         }],
                         "not_formalized_reason": ""
                     }
