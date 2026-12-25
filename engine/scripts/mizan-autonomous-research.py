@@ -1303,7 +1303,10 @@ def render_human_readable_report(report: dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def run_mathematical_formalization(engine_dir: Path, model: dict[str, Any],
+def run_mathematical_formalization(engine_dir: Path, brief: dict[str, Any],
+                                     findings: list[dict[str, Any]],
+                                     synthesis: dict[str, Any],
+                                     call: Callable[..., dict[str, Any]]) -> dict[str, Any]:
     if not findings and not synthesis.get("hypotheses"):
         return {
             "status": "NO_FORMALIZABLE_CANDIDATE_PROPOSED",
@@ -1315,9 +1318,6 @@ def run_mathematical_formalization(engine_dir: Path, model: dict[str, Any],
             "results": [],
             "novelty_status": "NOT_ESTABLISHED"
         }
-                                     brief: dict[str, Any], findings: list[dict[str, Any]],
-                                     synthesis: dict[str, Any],
-                                     call: Callable[..., dict[str, Any]]) -> dict[str, Any]:
     payload = {
         "research_question": brief["normalized_question"],
         "research_scope": brief["scope"],
