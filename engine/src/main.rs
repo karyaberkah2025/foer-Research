@@ -900,13 +900,13 @@ fn run_autonomous_research(
                     notes:"The run artifact passed schema, source identity, exact-quote digest, execution-boundary, and report-integrity validation.".into()
                 },
                 capability_assurance::EvidenceRecord {
-                    evidence_id:"autonomous-research-local-model-execution".into(),
+                    evidence_id:"autonomous-research-deterministic-execution".into(),
                     obligation:capability_assurance::Obligation::OperationalAcceptance,
                     status:capability_assurance::EvidenceStatus::Incomplete,
-                    test_id:Some("mizan-local-model-research-run-v1".into()),
+                    test_id:Some("mizan-deterministic-research-run-v1".into()),
                     artifact_sha256:Some(artifact_digest.clone()),
                     environment_id:None,reproduced:false,
-                    notes:"A local model executed the declared research stages. Scientific truth, retrieval exhaustiveness, model calibration, and independent result reproduction remain unverified.".into()
+                    notes:"Deterministic lexical analysis executed without model inference. Semantic interpretation, scientific truth, retrieval exhaustiveness, and independent reproduction remain unverified.".into()
                 },
                 capability_assurance::EvidenceRecord {
                     evidence_id:"autonomous-research-formalization".into(),
@@ -920,7 +920,7 @@ fn run_autonomous_research(
                     obligation:capability_assurance::Obligation::RuntimeEnforcement,
                     status:capability_assurance::EvidenceStatus::Unknown,
                     test_id:None,artifact_sha256:None,environment_id:None,reproduced:false,
-                    notes:"Runtime isolation of the local inference server and every domain-specific computational tool is not established by this report.".into()
+                    notes:"No inference server is used. Isolation of every domain-specific computational tool is not established by this report.".into()
                 }
             ]
         };
@@ -2314,18 +2314,16 @@ mod autonomous_research_validation_tests {
     }
 
     #[test]
-    fn rejects_cloud_or_non_loopback_inference_endpoint() {
-        for endpoint in ["https://api.example.com", "http://192.168.1.5:11434", "http://127.0.0.1:9000"] {
-            let mut report = valid_report();
-            report["model_runtime"]["endpoint"] = json!(endpoint);
+    fn rejects_report_that_claims_semantic_or_model_inference() {
+        let mut report = valid_report();
+        report["analysis_runtime"]["semantic_interpretation_performed"] = json!(true);
             recalculate_digest(&mut report);
             let error = validate_autonomous_research_report(
                 &report.to_string(),
                 "Does physical model X explain observation Y?",
                 "physics"
             ).unwrap_err();
-            assert!(error.contains("loopback-only"), "unexpected error for {endpoint}: {error}");
-        }
+        assert!(error.contains("deterministic model-free execution"));
     }
 
     #[test]
