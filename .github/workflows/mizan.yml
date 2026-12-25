@@ -882,7 +882,7 @@ jobs:
 
           result = module.run_mathematical_formalization(
               Path.cwd(),
-              {"backend": "OLLAMA_LOOPBACK", "model": "ci-deterministic-fixture"},
+              {"backend": "DETERMINISTIC_NO_AI", "model_inference_used": False},
               {
                   "domain_id": "mathematics",
                   "normalized_question": "Can every natural number divide itself?",
