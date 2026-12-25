@@ -302,28 +302,15 @@ fn validate_autonomous_research_report(raw: &str, expected_question: &str, expec
         return Err("autonomous research output domain differs from the researcher-selected domain".into());
     }
 
-    let runtime = report.get("model_runtime").ok_or("autonomous research report requires model_runtime")?;
-    if runtime.get("backend").and_then(Value::as_str) != Some("OLLAMA_LOOPBACK")
-        || runtime.get("cloud_fallback_used").and_then(Value::as_bool) != Some(false)
-        || runtime.get("structured_output").and_then(Value::as_bool) != Some(true)
+
+    let runtime = report.get("analysis_runtime")
+        .ok_or("autonomous research report requires analysis_runtime")?;
+    if runtime.get("backend").and_then(Value::as_str) != Some("DETERMINISTIC_NO_AI")
+        || runtime.get("model_inference_used").and_then(Value::as_bool) != Some(false)
+        || runtime.get("external_model_service_used").and_then(Value::as_bool) != Some(false)
+        || runtime.get("semantic_interpretation_performed").and_then(Value::as_bool) != Some(false)
     {
-        return Err("autonomous research report does not prove loopback-only local inference without cloud fallback and structured output".into());
-    }
-    let model_name = runtime.get("model").and_then(Value::as_str).filter(|value| !value.trim().is_empty())
-        .ok_or("autonomous research report omits its local model name")?;
-    let _ = model_name;
-    let model_digest = runtime.get("model_digest").and_then(Value::as_str)
-        .ok_or("autonomous research report omits its local model digest")?;
-    if !is_lower_hex_sha256(model_digest) {
-        return Err("autonomous research report local model digest is malformed".into());
-    }
-    if runtime.get("server_version").and_then(Value::as_str).filter(|value| !value.trim().is_empty()).is_none() {
-        return Err("autonomous research report omits its local inference server version".into());
-    }
-    let endpoint = runtime.get("endpoint").and_then(Value::as_str)
-        .ok_or("autonomous research report omits its local inference endpoint")?;
-    if !["http://127.0.0.1:11434", "http://localhost:11434", "http://[::1]:11434"].contains(&endpoint) {
-        return Err("autonomous research report inference endpoint is not loopback-only".into());
+        return Err("autonomous research report does not prove deterministic model-free execution".into());
     }
 
     if report.get("execution_boundary").and_then(Value::as_str)
@@ -819,9 +806,6 @@ fn run_autonomous_research(
     if !allowed_domains.contains(&selected_domain.as_str()) {
         return Err("unsupported research domain ID".into());
     }
-    if env::var_os("MIZAN_LOCAL_MODEL").is_none() {
-        return Err("MIZAN_LOCAL_MODEL is required; MIZAN does not fall back to cloud inference".into());
-    }
     let script = engine_dir.join("scripts/mizan-autonomous-research.py");
     if !script.is_file() {
         return Err(format!("autonomous research orchestrator is missing: {}", script.display()));
@@ -846,8 +830,6 @@ fn run_autonomous_research(
             .arg("--engine-dir").arg(engine_dir)
             .arg("--output").arg(&staged_report);
         if offline || provider == "offline" { command.arg("--offline"); }
-        if let Some(model) = env::var_os("MIZAN_LOCAL_MODEL") { command.arg("--model").arg(model); }
-        if let Some(url) = env::var_os("MIZAN_OLLAMA_URL") { command.arg("--ollama-url").arg(url); }
         let output = command.output().map_err(|error| format!("cannot execute MIZAN local research orchestrator: {error}"))?;
         if !output.status.success() {
             return Err(format!("MIZAN autonomous research run failed: {}", String::from_utf8_lossy(&output.stderr).trim()));
@@ -2265,15 +2247,7 @@ mod autonomous_research_validation_tests {
             "research_question":"Does physical model X explain observation Y?",
             "normalized_question":"Does physical model X explain observation Y?",
             "domain":{"domain_id":"physics","domain_label":"Physics"},
-            "model_runtime":{
-                "backend":"OLLAMA_LOOPBACK",
-                "endpoint":"http://127.0.0.1:11434",
-                "model":"test-model",
-                "model_digest":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-                "server_version":"0.7.1",
-                "cloud_fallback_used":false,
-                "structured_output":true
-            },
+            "analysis_runtime":{"backend":"DETERMINISTIC_NO_AI","model_inference_used":false,"external_model_service_used":false,"semantic_interpretation_performed":false},
             "execution":{
                 "source_count_discovered":0,
                 "source_count_screened":0,
