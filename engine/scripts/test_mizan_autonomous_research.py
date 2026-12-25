@@ -402,7 +402,7 @@ class AutonomousResearchTests(unittest.TestCase):
                           return_value=(source_text, {"status": "ABSTRACT_OR_METADATA_ONLY"})):
             report = research.run_research(
                 "Does this intervention reduce the measured outcome?", self.root,
-                domain="biology", model_connector=self.connector(), model_call=fake_call
+                domain="biology"
             )
         self.assertEqual(report["status"], "RESEARCH_ANALYSIS_COMPLETED_WITH_SOURCE_EVIDENCE")
         self.assertEqual(report["execution"]["source_count_included"], 1)
@@ -410,17 +410,11 @@ class AutonomousResearchTests(unittest.TestCase):
         self.assertEqual([stage["module_id"] for stage in report["methodology_trace"]], ["TARTEEB", "ISTIDLAL", "TAHAQQIQ", "UMRAN"])
         self.assertEqual(report["methodology_trace"][2]["status"], "FALSIFICATION_TESTS_PROPOSED_NOT_EXECUTED")
         self.assertEqual(report["research_brief"]["variables"], [])
-        self.assertEqual(report["synthesis"]["hypotheses"][0]["hypothesis_id"], "h1")
-        self.assertEqual(report["synthesis"]["falsification_tests"][0]["execution_status"], "PROPOSED_NOT_EXECUTED")
-        self.assertFalse(report["model_runtime"]["cloud_fallback_used"])
-        self.assertEqual(report["dossier_input"]["evidence"][0]["source_id"], source_id)
-        self.assertIsNone(report["dossier_input"]["evidence"][0]["source_chunk_id"])
-        self.assertIsNone(report["dossier_input"]["evidence"][0]["source_chunk_sha256"])
-        self.assertEqual(report["dossier_input"]["evidence"][0]["outcome"], "Supports")
-        self.assertIsNone(report["dossier_input"]["source_package"])
-        self.assertIsNone(report["dossier_input"]["source_report_sha256"])
-        self.assertIsNone(report["dossier_input"]["bridge_sha256"])
-        self.assertIsNone(report["dossier_input"]["candidate_count"])
+        self.assertEqual(report["synthesis"]["hypotheses"], [])
+        self.assertEqual(report["synthesis"]["falsification_tests"], [])
+        self.assertEqual(report["analysis_runtime"]["backend"], "DETERMINISTIC_NO_AI")
+        self.assertFalse(report["analysis_runtime"]["model_inference_used"])
+        self.assertEqual(report["dossier_input"], {})
         self.assertIn("# MIZAN Research Report", report["human_readable_report"])
         self.assertIn("Exact source quote", report["human_readable_report"])
         self.assertEqual(report["epistemic_boundaries"][0].startswith("Search results reflect"), True)
@@ -511,7 +505,7 @@ class AutonomousResearchTests(unittest.TestCase):
         with patch.object(research, "discover_sources", return_value=([], [], ["NO_PROVIDER_RESULTS"])):
             report = research.run_research(
                 "Does model X explain observation Y?", self.root, domain="physics",
-                offline=True, model_connector=self.connector(), model_call=fake_call
+                offline=True
             )
         self.assertEqual(report["status"], "RESEARCH_EXPLORATION_COMPLETED_NO_VERIFIED_SOURCE_FINDINGS")
         self.assertEqual(report["execution"]["source_count_discovered"], 0)
