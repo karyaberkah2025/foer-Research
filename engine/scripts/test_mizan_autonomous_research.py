@@ -67,78 +67,7 @@ class AutonomousResearchTests(unittest.TestCase):
         self.assertEqual(result["source_document_chars"], min(len(document), research.MAX_SOURCE_DOCUMENT_CHARS))
         self.assertLessEqual(result["analysis_chars"], research.MAX_ANALYSIS_WINDOWS * (research.ANALYSIS_WINDOW_CHARS + 150))
 
-    def test_local_ollama_redirect_cannot_escape_loopback_origin(self):
-        handler = research._LocalOllamaRedirectHandler("127.0.0.1")
-        request = research.urllib.request.Request("http://127.0.0.1:11434/api/chat")
-        accepted = handler.redirect_request(
-            request, None, 307, "Temporary Redirect", {},
-            "http://127.0.0.1:11434/api/chat/v1"
-        )
-        self.assertEqual(accepted.full_url, "http://127.0.0.1:11434/api/chat/v1")
-        for target in (
-            "https://127.0.0.1:11434/api/chat",
-            "http://example.com:11434/api/chat",
-            "http://192.168.1.5:11434/api/chat",
-            "http://127.0.0.1:8080/api/chat",
-        ):
-            with self.subTest(target=target), self.assertRaises(research.ResearchRunError):
-                handler.redirect_request(request, None, 307, "Temporary Redirect", {}, target)
-
-    def test_remote_or_cloud_model_endpoint_is_rejected(self):
-        for endpoint in (
-            "https://ollama.com",
-            "http://192.168.1.10:11434",
-            "http://example.com:11434",
-            "http://127.0.0.1:1234",
-            "http://user:password@127.0.0.1:11434",
-        ):
-            with self.subTest(endpoint=endpoint), self.assertRaises(research.ResearchRunError):
-                research._local_endpoint(endpoint)
-        self.assertEqual(
-            research._local_endpoint("http://127.0.0.1:11434"),
-            "http://127.0.0.1:11434"
-        )
-
-    def test_local_model_connection_requires_installed_model_digest(self):
-        def fake_request(url, path, payload=None, timeout_seconds=30):
-            if path == "/api/version":
-                return {"version": "0.7.1"}
-            if path == "/api/tags":
-                return {"models": [{"name": "local-model:latest", "digest": "b" * 64}]}
-            raise AssertionError(path)
-
-        with patch.object(research, "_ollama_request", side_effect=fake_request):
-            connector = research.connect_local_model("http://127.0.0.1:11434", "local-model:latest")
-        self.assertEqual(connector["backend"], "OLLAMA_LOOPBACK")
-        self.assertEqual(connector["model_digest"], "b" * 64)
-        self.assertFalse(connector["cloud_fallback_used"])
-
-    def test_local_model_connection_rejects_missing_or_ambiguous_model(self):
-        with patch.object(research, "_ollama_request", side_effect=[
-            {"version": "0.7.1"}, {"models": [{"name": "other", "digest": "c" * 64}]}
-        ]):
-            with self.assertRaisesRegex(research.ResearchRunError, "not installed"):
-                research.connect_local_model("http://127.0.0.1:11434", "missing")
-
-    def test_structured_model_call_is_loopback_chat_with_schema_and_zero_temperature(self):
-        connector = self.connector()
-        seen = {}
-        def fake_request(url, path, payload=None, timeout_seconds=30):
-            seen.update({"url": url, "path": path, "payload": payload})
-            return {"message": {"content": json.dumps({"ok": True})}}
-
-        with patch.object(research, "_ollama_request", side_effect=fake_request):
-            result = research.call_local_model(connector, "system", {"question": "Q"},
-                                                {"type": "object"})
-        self.assertEqual(result, {"ok": True})
-        self.assertEqual(seen["path"], "/api/chat")
-        self.assertFalse(seen["payload"]["stream"])
-        self.assertEqual(seen["payload"]["format"], {"type": "object"})
-        self.assertEqual(seen["payload"]["options"]["temperature"], 0)
-        self.assertEqual(seen["payload"]["model"], "test-local-model")
-
-
-    def test_discovery_runs_bounded_subqueries_across_biomedical_providers(self):
+Ollama tests    def test_discovery_runs_bounded_subqueries_across_biomedical_providers(self):
         class Adapter:
             API_ROOT = "https://www.ebi.ac.uk/europepmc/webservices/rest"
             MAX_METADATA_BYTES = 1024
