@@ -2,9 +2,8 @@
 """Local-first, source-grounded, cross-disciplinary MIZAN research orchestration.
 
 This is the shared research execution path. Public scholarly APIs are used only
-for bibliographic discovery and rights-checked acquisition. All inference is
-performed by a loopback-only Ollama server; there is deliberately no cloud
-fallback. Findings are accepted only when their short quotations match the
+for bibliographic discovery and rights-checked acquisition. Research analysis
+is deterministic and does not invoke a model runtime or external inference service. Findings are accepted only when their short quotations match the
 retained source text exactly.
 """
 from __future__ import annotations
@@ -1176,10 +1175,10 @@ def render_human_readable_report(report: dict[str, Any]) -> str:
         f"**Generated:** {report.get('created_at_utc', 'NOT_RECORDED')}",
         "",
         "## Research execution",
-        f"- Local inference model: {report.get('model_runtime', {}).get('model', 'UNKNOWN')}",
+        f"- Analysis backend: {report.get('analysis_runtime', {}).get('backend', 'UNKNOWN')}",
         f"- Provider discovery: {', '.join(report.get('execution', {}).get('provider_apis_used', [])) or 'not used'}",
         f"- Sources discovered: {report.get('execution', {}).get('source_count_discovered', 0)}",
-        f"- Sources included after model screening: {report.get('execution', {}).get('source_count_included', 0)}",
+        f"- Sources with lexical overlap (not semantic screening): {report.get('execution', {}).get('source_count_included', 0)}",
         f"- Sources excluded: {report.get('execution', {}).get('source_count_excluded', 0)}",
         f"- Unclear screening outcomes: {report.get('execution', {}).get('source_count_unclear', 0)}",
         f"- Rights-verified full texts: {report.get('execution', {}).get('full_text_count_rights_verified', 0)}",
@@ -1826,7 +1825,7 @@ def run_research(question: str, engine_dir: Path, domain: str = "auto",
             "Crossref and Europe PMC metadata are provider-deposited. Source identity and publisher authenticity are not independently authenticated by MIZAN.",
             "Full text is analysed only when the provider identity and an explicit allowlisted reuse licence are checked. Extraction fidelity is not independently verified.",
             "Each accepted extracted finding must match an exact source quote of no more than 25 words. This verifies anchoring, not the truth or interpretation of the claim.",
-            "Local model screening and synthesis are computational research assistance, not calibrated probability, formal proof, or official clinical evidence appraisal.",
+            "Deterministic lexical screening is not semantic interpretation, calibrated relevance, formal proof, or official clinical evidence appraisal.",
             "Proposed falsification tests are NOT_EXECUTED. MIZAN does not perform wet-lab, animal, patient-care, treatment, or other physical interventions.",
             "No in-engine human-review gate blocks research execution; people remain the final authority for interpretation and real-world action."
         ],
