@@ -1043,7 +1043,7 @@ def _build_dossier_input(question: str, domain: str, brief: dict[str, Any],
                          synthesis: dict[str, Any], provider_summaries: list[dict[str, Any]]) -> dict[str, Any]:
     source_map: dict[str, dict[str, Any]] = {}
     for source in sources:
-        url = str(source.get("canonical_url") or "")
+        url = str(source.get("canonical_url") or source.get("url") or "")
         if not url.startswith("https://"):
             continue
         rights = source.get("rights_verification", {})
