@@ -1643,53 +1643,11 @@ def run_research(question: str, engine_dir: Path, domain: str = "auto",
     offline = offline or provider == "offline"
     registry = load_domain_registry(engine_dir)
     requested_domain = resolve_domain(domain, registry)
-    model = model_connector or connect_local_model()
-    call = model_call or call_local_model
 
-    preliminary_payload = {
-        "research_question": original_question,
-        "requested_domain": requested_domain,
-        "available_domain_ids": sorted(DOMAIN_IDS),
-        "domain_profiles": [
-            {"domain_id": row["domain_id"], "label": row["label"], "aliases": row.get("aliases", [])}
-            for row in registry["domains"]
-        ]
-    }
-    brief_raw = call(model, _system_prompt("brief"), preliminary_payload, BRIEF_SCHEMA)
-    brief_domain = str(brief_raw.get("domain_id") or "")
-    if brief_domain not in DOMAIN_IDS:
-        raise ResearchRunError("local model selected a domain outside the MIZAN research-domain registry")
-    if requested_domain != "auto" and brief_domain != requested_domain:
-        # Domain choice supplied by the researcher is authoritative over model auto-classification.
-        brief_domain = requested_domain
-    search_query = str(brief_raw.get("search_query") or "").strip()
-    normalized_question = str(brief_raw.get("normalized_question") or "").strip()
-    if len(search_query) < 3 or len(search_query) > 512 or not normalized_question:
-        raise ResearchRunError("local model returned an invalid normalized question or search query")
-    brief = {
-        "domain_id": brief_domain,
-        "normalized_question": normalized_question,
-        "search_query": search_query,
-        "scope": str(brief_raw.get("scope") or "")[:2000],
-        "subquestions": [str(x)[:500] for x in brief_raw.get("subquestions", [])][:8],
-        "inclusion_criteria": [str(x)[:500] for x in brief_raw.get("inclusion_criteria", [])][:8],
-        "exclusion_criteria": [str(x)[:500] for x in brief_raw.get("exclusion_criteria", [])][:8],
-        "variables": [
-            {
-                "name": str(row.get("name") or "")[:120],
-                "definition": str(row.get("definition") or "")[:500],
-                "unit": str(row.get("unit") or "")[:100]
-            }
-            for row in brief_raw.get("variables", [])
-            if isinstance(row, dict) and str(row.get("name") or "").strip() and str(row.get("definition") or "").strip()
-        ][:12],
-        "population_or_system": str(brief_raw.get("population_or_system") or "")[:500],
-        "setting": str(brief_raw.get("setting") or "NOT_REPORTED")[:500],
-        "geography": str(brief_raw.get("geography") or "NOT_REPORTED")[:250],
-        "time_horizon": str(brief_raw.get("time_horizon") or "")[:250],
-        "generalization_boundary": str(brief_raw.get("generalization_boundary") or "")[:1000]
-    }
-
+    # Deterministic no-AI execution. Legacy connector arguments are ignored.
+    brief = deterministic_research_brief(original_question, requested_domain, registry)
+    brief_domain = brief["domain_id"]
+    search_query = brief["search_query"]
     records, provider_summaries, warnings = discover_sources(
         engine_dir, search_query, brief_domain, provider, limit, offline,
         subqueries=brief["subquestions"][:2]
@@ -1726,13 +1684,11 @@ def run_research(question: str, engine_dir: Path, domain: str = "auto",
                 "limitations": ["SOURCE_TEXT_NOT_AVAILABLE"],
                 "uncertainties": ["Eligibility cannot be determined from metadata alone."]
             }
+
         else:
-            model_output = call(
-                model, _system_prompt("source"),
-                _source_payload(record, analysis_context["text"], brief),
-                SOURCE_ANALYSIS_SCHEMA
-            )
-            decision = validate_source_analysis(source_text, model_output, source_id)
+            decision = deterministic_screen_and_extract(record, analysis_context["text"], brief["normalized_question"])
+        if decision["decision"] == "INCLUDE":
+            screened_in += 1
         if decision["decision"] == "INCLUDE":
             screened_in += 1
         elif decision["decision"] == "EXCLUDE":
@@ -1765,7 +1721,7 @@ def run_research(question: str, engine_dir: Path, domain: str = "auto",
             ),
             "analysis_text_sha256": sha256_bytes(analysis_context["text"].encode("utf-8")),
             "analysis_text_chars": analysis_context["analysis_chars"],
-            "analysis_text_hash_scope": "EXACT_WINDOWED_TEXT_SENT_TO_LOCAL_MODEL",
+            "analysis_text_hash_scope": "EXACT_WINDOWED_TEXT_USED_FOR_DETERMINISTIC_LEXICAL_ANALYSIS",
             "source_document_chars_available": analysis_context["source_document_chars"],
             "retained_source_text_chars": acquisition.get("retained_text_chars", retained_document_chars),
             "analysis_window_count": analysis_context["window_count"],
@@ -1774,22 +1730,9 @@ def run_research(question: str, engine_dir: Path, domain: str = "auto",
             "finding_ids": [row["finding_id"] for row in decision["findings"]]
         })
 
-    synthesis_input = {
-        "research_question": brief["normalized_question"],
-        "domain": brief_domain,
-        "scope": brief["scope"],
-        "finding_records": findings,
-        "source_screening": [
-            {"source_id": row["source_id"], "title": row["title"],
-             "decision": row["screening"]["decision"], "study_design": row["screening"]["study_design"]}
-            for row in processed_sources
-        ]
-    }
-    synthesis_raw = call(model, _system_prompt("synthesis"), synthesis_input, SYNTHESIS_SCHEMA)
-    synthesis = _validate_synthesis(synthesis_raw, findings)
-    mathematical_formalization = run_mathematical_formalization(
-        engine_dir, model, brief, findings, synthesis, call
-    )
+
+    synthesis = deterministic_synthesis(findings, processed_sources)
+    mathematical_formalization = deterministic_no_ai_formalization(original_question)
     dossier_input = _build_dossier_input(
         original_question, brief_domain, brief, processed_sources, findings, synthesis, provider_summaries
     )
@@ -1848,17 +1791,14 @@ def run_research(question: str, engine_dir: Path, domain: str = "auto",
                 "limitation": "Context recording does not establish causality or external validity."
             }
         ],
-        "model_runtime": {
-            "backend": model["backend"],
-            "endpoint": model["endpoint"],
-            "model": model["model"],
-            "model_digest": model["model_digest"],
-            "server_version": model["server_version"],
-            "cloud_fallback_used": False,
-            "structured_output": True
+        "analysis_runtime": {
+            "backend": "DETERMINISTIC_NO_AI",
+            "model_inference_used": False,
+            "external_model_service_used": False,
+            "semantic_interpretation_performed": False
         },
         "execution": {
-            "mode": "OFFLINE_LOCAL_CORPUS" if offline else "LOCAL_INFERENCE_WITH_PUBLIC_METADATA_DISCOVERY",
+            "mode": "OFFLINE_LOCAL_CORPUS" if offline else "DETERMINISTIC_ANALYSIS_WITH_PUBLIC_METADATA_DISCOVERY",
             "provider_apis_used": [row["provider"] for row in provider_summaries],
             "source_limit": limit,
             "source_count_discovered": len(records),
@@ -1898,22 +1838,19 @@ def run_research(question: str, engine_dir: Path, domain: str = "auto",
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Run an autonomous, source-grounded MIZAN research exploration using local inference.")
+    parser = argparse.ArgumentParser(description="Run deterministic, source-grounded MIZAN research exploration without AI inference.")
     parser.add_argument("--question", required=True, help="research question to investigate")
     parser.add_argument("--domain", default="auto", help="auto or a MIZAN research domain ID/alias")
     parser.add_argument("--provider", choices=["auto", "both", "crossref", "europe-pmc", "offline"], default="auto")
     parser.add_argument("--limit", type=int, default=DEFAULT_RESEARCH_SOURCES)
-    parser.add_argument("--offline", action="store_true", help="use the local MIZAN corpus only; local Ollama inference remains required")
+    parser.add_argument("--offline", action="store_true", help="use the local MIZAN corpus only")
     parser.add_argument("--engine-dir", type=Path, default=Path(__file__).resolve().parent.parent)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--model")
-    parser.add_argument("--ollama-url")
     args = parser.parse_args(argv)
     try:
-        connector = connect_local_model(args.ollama_url, args.model)
         report = run_research(
             args.question, args.engine_dir.resolve(), args.domain, args.provider,
-            args.limit, args.offline, model_connector=connector
+            args.limit, args.offline
         )
         encoded = (json.dumps(report, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
         if len(encoded) > MAX_REPORT_BYTES:
@@ -1929,8 +1866,8 @@ def main(argv: list[str] | None = None) -> int:
             "finding_count": report["execution"]["extracted_finding_count"],
             "report_sha256": report["report_sha256"],
             "output": str(args.output),
-            "model": connector["model"],
-            "cloud_fallback_used": False
+            "analysis_backend": "DETERMINISTIC_NO_AI",
+            "model_inference_used": False
         }, indent=2))
         return 0
     except (OSError, ResearchRunError, ValueError, json.JSONDecodeError) as error:
