@@ -322,5 +322,6 @@
       "ingestion_status": "REGISTERED_NOT_INGESTED",
       "methodology_module": "ISTIDLAL"
     }
-  ]
+  ],
+  "ingestion_gate": "Only exact source artifacts independently cleared as CC0-1.0 or PUBLIC-DOMAIN may enter the current commercial-use ingestion path. Public Domain Mark 1.0 is not a licence and must remain quarantined. Catalog-only and unverified scan items must be refused by the ingestion script."
 }

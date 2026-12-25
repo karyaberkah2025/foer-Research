@@ -40,6 +40,7 @@ use crate::{
     verifier::{artifact_digest, verify},
 };
 use serde::Serialize;
+use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{env, path::PathBuf, process};
 
@@ -49,6 +50,896 @@ struct HistoryOutput { count: usize, runs: Vec<model::VerificationReport> }
 struct CandidateOutput { count: usize, candidates: Vec<discovery::SequenceConjecture> }
 #[derive(Serialize)]
 struct SequenceProofOutput { count: usize, proofs: Vec<SequenceProofReport> }
+
+
+fn is_lower_hex_sha256(value: &str) -> bool {
+    value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
+}
+
+fn decode_hex_bytes(value: &str) -> Result<Vec<u8>, String> {
+    if value.len() % 2 != 0 {
+        return Err("provider_response_raw_hex must contain an even number of hexadecimal characters".into());
+    }
+    if value.len() > 4 * 1024 * 1024 {
+        return Err("provider response exceeds the 2 MiB retained-byte limit".into());
+    }
+    fn nibble(byte: u8) -> Option<u8> {
+        match byte {
+            b'0'..=b'9' => Some(byte - b'0'),
+            b'a'..=b'f' => Some(byte - b'a' + 10),
+            b'A'..=b'F' => Some(byte - b'A' + 10),
+            _ => None,
+        }
+    }
+    let mut output = Vec::with_capacity(value.len() / 2);
+    for pair in value.as_bytes().chunks_exact(2) {
+        let high = nibble(pair[0]).ok_or("provider_response_raw_hex contains a non-hexadecimal character")?;
+        let low = nibble(pair[1]).ok_or("provider_response_raw_hex contains a non-hexadecimal character")?;
+        output.push((high << 4) | low);
+    }
+    Ok(output)
+}
+
+/// Validate the exact provider response bytes before treating discovery metadata as retained evidence.
+/// The producer's report digest is format-checked; the provider-response digest is independently recomputed here.
+fn validate_source_discovery_report(
+    raw: &str,
+    expected_provider: &str,
+    expected_query: &str,
+    expected_page: u32,
+    expected_page_size: u32,
+) -> Result<Value, String> {
+    let report: Value = serde_json::from_str(raw)
+        .map_err(|error| format!("source discovery report is not valid JSON: {error}"))?;
+    let (expected_schema, expected_provider_name) = match expected_provider {
+        "europe-pmc" => ("MIZAN-CLINICAL-SOURCE-DISCOVERY-v1", "EUROPE_PMC"),
+        "crossref" => ("MIZAN-SCHOLARLY-SOURCE-DISCOVERY-v1", "CROSSREF"),
+        _ => return Err("provider must be europe-pmc or crossref".into()),
+    };
+    if report.get("schema_id").and_then(Value::as_str) != Some(expected_schema)
+        || report.get("schema_version").and_then(Value::as_u64) != Some(1)
+    {
+        return Err("source discovery report schema identity or version mismatch".into());
+    }
+    if report.get("provider").and_then(Value::as_str) != Some(expected_provider_name) {
+        return Err("source discovery provider identity mismatch".into());
+    }
+    let normalized_query = expected_query.split_whitespace().collect::<Vec<_>>().join(" ");
+    if report.get("query").and_then(Value::as_str) != Some(normalized_query.as_str()) {
+        return Err("source discovery query does not match the requested query".into());
+    }
+    if report.get("page").and_then(Value::as_u64) != Some(expected_page as u64)
+        || report.get("page_size").and_then(Value::as_u64) != Some(expected_page_size as u64)
+    {
+        return Err("source discovery page or page_size does not match the request".into());
+    }
+    let records = report.get("records").and_then(Value::as_array)
+        .ok_or("source discovery report requires a records array")?;
+    let returned_count = report.get("returned_count").and_then(Value::as_u64)
+        .ok_or("source discovery report requires a non-negative returned_count")?;
+    if returned_count != records.len() as u64 || records.len() > expected_page_size as usize {
+        return Err("source discovery returned_count does not match bounded records array".into());
+    }
+    let expected_status = if records.is_empty() { "NO_RESULTS" } else { "SOURCES_DISCOVERED_METADATA_ONLY" };
+    if report.get("status").and_then(Value::as_str) != Some(expected_status) {
+        return Err("source discovery status does not match returned record count".into());
+    }
+    let report_digest = report.get("report_sha256").and_then(Value::as_str)
+        .ok_or("source discovery report requires report_sha256")?;
+    if !is_lower_hex_sha256(report_digest) {
+        return Err("source discovery report_sha256 must be a lowercase SHA-256 digest".into());
+    }
+
+    let response_hex = report.get("provider_response_raw_hex").and_then(Value::as_str)
+        .ok_or("source discovery report does not retain provider_response_raw_hex")?;
+    let response_bytes = decode_hex_bytes(response_hex)?;
+    if response_bytes.is_empty() {
+        return Err("retained provider response must not be empty".into());
+    }
+    let declared_bytes = report.get("provider_response_bytes").and_then(Value::as_u64)
+        .ok_or("source discovery report requires provider_response_bytes")?;
+    if declared_bytes != response_bytes.len() as u64 {
+        return Err("provider response byte count does not match retained raw bytes".into());
+    }
+    let declared_digest = report.get("provider_response_sha256").and_then(Value::as_str)
+        .ok_or("source discovery report requires provider_response_sha256")?;
+    let calculated_digest = format!("{:x}", Sha256::digest(&response_bytes));
+    if declared_digest != calculated_digest {
+        return Err("provider response SHA-256 does not match retained raw bytes".into());
+    }
+    let parsed_response: Value = serde_json::from_slice(&response_bytes)
+        .map_err(|error| format!("retained provider response is not valid JSON: {error}"))?;
+    if report.get("provider_response") != Some(&parsed_response) {
+        return Err("parsed provider_response does not match retained raw response bytes".into());
+    }
+    Ok(report)
+}
+
+fn run_clinical_source_discovery(
+    engine_dir: &std::path::Path,
+    provider: &str,
+    query: &str,
+    page: u32,
+    page_size: u32,
+) -> Result<Value, String> {
+    if !["europe-pmc", "crossref"].contains(&provider) {
+        return Err("provider must be europe-pmc or crossref".into());
+    }
+    let normalized_query = query.split_whitespace().collect::<Vec<_>>().join(" ");
+    if normalized_query.chars().count() < 3 || normalized_query.chars().count() > 512 {
+        return Err("query must contain 3..=512 non-whitespace characters".into());
+    }
+    if !(1..=100).contains(&page_size) {
+        return Err("page_size must be from 1 to 100".into());
+    }
+    if provider == "europe-pmc" && !(1..=1000).contains(&page) {
+        return Err("Europe PMC page must be from 1 to 1000".into());
+    }
+    if provider == "crossref" && (page == 0 || (page - 1).saturating_mul(page_size) > 10_000) {
+        return Err("Crossref page exceeds its supported 10000-record offset window".into());
+    }
+
+    let script = engine_dir.join("scripts/mizan-clinical-source-acquire.py");
+    if !script.is_file() {
+        return Err(format!("source discovery script is missing: {}", script.display()));
+    }
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|error| format!("system clock is before UNIX epoch: {error}"))?
+        .as_nanos();
+    let staging_dir = env::temp_dir().join(format!("mizan-source-discovery-{}-{nonce}", process::id()));
+    std::fs::create_dir(&staging_dir)
+        .map_err(|error| format!("cannot create source discovery staging directory: {error}"))?;
+    let staged_report = staging_dir.join("discovery-report.json");
+
+    let result = (|| {
+        let mut interpreters = Vec::<std::ffi::OsString>::new();
+        if let Some(configured) = env::var_os("MIZAN_PYTHON") {
+            if configured.is_empty() {
+                return Err("MIZAN_PYTHON is set but empty".into());
+            }
+            interpreters.push(configured);
+        } else {
+            interpreters.push("python3".into());
+            interpreters.push("python".into());
+        }
+
+        let mut not_found = Vec::new();
+        for interpreter in interpreters {
+            let output = match process::Command::new(&interpreter)
+                .arg(&script)
+                .arg("--discover-query")
+                .arg(&normalized_query)
+                .arg("--provider")
+                .arg(provider)
+                .arg("--page")
+                .arg(page.to_string())
+                .arg("--page-size")
+                .arg(page_size.to_string())
+                .arg("--output")
+                .arg(&staged_report)
+                .output()
+            {
+                Ok(output) => output,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound && env::var_os("MIZAN_PYTHON").is_none() => {
+                    not_found.push(interpreter.to_string_lossy().to_string());
+                    continue;
+                }
+                Err(error) => return Err(format!("cannot execute configured Python interpreter {}: {error}", interpreter.to_string_lossy())),
+            };
+            if !output.status.success() && output.status.code() != Some(1) {
+                return Err(format!(
+                    "source discovery process failed ({}): {}",
+                    output.status,
+                    String::from_utf8_lossy(&output.stderr).trim()
+                ));
+            }
+            let metadata = std::fs::metadata(&staged_report)
+                .map_err(|error| format!("source discovery did not produce its report: {error}"))?;
+            if metadata.len() > 8 * 1024 * 1024 {
+                return Err("source discovery report exceeds the 8 MiB intake limit".into());
+            }
+            let raw_report = std::fs::read_to_string(&staged_report)
+                .map_err(|error| format!("cannot read staged source discovery report: {error}"))?;
+            let report = validate_source_discovery_report(&raw_report, provider, &normalized_query, page, page_size)?;
+            let no_results = report.get("status").and_then(Value::as_str) == Some("NO_RESULTS");
+            if (output.status.code() == Some(1)) != no_results {
+                return Err("source discovery process exit status does not match its report status".into());
+            }
+            return Ok(report);
+        }
+        Err(format!("Python interpreter not found; attempted {}", not_found.join(", ")))
+    })();
+    let _ = std::fs::remove_dir_all(&staging_dir);
+    result
+}
+
+
+fn reject_autonomous_legacy_approval_fields(value: &Value) -> Result<(), String> {
+    const RETIRED: &[&str] = &[
+        "human_review_status", "human_disposition_status", "human_acceptance",
+        "exploration_authorization_required", "high_consequence_action_authorization_required",
+        "treatment_or_experiment_execution_authorized", "experiment_or_treatment_authorized",
+    ];
+    match value {
+        Value::Object(map) => {
+            for key in map.keys() {
+                if RETIRED.contains(&key.as_str()) {
+                    return Err(format!("autonomous research artifact contains retired approval field: {key}"));
+                }
+            }
+            for child in map.values() { reject_autonomous_legacy_approval_fields(child)?; }
+        }
+        Value::Array(items) => {
+            for child in items { reject_autonomous_legacy_approval_fields(child)?; }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+fn validate_autonomous_research_report(raw: &str, expected_question: &str, expected_domain: &str) -> Result<Value, String> {
+    let report: Value = serde_json::from_str(raw)
+        .map_err(|error| format!("autonomous research output is invalid JSON: {error}"))?;
+    if report.get("schema_id").and_then(Value::as_str) != Some("MIZAN-AUTONOMOUS-RESEARCH-RUN-v1")
+        || report.get("schema_version").and_then(Value::as_u64) != Some(1) {
+        return Err("autonomous research output schema identity/version mismatch".into());
+    }
+    if report.get("research_question").and_then(Value::as_str) != Some(expected_question) {
+        return Err("autonomous research output question differs from the requested question".into());
+    }
+    let actual_domain = report.get("domain").and_then(|value| value.get("domain_id")).and_then(Value::as_str)
+        .ok_or("autonomous research output omits its domain ID")?;
+    let allowed_domains = [
+        "mathematics", "medicine", "pharmacy", "biology", "chemistry", "physics",
+        "computer_science", "engineering", "earth_sciences", "social_sciences",
+        "general_science", "other",
+    ];
+    if !allowed_domains.contains(&actual_domain) {
+        return Err("autonomous research report contains an unknown domain ID".into());
+    }
+    if expected_domain != "auto" && actual_domain != expected_domain {
+        return Err("autonomous research output domain differs from the researcher-selected domain".into());
+    }
+
+
+    let runtime = report.get("analysis_runtime")
+        .ok_or("autonomous research report requires analysis_runtime")?;
+    if runtime.get("backend").and_then(Value::as_str) != Some("DETERMINISTIC_NO_AI")
+        || runtime.get("model_inference_used").and_then(Value::as_bool) != Some(false)
+        || runtime.get("external_model_service_used").and_then(Value::as_bool) != Some(false)
+        || runtime.get("semantic_interpretation_performed").and_then(Value::as_bool) != Some(false)
+    {
+        return Err("autonomous research report does not prove deterministic model-free execution".into());
+    }
+
+    if report.get("execution_boundary").and_then(Value::as_str)
+        != Some("RESEARCH_ONLY_NO_AUTONOMOUS_WET_LAB_ANIMAL_OR_PATIENT_ACTION") {
+        return Err("autonomous research report violates the physical-intervention boundary".into());
+    }
+    let methodology = report.get("methodology_trace").and_then(Value::as_array)
+        .ok_or("autonomous research report requires the four-method methodology trace")?;
+    let expected_methods = [
+        ("TARTEEB", "Al-Khwarizmi"),
+        ("ISTIDLAL", "Ibn Sina"),
+        ("TAHAQQIQ", "Ibn al-Haytham"),
+        ("UMRAN", "Ibn Khaldun"),
+    ];
+    if methodology.len() != expected_methods.len() {
+        return Err("autonomous research methodology trace must contain exactly TARTEEB, ISTIDLAL, TAHAQQIQ, and UMRAN".into());
+    }
+    for (stage, (module_id, anchor)) in methodology.iter().zip(expected_methods) {
+        if stage.get("module_id").and_then(Value::as_str) != Some(module_id)
+            || stage.get("intellectual_anchor").and_then(Value::as_str) != Some(anchor)
+            || stage.get("status").and_then(Value::as_str).filter(|value| !value.trim().is_empty()).is_none()
+            || stage.get("limitation").and_then(Value::as_str).filter(|value| !value.trim().is_empty()).is_none() {
+            return Err(format!("autonomous research methodology stage {module_id} has an invalid epistemic trace"));
+        }
+    }
+    let tahaqqiq = &methodology[2];
+    if tahaqqiq.get("executed_test_count").and_then(Value::as_u64) != Some(0) {
+        return Err("TAHAQQIQ must not claim that proposed falsification tests were executed".into());
+    }
+    let umr = &methodology[3];
+    if umr.get("generalization_boundary").and_then(Value::as_str).filter(|value| !value.trim().is_empty()).is_none() {
+        return Err("UMRAN trace must explicitly record a generalization boundary".into());
+    }
+    let execution = report.get("execution").ok_or("autonomous research report requires execution counts")?;
+    let read_count = |key: &str| -> Result<u64, String> {
+        execution.get(key).and_then(Value::as_u64)
+            .ok_or_else(|| format!("autonomous research execution count {key} is missing or invalid"))
+    };
+
+    let sources = report.get("sources").and_then(Value::as_array).ok_or("autonomous research report requires sources array")?;
+    let discovered = read_count("source_count_discovered")?;
+    let screened = read_count("source_count_screened")?;
+    let included = read_count("source_count_included")?;
+    let excluded = read_count("source_count_excluded")?;
+    let unclear = read_count("source_count_unclear")?;
+    if discovered != sources.len() as u64 || screened != sources.len() as u64
+        || included + excluded + unclear != sources.len() as u64 {
+        return Err("autonomous research screening totals do not reconcile with retained source records".into());
+    }
+
+    let mut source_decisions = std::collections::BTreeMap::<String, String>::new();
+    let mut source_findings = std::collections::BTreeMap::<String, std::collections::BTreeSet<String>>::new();
+    let mut full_text_count = 0u64;
+    for source in sources {
+        let source_id = source.get("source_id").and_then(Value::as_str).filter(|value| !value.trim().is_empty())
+            .ok_or("autonomous research source omits source_id")?;
+        if source_decisions.contains_key(source_id) {
+            return Err(format!("autonomous research report has duplicate source ID {source_id}"));
+        }
+        let url = source.get("url").and_then(Value::as_str).unwrap_or("");
+        if !url.starts_with("https://") {
+            return Err(format!("autonomous research source {source_id} has a non-HTTPS or missing URL"));
+        }
+        let decision = source.get("screening").and_then(|value| value.get("decision")).and_then(Value::as_str)
+            .ok_or_else(|| format!("source {source_id} omits its screening decision"))?;
+        if !["INCLUDE", "EXCLUDE", "UNCLEAR"].contains(&decision) {
+            return Err(format!("source {source_id} has an unsupported screening decision"));
+        }
+        source_decisions.insert(source_id.to_string(), decision.to_string());
+
+        let text_digest = source.get("analysis_text_sha256").and_then(Value::as_str)
+            .ok_or_else(|| format!("source {source_id} omits exact analysis-text digest"))?;
+        if !is_lower_hex_sha256(text_digest) {
+            return Err(format!("source {source_id} has an invalid analysis-text digest"));
+        }
+        if !["EXACT_TRUNCATED_TEXT_SENT_TO_LOCAL_MODEL", "EXACT_WINDOWED_TEXT_SENT_TO_LOCAL_MODEL"]
+            .contains(&source.get("analysis_text_hash_scope").and_then(Value::as_str).unwrap_or("")) {
+            return Err(format!("source {source_id} has an unknown model-text digest scope"));
+        }
+        let analysis_chars = source.get("analysis_text_chars").and_then(Value::as_u64)
+            .ok_or_else(|| format!("source {source_id} omits the analysis-text character count"))?;
+        if source.get("analysis_text_hash_scope").and_then(Value::as_str)
+            == Some("EXACT_WINDOWED_TEXT_SENT_TO_LOCAL_MODEL") {
+            let source_chars = source.get("source_document_chars_available").and_then(Value::as_u64)
+                .ok_or_else(|| format!("source {source_id} omits source_document_chars_available"))?;
+            let window_count = source.get("analysis_window_count").and_then(Value::as_u64)
+                .ok_or_else(|| format!("source {source_id} omits analysis_window_count"))?;
+            let coverage = source.get("analysis_text_coverage_ratio").and_then(Value::as_f64)
+                .ok_or_else(|| format!("source {source_id} omits analysis_text_coverage_ratio"))?;
+            if window_count > 6 || coverage < 0.0 || coverage > 1.0
+                || (source_chars == 0 && (window_count != 0 || analysis_chars != 0 || coverage != 0.0))
+                || (source_chars > 0 && (window_count == 0 || analysis_chars == 0 || coverage <= 0.0)) {
+                return Err(format!("source {source_id} has inconsistent text-window coverage metadata"));
+            }
+        }
+
+        let rights = source.get("rights_verification").ok_or_else(|| format!("source {source_id} omits rights verification state"))?;
+        let rights_status = rights.get("status").and_then(Value::as_str).unwrap_or("");
+        let basis = source.get("analysis_text_basis").and_then(Value::as_str).unwrap_or("");
+        if basis == "LICENSE_VERIFIED_FULL_TEXT" {
+            full_text_count += 1;
+            if rights_status != "FULL_TEXT_ACQUIRED_REUSE_LICENSE_VERIFIED"
+                || rights.get("commercial_reuse_allowed").and_then(Value::as_bool) != Some(true) {
+                return Err(format!("source {source_id} uses full text without an explicit allowlisted reuse-rights result"));
+            }
+            let license = rights.get("license_id").and_then(Value::as_str).unwrap_or("");
+            if !["CC-BY-2.0", "CC-BY-3.0", "CC-BY-4.0", "CC-BY-SA-3.0", "CC-BY-SA-4.0", "CC0-1.0"].contains(&license) {
+                return Err(format!("source {source_id} full text has a non-allowlisted reuse licence"));
+            }
+            for key in ["artifact_sha256", "extracted_text_sha256", "retained_text_sha256"] {
+                let digest = rights.get(key).and_then(Value::as_str)
+                    .ok_or_else(|| format!("source {source_id} full-text provenance omits {key}"))?;
+                if !is_lower_hex_sha256(digest) {
+                    return Err(format!("source {source_id} full-text provenance has an invalid {key}"));
+                }
+            }
+            for key in ["source_xml_artifact_path", "retained_text_path"] {
+                let path = rights.get(key).and_then(Value::as_str)
+                    .ok_or_else(|| format!("source {source_id} full-text provenance omits {key}"))?;
+                if !path.starts_with(".mizan/research-source-cache/") || path.contains("..") {
+                    return Err(format!("source {source_id} full-text path is outside the content-addressed local cache"));
+                }
+            }
+        } else if basis == "HASH_MATCHED_LOCAL_CHUNK_TEXT_UNVERIFIED" {
+            if rights_status != "LOCAL_CHUNK_SHA256_MATCH_TEXT_UNVERIFIED" {
+                return Err(format!("source {source_id} local corpus text has an inconsistent verification status"));
+            }
+            if !["CC0-1.0", "PUBLIC-DOMAIN"].contains(&rights.get("license").and_then(Value::as_str).unwrap_or("")) {
+                return Err(format!("source {source_id} local corpus text has an unapproved reuse basis"));
+            }
+            if !["TRANSCRIPTION_UNVERIFIED", "TRANSCRIPTION_NOT_VERIFIED", "OCR_UNVERIFIED"]
+                .contains(&rights.get("text_verification_status").and_then(Value::as_str).unwrap_or("")) {
+                return Err(format!("source {source_id} local corpus text was incorrectly promoted from UNVERIFIED"));
+            }
+            let chunk_id = source.get("local_chunk_id").and_then(Value::as_str).unwrap_or("");
+            let chunk_sha = source.get("local_chunk_sha256").and_then(Value::as_str).unwrap_or("");
+            if !is_lower_hex_sha256(chunk_id) || !is_lower_hex_sha256(chunk_sha) {
+                return Err(format!("source {source_id} local corpus provenance omits the actual ledger chunk ID or content hash"));
+            }
+            if source.get("local_corpus_epistemic_status").and_then(Value::as_str) != Some("INGESTED_UNVERIFIED") {
+                return Err(format!("source {source_id} local corpus epistemic status was incorrectly upgraded"));
+            }
+            if source.get("page_or_folio").and_then(Value::as_str).filter(|value| !value.trim().is_empty()).is_none() {
+                return Err(format!("source {source_id} local corpus source lacks page/folio provenance"));
+            }
+        } else if basis != "ABSTRACT_OR_METADATA_ONLY" {
+            return Err(format!("source {source_id} uses an unknown analysis text basis"));
+        }
+        if source.get("source_authentication_status").and_then(Value::as_str)
+            != Some("NOT_INDEPENDENTLY_AUTHENTICATED_BY_MIZAN") {
+            return Err(format!("source {source_id} contains an unsupported source-authentication claim"));
+        }
+        let linked = source.get("finding_ids").and_then(Value::as_array)
+            .ok_or_else(|| format!("source {source_id} omits finding_ids"))?;
+        let linked_ids = linked.iter().filter_map(Value::as_str).map(str::to_string).collect::<std::collections::BTreeSet<_>>();
+        if linked_ids.len() != linked.len() {
+            return Err(format!("source {source_id} has duplicate finding IDs"));
+        }
+        source_findings.insert(source_id.to_string(), linked_ids);
+    }
+    if read_count("full_text_count_rights_verified")? != full_text_count {
+        return Err("rights-verified full-text count does not match per-source provenance".into());
+    }
+
+    let findings = report.get("findings").and_then(Value::as_array).ok_or("autonomous research report requires findings array")?;
+    let findings_count = read_count("extracted_finding_count")?;
+    if findings_count != findings.len() as u64 {
+        return Err("extracted-finding count does not match retained finding records".into());
+    }
+    if findings.is_empty() {
+        if report.get("status").and_then(Value::as_str) != Some("RESEARCH_EXPLORATION_COMPLETED_NO_VERIFIED_SOURCE_FINDINGS") {
+            return Err("research run without source-anchored findings has an inconsistent top-level status".into());
+        }
+    } else if report.get("status").and_then(Value::as_str) != Some("RESEARCH_ANALYSIS_COMPLETED_WITH_SOURCE_EVIDENCE") {
+        return Err("research run with source-anchored findings has an inconsistent top-level status".into());
+    }
+    let mut finding_ids = std::collections::BTreeMap::<String, String>::new();
+    for finding in findings {
+        let source_id = finding.get("source_id").and_then(Value::as_str).ok_or("finding omits source_id")?;
+        if source_decisions.get(source_id).map(String::as_str) != Some("INCLUDE") {
+            return Err(format!("finding references a source that was not screened INCLUDE: {source_id}"));
+        }
+        let finding_id = finding.get("finding_id").and_then(Value::as_str).filter(|value| !value.trim().is_empty())
+            .ok_or("finding omits finding_id")?;
+        if finding_ids.insert(finding_id.to_string(), source_id.to_string()).is_some() {
+            return Err(format!("autonomous research report has duplicate finding ID {finding_id}"));
+        }
+        if !source_findings.get(source_id).is_some_and(|ids| ids.contains(finding_id)) {
+            return Err(format!("finding {finding_id} is not bound from its source record"));
+        }
+        let relation = finding.get("relation_to_question").and_then(Value::as_str).unwrap_or("");
+        if !["SUPPORTS", "REFUTES", "INCONCLUSIVE"].contains(&relation) {
+            return Err(format!("finding {finding_id} has an invalid relation to the question"));
+        }
+        let claim = finding.get("claim").and_then(Value::as_str).filter(|value| !value.trim().is_empty())
+            .ok_or_else(|| format!("finding {finding_id} has no claim text"))?;
+        let _ = claim;
+        let quote = finding.get("quote").and_then(Value::as_str).unwrap_or("");
+        if quote.split_whitespace().count() == 0 || quote.split_whitespace().count() > 25 {
+            return Err("finding quote must contain 1..=25 words".into());
+        }
+        let quote_digest = format!("{:x}", Sha256::digest(quote.as_bytes()));
+        if finding.get("quote_sha256").and_then(Value::as_str) != Some(quote_digest.as_str()) {
+            return Err("finding quote SHA-256 mismatch".into());
+        }
+    }
+    for (source_id, linked_ids) in &source_findings {
+        for finding_id in linked_ids {
+            if finding_ids.get(finding_id).map(String::as_str) != Some(source_id.as_str()) {
+                return Err(format!("source {source_id} claims an unknown or mismatched finding ID {finding_id}"));
+            }
+        }
+    }
+
+    let synthesis = report.get("synthesis").ok_or("autonomous research report requires synthesis")?;
+    let hypotheses = synthesis.get("hypotheses").and_then(Value::as_array).ok_or("synthesis requires hypotheses array")?;
+    let mut hypothesis_ids = std::collections::BTreeSet::new();
+    for hypothesis in hypotheses {
+        let hypothesis_id = hypothesis.get("hypothesis_id").and_then(Value::as_str).filter(|value| !value.trim().is_empty())
+            .ok_or("synthesis hypothesis omits hypothesis_id")?;
+        if !hypothesis_ids.insert(hypothesis_id.to_string()) {
+            return Err(format!("synthesis has duplicate hypothesis ID {hypothesis_id}"));
+        }
+        for (field, expected_relation) in [("supporting_finding_ids", "SUPPORTS"), ("refuting_finding_ids", "REFUTES")] {
+            let ids = hypothesis.get(field).and_then(Value::as_array).ok_or_else(|| format!("hypothesis {hypothesis_id} omits {field}"))?;
+            let mut seen = std::collections::BTreeSet::new();
+            for value in ids {
+                let finding_id = value.as_str().ok_or_else(|| format!("hypothesis {hypothesis_id} has a malformed finding ID"))?;
+                if !seen.insert(finding_id.to_string()) {
+                    return Err(format!("hypothesis {hypothesis_id} repeats finding ID {finding_id}"));
+                }
+                if finding_ids.get(finding_id).is_none() {
+                    return Err(format!("hypothesis {hypothesis_id} refers to unknown finding ID {finding_id}"));
+                }
+                let finding = findings.iter().find(|item| item["finding_id"].as_str() == Some(finding_id)).unwrap();
+                if finding.get("relation_to_question").and_then(Value::as_str) != Some(expected_relation) {
+                    return Err(format!("hypothesis {hypothesis_id} assigns finding {finding_id} to the wrong evidence relation"));
+                }
+            }
+        }
+    }
+    let falsification = synthesis.get("falsification_tests").and_then(Value::as_array).ok_or("synthesis requires falsification_tests array")?;
+    let mut test_ids = std::collections::BTreeSet::new();
+    for test in falsification {
+        let test_id = test.get("test_id").and_then(Value::as_str).filter(|value| !value.trim().is_empty())
+            .ok_or("falsification test omits test_id")?;
+        if !test_ids.insert(test_id.to_string()) {
+            return Err(format!("synthesis has duplicate falsification test ID {test_id}"));
+        }
+        if test.get("execution_status").and_then(Value::as_str) != Some("PROPOSED_NOT_EXECUTED") {
+            return Err("falsification test is incorrectly represented as executed".into());
+        }
+        let hypothesis_id = test.get("hypothesis_id").and_then(Value::as_str).unwrap_or("");
+        if !hypothesis_ids.contains(hypothesis_id) {
+            return Err(format!("falsification test {test_id} references an unknown hypothesis"));
+        }
+    }
+    if read_count("falsification_tests_proposed")? != falsification.len() as u64
+        || read_count("falsification_tests_executed")? != 0 {
+        return Err("falsification test execution accounting is inconsistent".into());
+    }
+
+    let provider_provenance = report.get("provider_provenance").and_then(Value::as_array)
+        .ok_or("autonomous research report requires provider_provenance array")?;
+    for provider in provider_provenance {
+        let name = provider.get("provider").and_then(Value::as_str).unwrap_or("");
+        if !["CROSSREF", "EUROPE_PMC", "ARXIV"].contains(&name) {
+            return Err("autonomous research report contains an unsupported provider identity".into());
+        }
+        let expected_digest = if name == "ARXIV" {
+            provider.get("response_sha256").and_then(Value::as_str)
+        } else {
+            provider.get("response_sha256").and_then(Value::as_str)
+        }.ok_or_else(|| format!("{name} provenance omits the provider response digest"))?;
+        if !is_lower_hex_sha256(expected_digest)
+            || provider.get("provider_response_sha256_retained").and_then(Value::as_str) != Some(expected_digest) {
+            return Err(format!("{name} provider response digest was not retained consistently"));
+        }
+        let bytes_key = if name == "ARXIV" { "response_bytes" } else { "response_bytes" };
+        let response_bytes = provider.get(bytes_key).and_then(Value::as_u64)
+            .ok_or_else(|| format!("{name} provider response byte count is missing"))?;
+        if provider.get("provider_response_bytes_retained").and_then(Value::as_u64) != Some(response_bytes) {
+            return Err(format!("{name} raw provider response byte count does not match retained bytes"));
+        }
+        let path = provider.get("provider_response_artifact_path").and_then(Value::as_str)
+            .ok_or_else(|| format!("{name} raw provider response path is missing"))?;
+        if !path.starts_with(".mizan/research-provider-responses/") || path.contains("..") {
+            return Err(format!("{name} raw provider response is outside the content-addressed cache"));
+        }
+    }
+
+    let formalization = report.get("mathematical_formalization")
+        .ok_or("autonomous research report requires mathematical_formalization state")?;
+    let formal_status = formalization.get("status").and_then(Value::as_str).unwrap_or("");
+    if ![
+        "NO_FORMALIZABLE_CANDIDATE_PROPOSED", "FORMAL_PROOF_SEARCH_COMPLETED",
+        "FORMAL_PROOF_SEARCH_EXHAUSTED", "FORMAL_PROOF_SEARCH_PARTIAL_OR_UNKNOWN", "UNKNOWN",
+    ].contains(&formal_status) {
+        return Err("mathematical formalization has an unsupported status".into());
+    }
+    let formal_results = formalization.get("results").and_then(Value::as_array)
+        .ok_or("mathematical formalization requires results array")?;
+    if formal_results.len() > 2 {
+        return Err("mathematical formalization exceeded the two-proposition run limit".into());
+    }
+    let actual_proven = formal_results.iter().filter(|row| row.get("status").and_then(Value::as_str) == Some("FORMALLY_PROVEN")).count() as u64;
+    if formalization.get("formally_proven_count").and_then(Value::as_u64).unwrap_or(0) != actual_proven {
+        return Err("formal proof count does not match exact proposition results".into());
+    }
+    for row in formal_results {
+        let status = row.get("status").and_then(Value::as_str).unwrap_or("");
+        if !["FORMALLY_PROVEN", "PROOF_SEARCH_EXHAUSTED", "UNKNOWN"].contains(&status) {
+            return Err("mathematical formalization contains an unsupported per-proposition status".into());
+        }
+        if status == "FORMALLY_PROVEN" {
+            let digest = row.get("generated_lean_sha256").and_then(Value::as_str).unwrap_or("");
+            if !is_lower_hex_sha256(digest) {
+                return Err("FORMALLY_PROVEN proposition omits its generated Lean source digest".into());
+            }
+            if row.get("novelty_status").and_then(Value::as_str)
+                != Some("NOT_ESTABLISHED_LIBRARY_OR_LITERATURE_NOVELTY_NOT_CHECKED") {
+                return Err("formal proof status is incorrectly represented as a novelty claim".into());
+            }
+        }
+    }
+
+    if report.get("human_readable_report").and_then(Value::as_str).filter(|value| !value.trim().is_empty()).is_none() {
+        return Err("autonomous research report omits its human-readable report".into());
+    }
+    let report_digest = report.get("report_sha256").and_then(Value::as_str).ok_or("autonomous research report requires report_sha256")?;
+    if !is_lower_hex_sha256(report_digest) {
+        return Err("autonomous research report_sha256 is malformed".into());
+    }
+    let mut digest_body = report.clone();
+    digest_body.as_object_mut().ok_or("autonomous research report must be an object")?.remove("report_sha256");
+    let calculated = format!("{:x}", Sha256::digest(
+        &serde_json::to_vec(&digest_body).map_err(|error| format!("cannot canonicalize autonomous report: {error}"))?
+    ));
+    if calculated != report_digest {
+        return Err("autonomous research report SHA-256 mismatch".into());
+    }
+    reject_autonomous_legacy_approval_fields(&report)?;
+    let dossier_input = report.get("dossier_input").ok_or("autonomous research report omits dossier_input")?;
+    if !dossier_input.is_object() {
+        return Err("autonomous research dossier_input must be an object".into());
+    }
+    if !dossier_input.as_object().unwrap().is_empty() && hypotheses.is_empty() {
+        return Err("dossier_input exists but synthesis has no hypotheses".into());
+    }
+    Ok(report)
+}
+
+
+fn resolve_mizan_research_cache_file(
+    engine_dir: &std::path::Path,
+    relative_path: &str,
+    expected_prefix: &str,
+) -> Result<std::path::PathBuf, String> {
+    if !relative_path.starts_with(expected_prefix) {
+        return Err(format!("research artifact path is outside the expected cache: {relative_path}"));
+    }
+    let relative = std::path::Path::new(relative_path);
+    if relative.is_absolute() || relative.components().any(|component| {
+        matches!(component, std::path::Component::ParentDir | std::path::Component::RootDir | std::path::Component::Prefix(_))
+    }) {
+        return Err(format!("research artifact path is not a safe relative path: {relative_path}"));
+    }
+    let root = engine_dir.canonicalize()
+        .map_err(|error| format!("cannot canonicalize MIZAN engine root: {error}"))?;
+    let path = engine_dir.join(relative).canonicalize()
+        .map_err(|error| format!("research artifact is missing from the local cache ({relative_path}): {error}"))?;
+    if !path.starts_with(&root) || !path.is_file() {
+        return Err(format!("research artifact resolves outside the MIZAN engine root: {relative_path}"));
+    }
+    Ok(path)
+}
+
+fn verify_mizan_research_artifact_bytes(
+    engine_dir: &std::path::Path,
+    relative_path: &str,
+    expected_prefix: &str,
+    expected_sha256: &str,
+    expected_bytes: Option<u64>,
+    maximum_bytes: u64,
+) -> Result<(), String> {
+    if !is_lower_hex_sha256(expected_sha256) {
+        return Err(format!("research artifact has an invalid expected SHA-256: {relative_path}"));
+    }
+    let path = resolve_mizan_research_cache_file(engine_dir, relative_path, expected_prefix)?;
+    let metadata = std::fs::metadata(&path)
+        .map_err(|error| format!("cannot stat research artifact {relative_path}: {error}"))?;
+    if metadata.len() == 0 || metadata.len() > maximum_bytes {
+        return Err(format!("research artifact size is invalid: {relative_path}"));
+    }
+    if expected_bytes.is_some_and(|value| value != metadata.len()) {
+        return Err(format!("research artifact byte count mismatch: {relative_path}"));
+    }
+    let bytes = std::fs::read(&path)
+        .map_err(|error| format!("cannot read research artifact {relative_path}: {error}"))?;
+    let actual = format!("{:x}", Sha256::digest(&bytes));
+    if actual != expected_sha256 {
+        return Err(format!("research artifact SHA-256 mismatch: {relative_path}"));
+    }
+    Ok(())
+}
+
+fn verify_autonomous_research_artifacts(
+    engine_dir: &std::path::Path,
+    ledger: &Ledger,
+    report: &Value,
+) -> Result<(), String> {
+    let providers = report.get("provider_provenance").and_then(Value::as_array)
+        .ok_or("autonomous research report omits provider provenance")?;
+    for provider in providers {
+        let name = provider.get("provider").and_then(Value::as_str).unwrap_or("UNKNOWN");
+        let path = provider.get("provider_response_artifact_path").and_then(Value::as_str)
+            .ok_or_else(|| format!("{name} provider response artifact path is missing"))?;
+        let digest = provider.get("response_sha256").and_then(Value::as_str)
+            .ok_or_else(|| format!("{name} provider response digest is missing"))?;
+        let bytes = provider.get("response_bytes").and_then(Value::as_u64)
+            .ok_or_else(|| format!("{name} provider response byte count is missing"))?;
+        verify_mizan_research_artifact_bytes(
+            engine_dir, path, ".mizan/research-provider-responses/", digest, Some(bytes), 2 * 1024 * 1024
+        )?;
+    }
+
+    let sources = report.get("sources").and_then(Value::as_array)
+        .ok_or("autonomous research report omits sources")?;
+    for source in sources {
+        let source_id = source.get("source_id").and_then(Value::as_str).unwrap_or("UNKNOWN");
+        let rights = source.get("rights_verification").ok_or_else(|| format!("source {source_id} omits rights verification"))?;
+        if source.get("analysis_text_basis").and_then(Value::as_str) == Some("HASH_MATCHED_LOCAL_CHUNK_TEXT_UNVERIFIED") {
+            let chunk_id = source.get("local_chunk_id").and_then(Value::as_str)
+                .ok_or_else(|| format!("source {source_id} omits its local ledger chunk ID"))?;
+            let chunk_sha = source.get("local_chunk_sha256").and_then(Value::as_str)
+                .ok_or_else(|| format!("source {source_id} omits its local ledger chunk hash"))?;
+            let page = source.get("page_or_folio").and_then(Value::as_str)
+                .ok_or_else(|| format!("source {source_id} omits its local ledger page/folio"))?;
+            ledger.verify_unverified_knowledge_chunk(chunk_id, source_id, page, chunk_sha)?;
+        }
+        if rights.get("status").and_then(Value::as_str) == Some("FULL_TEXT_ACQUIRED_REUSE_LICENSE_VERIFIED") {
+            let xml_path = rights.get("source_xml_artifact_path").and_then(Value::as_str)
+                .ok_or_else(|| format!("source {source_id} omits its original JATS artifact path"))?;
+            let xml_digest = rights.get("artifact_sha256").and_then(Value::as_str)
+                .ok_or_else(|| format!("source {source_id} omits its original JATS digest"))?;
+            verify_mizan_research_artifact_bytes(
+                engine_dir, xml_path, ".mizan/research-source-cache/", xml_digest, None, 32 * 1024 * 1024
+            )?;
+            let text_path = rights.get("retained_text_path").and_then(Value::as_str)
+                .ok_or_else(|| format!("source {source_id} omits its retained extracted-text path"))?;
+            let text_digest = rights.get("retained_text_sha256").and_then(Value::as_str)
+                .ok_or_else(|| format!("source {source_id} omits its retained extracted-text digest"))?;
+            let text_bytes = rights.get("retained_text_bytes").and_then(Value::as_u64)
+                .ok_or_else(|| format!("source {source_id} omits its retained extracted-text byte count"))?;
+            if rights.get("extracted_text_sha256").and_then(Value::as_str) != Some(text_digest) {
+                return Err(format!("source {source_id} retained extracted text is not bound to the original JATS extraction hash"));
+            }
+            verify_mizan_research_artifact_bytes(
+                engine_dir, text_path, ".mizan/research-source-cache/", text_digest, Some(text_bytes), 64 * 1024 * 1024
+            )?;
+        }
+    }
+    Ok(())
+}
+
+fn run_autonomous_research(
+    engine_dir: &std::path::Path,
+    question: &str,
+    domain: &str,
+    provider: &str,
+    limit: usize,
+    offline: bool,
+    output_path: &std::path::Path,
+    ledger: &mut Ledger,
+) -> Result<(String, Value), String> {
+    if !(1..=25).contains(&limit) {
+        return Err("research source limit must be from 1 to 25".into());
+    }
+    if !["auto", "both", "crossref", "europe-pmc", "offline"].contains(&provider) {
+        return Err("research provider must be auto, both, crossref, europe-pmc, or offline".into());
+    }
+    let normalized_question = question.split_whitespace().collect::<Vec<_>>().join(" ");
+    if normalized_question.chars().count() < 8 || normalized_question.chars().count() > 1200 {
+        return Err("research question must contain 8..=1200 non-whitespace characters".into());
+    }
+    let selected_domain = domain.trim().to_ascii_lowercase();
+    let allowed_domains = [
+        "auto", "mathematics", "medicine", "pharmacy", "biology", "chemistry",
+        "physics", "computer_science", "engineering", "earth_sciences",
+        "social_sciences", "general_science", "islamic_medicine",
+        "traditional_medicine", "acupuncture", "other",
+    ];
+    if !allowed_domains.contains(&selected_domain.as_str()) {
+        return Err("unsupported research domain ID".into());
+    }
+    let script = engine_dir.join("scripts/mizan-autonomous-research.py");
+    if !script.is_file() {
+        return Err(format!("autonomous research orchestrator is missing: {}", script.display()));
+    }
+    if output_path.exists() {
+        return Err(format!("research output already exists; refusing to overwrite {}", output_path.display()));
+    }
+    let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+        .map_err(|error| format!("system clock is before UNIX epoch: {error}"))?.as_nanos();
+    let staging = env::temp_dir().join(format!("mizan-autonomous-research-{}-{nonce}", process::id()));
+    std::fs::create_dir(&staging).map_err(|error| format!("cannot create research staging directory: {error}"))?;
+    let staged_report = staging.join("research-report.json");
+
+    let result = (|| {
+        let interpreter = env::var_os("MIZAN_PYTHON").unwrap_or_else(|| "python3".into());
+        let mut command = process::Command::new(&interpreter);
+        command.arg(&script)
+            .arg("--question").arg(&normalized_question)
+            .arg("--domain").arg(&selected_domain)
+            .arg("--provider").arg(provider)
+            .arg("--limit").arg(limit.to_string())
+            .arg("--engine-dir").arg(engine_dir)
+            .arg("--output").arg(&staged_report);
+        if offline || provider == "offline" { command.arg("--offline"); }
+        let output = command.output().map_err(|error| format!("cannot execute MIZAN local research orchestrator: {error}"))?;
+        if !output.status.success() {
+            return Err(format!("MIZAN autonomous research run failed: {}", String::from_utf8_lossy(&output.stderr).trim()));
+        }
+        let metadata = std::fs::metadata(&staged_report).map_err(|error| format!("research orchestrator produced no report: {error}"))?;
+        if metadata.len() > 8 * 1024 * 1024 {
+            return Err("autonomous research report exceeds the 8 MiB intake limit".into());
+        }
+        let raw_report = std::fs::read_to_string(&staged_report)
+            .map_err(|error| format!("cannot read staged autonomous research report: {error}"))?;
+        let mut report = validate_autonomous_research_report(&raw_report, &normalized_question, &selected_domain)?;
+        verify_autonomous_research_artifacts(engine_dir, ledger, &report)?;
+        let dossier_input_value = report.get("dossier_input").cloned().unwrap_or(Value::Null);
+        if dossier_input_value.as_object().is_some_and(|object| !object.is_empty()) {
+            let dossier_input: ResearchDossierInput = serde_json::from_value(dossier_input_value)
+                .map_err(|error| format!("autonomous ResearchDossierInput rejected: {error}"))?;
+            let dossier = ResearchDossier::build(dossier_input)
+                .map_err(|error| format!("autonomous ResearchDossier construction failed: {error}"))?;
+            let dossier_id = dossier.dossier_id.clone();
+            let hypothesis_count = dossier.hypotheses.len();
+            let evidence_count = dossier.evidence.len();
+            let dossier_record_sha256 = ledger.record_research_dossier(&dossier)
+                .map_err(|error| format!("cannot persist autonomous research dossier: {error}"))?;
+            let verified_records = ledger.verify_research_dossier_chain()
+                .map_err(|error| format!("cannot verify autonomous research dossier chain: {error}"))?;
+            report.as_object_mut().unwrap().remove("dossier_input");
+            report["research_dossier"] = serde_json::json!({
+                "dossier_id":dossier_id,
+                "record_sha256":dossier_record_sha256,
+                "verified_dossier_records":verified_records,
+                "hypothesis_count":hypothesis_count,
+                "evidence_count":evidence_count,
+                "persistence_status":"APPENDED_AND_CHAIN_VERIFIED"
+            });
+        } else {
+            report.as_object_mut().unwrap().remove("dossier_input");
+            report["research_dossier"] = serde_json::json!({
+                "persistence_status":"NOT_CREATED_NO_EXPLICIT_HYPOTHESIS",
+                "reason":"The run did not produce a grounded hypothesis record. No dossier placeholder was fabricated."
+            });
+        }
+        report.as_object_mut().unwrap().remove("report_sha256");
+        let report_digest = format!("{:x}", Sha256::digest(
+            &serde_json::to_vec(&report).map_err(|error| format!("cannot serialize autonomous report: {error}"))?
+        ));
+        report["report_sha256"] = serde_json::json!(report_digest);
+        let output_bytes = serde_json::to_vec_pretty(&report)
+            .map_err(|error| format!("cannot serialize autonomous research artifact: {error}"))?;
+        let artifact_digest = format!("{:x}", Sha256::digest(&output_bytes));
+        std::fs::create_dir_all(output_path.parent().unwrap_or_else(|| std::path::Path::new(".")))
+            .map_err(|error| format!("cannot create research artifact directory: {error}"))?;
+        let claim = capability_assurance::CapabilityClaim {
+            schema_version: capability_assurance::ASSURANCE_SCHEMA_VERSION,
+            capability_id:"mizan-autonomous-research-run-v1".into(),
+            domain:selected_domain.clone(),
+            declared_scope:"Local-model, cross-disciplinary literature discovery, source screening, exact-quote-grounded extraction, hypothesis synthesis, falsification-test proposal, and append-only research dossier persistence.".into(),
+            supported:true,
+            formalization_status:capability_assurance::FormalizationStatus::Unknown,
+            required_obligations:capability_assurance::Obligation::ALL.to_vec(),
+            evidence:vec![
+                capability_assurance::EvidenceRecord {
+                    evidence_id:"autonomous-research-report-contract".into(),
+                    obligation:capability_assurance::Obligation::ScopeBoundary,
+                    status:capability_assurance::EvidenceStatus::Verified,
+                    test_id:Some("mizan-autonomous-research-report-validator-v1".into()),
+                    artifact_sha256:Some(artifact_digest.clone()),
+                    environment_id:None,reproduced:true,
+                    notes:"The run artifact passed schema, source identity, exact-quote digest, execution-boundary, and report-integrity validation.".into()
+                },
+                capability_assurance::EvidenceRecord {
+                    evidence_id:"autonomous-research-deterministic-execution".into(),
+                    obligation:capability_assurance::Obligation::OperationalAcceptance,
+                    status:capability_assurance::EvidenceStatus::Incomplete,
+                    test_id:Some("mizan-deterministic-research-run-v1".into()),
+                    artifact_sha256:Some(artifact_digest.clone()),
+                    environment_id:None,reproduced:false,
+                    notes:"Deterministic lexical analysis executed without model inference. Semantic interpretation, scientific truth, retrieval exhaustiveness, and independent reproduction remain unverified.".into()
+                },
+                capability_assurance::EvidenceRecord {
+                    evidence_id:"autonomous-research-formalization".into(),
+                    obligation:capability_assurance::Obligation::FormalizationBoundary,
+                    status:capability_assurance::EvidenceStatus::Unknown,
+                    test_id:None,artifact_sha256:None,environment_id:None,reproduced:false,
+                    notes:"This general research run does not formally prove empirical or scientific claims. Existing Lean capabilities remain separate and bounded.".into()
+                },
+                capability_assurance::EvidenceRecord {
+                    evidence_id:"autonomous-research-runtime".into(),
+                    obligation:capability_assurance::Obligation::RuntimeEnforcement,
+                    status:capability_assurance::EvidenceStatus::Unknown,
+                    test_id:None,artifact_sha256:None,environment_id:None,reproduced:false,
+                    notes:"No inference server is used. Isolation of every domain-specific computational tool is not established by this report.".into()
+                }
+            ]
+        };
+        let (record_sha256, assurance) = artifact_persistence::persist_pipeline_output(
+            ledger, output_path, &output_bytes, &claim
+        ).map_err(|error| format!("autonomous research artifact/assurance persistence failed: {error}"))?;
+        let verified_assurance = ledger.verify_capability_assurance_chain()
+            .map_err(|error| format!("cannot verify autonomous research assurance chain: {error}"))?;
+        Ok((record_sha256, serde_json::json!({
+            "research_report":report,
+            "artifact_sha256":artifact_digest,
+            "assurance_record_sha256":record_sha256,
+            "assurance_status":format!("{:?}", assurance.status),
+            "verified_assurance_records":verified_assurance
+        })))
+    })();
+    let _ = std::fs::remove_dir_all(&staging);
+    result
+}
 
 fn main() { process::exit(run_cli()); }
 
@@ -510,6 +1401,137 @@ fn run_cli() -> i32 {
                 Ok(report) => { println!("{}", serde_json::to_string_pretty(&report).unwrap()); 0 }
                 Err(error) => { eprintln!("causal structure review rejected: {error}"); 1 }
             }
+        }
+        "research-run" => {
+            if !(args.len() >= 4 && args.len() <= 7) {
+                eprintln!("research-run syntax: research-run <question> <domain|auto> <output.json> [provider] [max-sources] [offline]");
+                return 2;
+            }
+            let provider = args.get(4).map(String::as_str).unwrap_or("auto");
+            let limit = match args.get(5).map(|value| value.parse::<usize>()) {
+                None => 10,
+                Some(Ok(value)) => value,
+                Some(Err(error)) => { eprintln!("invalid research source limit: {error}"); return 2; }
+            };
+            let offline = match args.get(6).map(String::as_str) {
+                None => false,
+                Some("offline") => true,
+                Some("online") => false,
+                Some(_) => { eprintln!("the final research-run argument must be offline or online"); return 2; }
+            };
+            match run_autonomous_research(
+                &engine_dir, &args[1], &args[2], provider, limit, offline,
+                &PathBuf::from(&args[3]), &mut ledger
+            ) {
+                Ok((_assurance_record, result)) => {
+                    println!("{}", serde_json::to_string_pretty(&result).expect("serialize autonomous research result"));
+                    0
+                }
+                Err(error) => { eprintln!("MIZAN autonomous research run failed: {error}"); 1 }
+            }
+        }
+        "clinical-source-discover" => {
+            if !(args.len() == 4 || args.len() == 5 || args.len() == 6) {
+                eprintln!("clinical-source-discover syntax: clinical-source-discover <europe-pmc|crossref> <query> <output.json> [page] [page-size]");
+                return 2;
+            }
+            let page = match args.get(4).map(|value| value.parse::<u32>()) {
+                None => 1,
+                Some(Ok(value)) => value,
+                Some(Err(error)) => { eprintln!("invalid discovery page: {error}"); return 2; }
+            };
+            let page_size = match args.get(5).map(|value| value.parse::<u32>()) {
+                None => 25,
+                Some(Ok(value)) => value,
+                Some(Err(error)) => { eprintln!("invalid discovery page-size: {error}"); return 2; }
+            };
+            let report = match run_clinical_source_discovery(&engine_dir, &args[1], &args[2], page, page_size) {
+                Ok(value) => value,
+                Err(error) => { eprintln!("clinical source discovery rejected: {error}"); return 1; }
+            };
+            let response_digest = report["provider_response_sha256"].as_str().unwrap_or("UNAVAILABLE");
+            let response_bytes = report["provider_response_bytes"].as_u64().unwrap_or(0);
+            let status = report["status"].as_str().unwrap_or("UNKNOWN");
+            let artifact = serde_json::json!({
+                "schema_id":"MIZAN-CLINICAL-SOURCE-DISCOVERY-ARTIFACT-v1",
+                "schema_version":1,
+                "status":status,
+                "provider":report["provider"],
+                "query":report["query"],
+                "provider_report":report,
+                "verification":{
+                    "provider_response_integrity":"RAW_BYTES_SHA256_RECOMPUTED_AND_PARSED",
+                    "provider_response_sha256":response_digest,
+                    "provider_response_bytes":response_bytes,
+                    "producer_report_digest":"FORMAT_CHECKED_ONLY_NOT_INDEPENDENTLY_RECOMPUTED_BY_RUST"
+                },
+                "epistemic_limits":[
+                    "Discovery metadata is not source authentication, full-text acquisition, reuse-rights approval, or study eligibility.",
+                    "The provider response digest proves retained-byte identity, not provider completeness or scientific truth.",
+                    "Risk of bias, data extraction, effect estimation, GRADE certainty, and clinical interpretation are NOT_PERFORMED.",
+                    "A zero-result response is not proof that no relevant research exists."
+                ]
+            });
+            let output_bytes = match serde_json::to_vec_pretty(&artifact) {
+                Ok(value) => value,
+                Err(error) => { eprintln!("cannot serialize source discovery artifact: {error}"); return 2; }
+            };
+            let artifact_digest = format!("{:x}", Sha256::digest(&output_bytes));
+            let claim = capability_assurance::CapabilityClaim {
+                schema_version: capability_assurance::ASSURANCE_SCHEMA_VERSION,
+                capability_id:"clinical-source-discovery-v1".into(),
+                domain:"scholarly_source_discovery".into(),
+                declared_scope:"Query-driven Europe PMC or Crossref metadata discovery with retained provider response bytes and verified response digest; no full-text or clinical appraisal claim.".into(),
+                supported:true,
+                formalization_status:capability_assurance::FormalizationStatus::Unknown,
+                required_obligations:capability_assurance::Obligation::ALL.to_vec(),
+                evidence:vec![
+                    capability_assurance::EvidenceRecord {
+                        evidence_id:"source-discovery-report-contract".into(),
+                        obligation:capability_assurance::Obligation::ScopeBoundary,
+                        status:capability_assurance::EvidenceStatus::Incomplete,
+                        test_id:Some("mizan-source-discovery-report-validation-v1".into()),
+                        artifact_sha256:Some(artifact_digest.clone()),
+                        environment_id:None,
+                        reproduced:false,
+                        notes:"Provider response bytes and digest are checked at runtime; provider authentication and cross-run replay are not established.".into()
+                    },
+                    capability_assurance::EvidenceRecord {
+                        evidence_id:"source-discovery-provider-operation".into(),
+                        obligation:capability_assurance::Obligation::OperationalAcceptance,
+                        status:capability_assurance::EvidenceStatus::Incomplete,
+                        test_id:Some("mizan-source-discovery-live-provider-request-v1".into()),
+                        artifact_sha256:Some(artifact_digest.clone()),
+                        environment_id:None,
+                        reproduced:false,
+                        notes:"A provider request completed and its retained response was validated; full-text intake, screening, and appraisal are outside this capability.".into()
+                    },
+                    capability_assurance::EvidenceRecord {
+                        evidence_id:"source-discovery-formalization".into(),
+                        obligation:capability_assurance::Obligation::FormalizationBoundary,
+                        status:capability_assurance::EvidenceStatus::Unknown,
+                        test_id:None, artifact_sha256:None, environment_id:None, reproduced:false,
+                        notes:"Bibliographic discovery has no formal scientific-truth proof obligation in this implementation.".into()
+                    },
+                    capability_assurance::EvidenceRecord {
+                        evidence_id:"source-discovery-runtime".into(),
+                        obligation:capability_assurance::Obligation::RuntimeEnforcement,
+                        status:capability_assurance::EvidenceStatus::Unknown,
+                        test_id:None, artifact_sha256:None, environment_id:None, reproduced:false,
+                        notes:"Runtime hardening beyond the bounded provider/redirect/request contract is not established by this artifact.".into()
+                    }
+                ]
+            };
+            let (record_sha256, assurance) = match artifact_persistence::persist_pipeline_output(
+                &mut ledger, &PathBuf::from(&args[3]), &output_bytes, &claim
+            ) {
+                Ok(value) => value,
+                Err(error) => { eprintln!("source discovery artifact/ledger publication failed: {error}"); return 2; }
+            };
+            println!("{}", String::from_utf8_lossy(&output_bytes));
+            println!("ASSURANCE LEDGER RECORD SHA-256: {record_sha256}");
+            println!("ASSURANCE STATUS: {:?}", assurance.status);
+            0
         }
         "clinical-source-verify" => {
             if args.len() != 4 {
@@ -1129,6 +2151,266 @@ mod path_tests {
     }
 }
 
+
+#[cfg(test)]
+mod source_discovery_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn fixture(provider: &str, query: &str, response: &[u8]) -> String {
+        let provider_name = if provider == "crossref" { "CROSSREF" } else { "EUROPE_PMC" };
+        let schema = if provider == "crossref" {
+            "MIZAN-SCHOLARLY-SOURCE-DISCOVERY-v1"
+        } else {
+            "MIZAN-CLINICAL-SOURCE-DISCOVERY-v1"
+        };
+        let parsed: Value = serde_json::from_slice(response).unwrap();
+        json!({
+            "schema_id":schema,
+            "schema_version":1,
+            "status":"SOURCES_DISCOVERED_METADATA_ONLY",
+            "provider":provider_name,
+            "query":query,
+            "page":1,
+            "page_size":25,
+            "returned_count":1,
+            "records":[{"source_id":"TEST:1"}],
+            "report_sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            "provider_response_bytes":response.len(),
+            "provider_response_sha256":format!("{:x}",Sha256::digest(response)),
+            "provider_response_raw_hex":response.iter().map(|byte|format!("{byte:02x}")).collect::<String>(),
+            "provider_response":parsed
+        }).to_string()
+    }
+
+    #[test]
+    fn validates_source_discovery_raw_response_bytes_and_provider_contract() {
+        let response = br#"{"message":{"total-results":1}}"#;
+        let report = fixture("crossref","quantum gravity",response);
+        let validated = validate_source_discovery_report(&report,"crossref"," quantum   gravity ",1,25).unwrap();
+        assert_eq!(validated["provider"],"CROSSREF");
+        assert_eq!(validated["provider_response_sha256"],format!("{:x}",Sha256::digest(response)));
+    }
+
+    #[test]
+    fn rejects_source_discovery_response_byte_tampering() {
+        let response = br#"{"hitCount":1}"#;
+        let mut report: Value = serde_json::from_str(&fixture("europe-pmc","cancer research",response)).unwrap();
+        report["provider_response_raw_hex"] = json!("7b22686974436f756e74223a327d");
+        assert!(validate_source_discovery_report(&report.to_string(),"europe-pmc","cancer research",1,25)
+            .unwrap_err().contains("SHA-256"));
+    }
+
+    #[test]
+    fn accepts_a_valid_zero_result_report_without_claiming_no_research_exists() {
+        let response = br#"{"hitCount":0,"resultList":{"result":[]}}"#;
+        let mut report: Value = serde_json::from_str(&fixture("europe-pmc","rare disease research",response)).unwrap();
+        report["status"] = json!("NO_RESULTS");
+        report["returned_count"] = json!(0);
+        report["records"] = json!([]);
+        let validated = validate_source_discovery_report(
+            &report.to_string(), "europe-pmc", "rare disease research", 1, 25
+        ).unwrap();
+        assert_eq!(validated["status"], "NO_RESULTS");
+        assert_eq!(validated["returned_count"], 0);
+    }
+
+    #[test]
+    fn rejects_source_discovery_parsed_payload_query_and_provider_mismatch() {
+        let response = br#"{"hitCount":1}"#;
+        let original = fixture("europe-pmc","cancer research",response);
+        let mut report: Value = serde_json::from_str(&original).unwrap();
+        report["provider_response"] = json!({"hitCount":2});
+        assert!(validate_source_discovery_report(&report.to_string(),"europe-pmc","cancer research",1,25)
+            .unwrap_err().contains("does not match retained raw"));
+        assert!(validate_source_discovery_report(&original,"europe-pmc","different query",1,25)
+            .unwrap_err().contains("query does not match"));
+        assert!(validate_source_discovery_report(&original,"europe-pmc","cancer research",2,25)
+            .unwrap_err().contains("page or page_size"));
+        assert!(validate_source_discovery_report(&original,"crossref","cancer research",1,25)
+            .unwrap_err().contains("schema identity"));
+    }
+}
+
+
+
+#[cfg(test)]
+mod autonomous_research_validation_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn valid_report() -> Value {
+        let mut report = json!({
+            "schema_id":"MIZAN-AUTONOMOUS-RESEARCH-RUN-v1",
+            "schema_version":1,
+            "status":"RESEARCH_EXPLORATION_COMPLETED_NO_VERIFIED_SOURCE_FINDINGS",
+            "research_question":"Does physical model X explain observation Y?",
+            "normalized_question":"Does physical model X explain observation Y?",
+            "domain":{"domain_id":"physics","domain_label":"Physics"},
+            "analysis_runtime":{"backend":"DETERMINISTIC_NO_AI","model_inference_used":false,"external_model_service_used":false,"semantic_interpretation_performed":false},
+            "execution":{
+                "source_count_discovered":0,
+                "source_count_screened":0,
+                "source_count_included":0,
+                "source_count_excluded":0,
+                "source_count_unclear":0,
+                "full_text_count_rights_verified":0,
+                "extracted_finding_count":0,
+                "falsification_tests_proposed":0,
+                "falsification_tests_executed":0
+            },
+            "provider_provenance":[],
+            "methodology_trace":[
+                {"module_id":"TARTEEB","intellectual_anchor":"Al-Khwarizmi","status":"NORMALIZED","limitation":"Input structure only."},
+                {"module_id":"ISTIDLAL","intellectual_anchor":"Ibn Sina","status":"NO_HYPOTHESES","limitation":"No source findings."},
+                {"module_id":"TAHAQQIQ","intellectual_anchor":"Ibn al-Haytham","status":"NO_TESTS_PROPOSED","executed_test_count":0,"limitation":"No experiment executed."},
+                {"module_id":"UMRAN","intellectual_anchor":"Ibn Khaldun","status":"CONTEXT_RECORDED","generalization_boundary":"Not established.","limitation":"Context is not causal proof."}
+            ],
+            "sources":[],
+            "findings":[],
+            "synthesis":{
+                "synthesis_summary":"No verified source findings were available in this run.",
+                "hypotheses":[],
+                "contradictions":[],
+                "evidence_gaps":["No source evidence"],
+                "falsification_tests":[]
+            },
+            "mathematical_formalization":{
+                "status":"NO_FORMALIZABLE_CANDIDATE_PROPOSED",
+                "input_problem_count":0,
+                "formally_proven_count":0,
+                "proof_search_exhausted_count":0,
+                "unknown_count":0,
+                "results":[],
+                "novelty_status":"NOT_ESTABLISHED"
+            },
+            "human_readable_report":"# MIZAN Research Report\nNo verified source findings.",
+            "dossier_input":{},
+            "warnings":[],
+            "epistemic_boundaries":["A zero-result response is not proof of non-existence."],
+            "execution_boundary":"RESEARCH_ONLY_NO_AUTONOMOUS_WET_LAB_ANIMAL_OR_PATIENT_ACTION"
+        });
+        let digest = format!("{:x}", Sha256::digest(serde_json::to_vec(&report).unwrap()));
+        report["report_sha256"] = json!(digest);
+        report
+    }
+
+    fn recalculate_digest(report: &mut Value) {
+        report.as_object_mut().unwrap().remove("report_sha256");
+        let digest = format!("{:x}", Sha256::digest(serde_json::to_vec(report).unwrap()));
+        report["report_sha256"] = json!(digest);
+    }
+
+    #[test]
+    fn accepts_valid_empty_source_exploration_without_claiming_science_was_disproved() {
+        let report = valid_report();
+        let validated = validate_autonomous_research_report(
+            &report.to_string(),
+            "Does physical model X explain observation Y?",
+            "physics"
+        ).unwrap();
+        assert_eq!(validated["status"], "RESEARCH_EXPLORATION_COMPLETED_NO_VERIFIED_SOURCE_FINDINGS");
+        assert_eq!(validated["execution"]["source_count_discovered"], 0);
+    }
+
+    #[test]
+    fn rejects_report_that_claims_semantic_or_model_inference() {
+        let mut report = valid_report();
+        report["analysis_runtime"]["semantic_interpretation_performed"] = json!(true);
+            recalculate_digest(&mut report);
+            let error = validate_autonomous_research_report(
+                &report.to_string(),
+                "Does physical model X explain observation Y?",
+                "physics"
+            ).unwrap_err();
+        assert!(error.contains("deterministic model-free execution"));
+    }
+
+    #[test]
+    fn rejects_source_screening_count_mismatch() {
+        let mut report = valid_report();
+        report["execution"]["source_count_included"] = json!(1);
+        recalculate_digest(&mut report);
+        let error = validate_autonomous_research_report(
+            &report.to_string(),
+            "Does physical model X explain observation Y?",
+            "physics"
+        ).unwrap_err();
+        assert!(error.contains("screening totals do not reconcile"));
+    }
+
+    #[test]
+    fn rejects_retired_approval_state_in_autonomous_report() {
+        let mut report = valid_report();
+        report["execution"]["human_review_status"] = json!("PENDING");
+        recalculate_digest(&mut report);
+        let error = validate_autonomous_research_report(
+            &report.to_string(),
+            "Does physical model X explain observation Y?",
+            "physics"
+        ).unwrap_err();
+        assert!(error.contains("retired approval field"));
+    }
+
+    #[test]
+    fn rejects_findings_when_source_was_not_screened_included() {
+        let mut report = valid_report();
+        report["status"] = json!("RESEARCH_ANALYSIS_COMPLETED_WITH_SOURCE_EVIDENCE");
+        report["execution"]["source_count_discovered"] = json!(1);
+        report["execution"]["source_count_screened"] = json!(1);
+        report["execution"]["source_count_unclear"] = json!(1);
+        report["execution"]["extracted_finding_count"] = json!(1);
+        report["sources"] = json!([{
+            "source_id":"source-1",
+            "url":"https://doi.org/10.1234/example",
+            "screening":{"decision":"UNCLEAR","relevance_reason":"not enough evidence"},
+            "analysis_text_sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "analysis_text_hash_scope":"EXACT_TRUNCATED_TEXT_SENT_TO_LOCAL_MODEL",
+            "analysis_text_chars":100,
+            "rights_verification":{"status":"ABSTRACT_OR_METADATA_ONLY"},
+            "analysis_text_basis":"ABSTRACT_OR_METADATA_ONLY",
+            "source_authentication_status":"NOT_INDEPENDENTLY_AUTHENTICATED_BY_MIZAN",
+            "finding_ids":["finding-1"]
+        }]);
+        let quote = "Observed outcome changed in this cohort.";
+        report["findings"] = json!([{
+            "finding_id":"finding-1",
+            "source_id":"source-1",
+            "claim":"The outcome changed.",
+            "quote":quote,
+            "quote_sha256":format!("{:x}",Sha256::digest(quote.as_bytes())),
+            "relation_to_question":"SUPPORTS"
+        }]);
+        recalculate_digest(&mut report);
+        let error = validate_autonomous_research_report(
+            &report.to_string(),
+            "Does physical model X explain observation Y?",
+            "physics"
+        ).unwrap_err();
+        assert!(error.contains("not screened INCLUDE"));
+    }
+
+    #[test]
+    fn rejects_mislabelled_provider_provenance() {
+        let mut report = valid_report();
+        report["provider_provenance"] = json!([{
+            "provider":"CROSSREF",
+            "response_sha256":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "response_bytes":12,
+            "provider_response_sha256_retained":"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "provider_response_bytes_retained":12,
+            "provider_response_artifact_path":".mizan/research-provider-responses/crossref-dddd.json"
+        }]);
+        recalculate_digest(&mut report);
+        let error = validate_autonomous_research_report(
+            &report.to_string(),
+            "Does physical model X explain observation Y?",
+            "physics"
+        ).unwrap_err();
+        assert!(error.contains("provider response digest was not retained consistently"));
+    }
+}
+
 fn print_usage() {
     println!("MIZAN — offline-first formal reasoning engine\n\
       Commands:\n\
@@ -1161,6 +2443,8 @@ fn print_usage() {
     println!("        mizan drug-discovery-prioritize ASSAY_DATASET_JSON");
     println!("        mizan drug-discovery-integrate COMPUTATIONAL_REPORT_JSON");
     println!("        mizan clinical-evidence-assess RECORDS_JSON");
+    println!("        mizan research-run QUESTION DOMAIN OUTPUT_JSON [PROVIDER] [MAX_SOURCES] [offline]");
+    println!("        mizan clinical-source-discover PROVIDER QUERY OUTPUT_JSON [PAGE] [PAGE_SIZE]");
     println!("        mizan clinical-source-verify PACKET_JSON ORIGINAL_BYTES EXTRACTED_TEXT");
     println!("        mizan research-methodology RESEARCH_INPUT_JSON");
     println!("        mizan causal-review CAUSAL_MODEL_JSON");
