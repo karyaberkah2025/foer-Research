@@ -1303,7 +1303,8 @@ def render_human_readable_report(report: dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def run_mathematical_formalization(engine_dir: Path, brief: dict[str, Any],
+def run_mathematical_formalization(engine_dir: Path, model: dict[str, Any],
+                                     brief: dict[str, Any],
                                      findings: list[dict[str, Any]],
                                      synthesis: dict[str, Any],
                                      call: Callable[..., dict[str, Any]]) -> dict[str, Any]:
